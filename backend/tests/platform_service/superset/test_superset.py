@@ -290,9 +290,11 @@ async def test_superset_template_rendering(mock_service_dependencies):
         assert "ALLOWED_EXTRA_AUTHENTICATIONS" in values["configOverrides"]["security_manager"]
         assert values["image"]["repository"] == "ghcr.io/kagesenshi/citadel/superset"
         assert values["redis"]["image"]["repository"] == "bitnamilegacy/redis"
-        assert "AUTH_ROLES_MAPPING" in values["configOverrides"]["role_mapping"]
+        assert "CITADEL_USER_ROLE_MAPPING" in values["configOverrides"]["role_mapping"]
         assert '"admin@citadel.io": ["Admin", "Alpha"]' in values["configOverrides"]["role_mapping"]
         assert '"user@citadel.io": ["Gamma", "sql_lab"]' in values["configOverrides"]["role_mapping"]
+        assert "CITADEL_USER_ROLE_MAPPING" in values["configOverrides"]["security_manager"]
+        assert "username.lower()" in values["configOverrides"]["security_manager"]
         
 
         # 1.2 Verify with ingress_domain set
@@ -979,6 +981,50 @@ async def test_superset_poller_instance_counts(mock_service_dependencies):
         )
         await poller.poll()
         assert state.status == "online"
+
+
+def test_superset_auth_role_mapping_widget_config():
+    """Test that auth_role_mapping widget uses Username as entity_label."""
+    widgets = SupersetPlatformService.widgets()
+    auth_widget = widgets["auth_role_mapping"]
+    assert auth_widget["type"] == "auth-role-mapping"
+    assert auth_widget["entity_label"] == "Username"
+    assert auth_widget["roles"] == ["Admin", "Alpha", "Gamma", "sql_lab", "Public"]
+
+
+@pytest.mark.asyncio
+async def test_superset_auth_role_mapping_case_insensitive_merge(mock_service_dependencies):
+    """Test that auth_role_mapping usernames are normalized to lowercase and merged case-insensitively."""
+    request, session = mock_service_dependencies
+    svc = SupersetPlatformService(request, session)
+
+    model = SupersetPlatform(
+        name="superset-case",
+        title="Superset Case",
+        project_id=1,
+        platform_pgsql_id=10,
+        auth_role_mapping=[
+            SupersetRoleMapping(entity="JDoe", role="Admin"),
+            SupersetRoleMapping(entity="jdoe", role="Alpha"),
+        ],
+    )
+
+    svc._resolve_namespace = AsyncMock(return_value="superset-ns")
+    mock_pgsql_svc = MagicMock()
+    mock_pgsql_model = MagicMock()
+    mock_pgsql_model.name = "my-db"
+    mock_pgsql_svc.get = AsyncMock(return_value=mock_pgsql_model)
+    mock_pgsql_state = MagicMock(active=True, db_user="app", db_pass="pass", db_name="app", extra_data={})
+    mock_pgsql_svc.platform_state = AsyncMock(return_value=mock_pgsql_state)
+    mock_pgsql_svc._resolve_namespace = AsyncMock(return_value="superset-ns")
+    svc.project = AsyncMock(return_value=MagicMock(ldap_config_id=None, ingress_domain=None))
+    svc.resolve_image = AsyncMock(return_value=("img", "tag"))
+
+    with patch("citadel.platform_service.superset.service.PgSqlPlatformService.get_service", new=AsyncMock(return_value=mock_pgsql_svc)):
+        vars = await svc.template_vars(model)
+
+    assert vars["auth_role_mapping"] == {"jdoe": ["Admin", "Alpha"]}
+
 
 
 
