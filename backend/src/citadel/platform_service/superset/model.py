@@ -11,9 +11,9 @@ from typing import Optional, Any
 
 class SupersetRoleMapping(BaseModel):
     """
-    Mapping of LDAP group DN to Superset role.
+    Mapping of LDAP username to Superset role.
     """
-    entity: str = Field(description="LDAP group DN (e.g. cn=group,ou=groups,dc=example,dc=com)")
+    entity: str = Field(description="Username (e.g. jdoe)")
     role: str
 
     @field_validator("role")
@@ -50,11 +50,11 @@ class SupersetPlatform(PlatformBase, table=True):
     trino_ids: list[int] = Field(default_factory=list, sa_type=JSONType())
     doris_ids: list[int] = Field(default_factory=list, sa_type=JSONType())
 
-    # Auth Role Mapping (LDAP to Superset)
+    # Auth Role Mapping (LDAP username to Superset)
     auth_role_mapping: list[dict] = Field(
         default_factory=list,
         sa_type=JSONType(),
-        description="Mapping of LDAP group DNs (e.g. cn=group,ou=groups,dc=example,dc=com) to Superset roles."
+        description="Mapping of usernames (e.g. jdoe) to Superset roles."
     )
 
     # Resource configuration

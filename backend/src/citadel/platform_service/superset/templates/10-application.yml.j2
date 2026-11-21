@@ -229,6 +229,32 @@ spec:
             class CustomSecurityManager(SupersetSecurityManager):
                 def update_user_auth_stat(self, user, success=True):
                     if success and user:
+                        {% if auth_role_mapping %}
+                        try:
+                            from flask import current_app
+                            raw_mapping = current_app.config.get("CITADEL_USER_ROLE_MAPPING") or {{ auth_role_mapping | tojson }}
+                            user_role_mapping = {
+                                k.lower(): v
+                                for k, v in raw_mapping.items()
+                            }
+                            username = getattr(user, "username", None)
+                            if username:
+                                mapped_role_names = user_role_mapping.get(username.lower())
+                                if mapped_role_names is not None:
+                                    mapped_roles = [
+                                        r for r in (self.find_role(name) for name in mapped_role_names) if r is not None
+                                    ]
+                                    if set(user.roles) != set(mapped_roles):
+                                        user.roles = mapped_roles
+                                        try:
+                                            self.get_session.commit()
+                                        except AttributeError:
+                                            from superset import db
+                                            db.session.commit()
+                        except Exception as e:
+                            import logging
+                            logging.error(f"Failed to sync username auth role mapping: {e}")
+                        {% endif %}
                         try:
                             {% if sqllab_enabled %}
                             sql_lab_role = self.find_role("sql_lab")
@@ -283,13 +309,11 @@ spec:
           {% endif %}
           {% if auth_role_mapping %}
           role_mapping: |
-            AUTH_ROLES_MAPPING = {
+            CITADEL_USER_ROLE_MAPPING = {
               {% for entity, roles in auth_role_mapping.items() %}
               "{{ entity }}": {{ roles | tojson }},
               {% endfor %}
             }
-
-            AUTH_ROLES_SYNC_AT_LOGIN = True
           {% endif %}
           {% if ldap %}
           bootstrap_overrides: |

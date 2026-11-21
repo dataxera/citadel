@@ -120,6 +120,7 @@ class SupersetPlatformService(PlatformService[SupersetPlatform]):
                 "label": "Auth Role Mapping",
                 "type": "auth-role-mapping",
                 "roles": ["Admin", "Alpha", "Gamma", "sql_lab", "Public"],
+                "entity_label": "Username",
             },
             "sqllab_enabled": {
                 "order": 27,
@@ -330,23 +331,27 @@ class SupersetPlatformService(PlatformService[SupersetPlatform]):
 
         # 4. Handle custom image (handled above by resolve_image)
 
-        # 5. Merge auth_role_mapping by entity
+        # 5. Merge auth_role_mapping by lowercase username
         merged_mapping = {}
         for m in model.auth_role_mapping:
             # Handle both object and dict for resilience
             entity = getattr(m, "entity", None) or (m.get("entity") if isinstance(m, dict) else None)
             role = getattr(m, "role", None) or (m.get("role") if isinstance(m, dict) else None)
-            
+
             if not entity or not role:
+                continue
+
+            entity_key = entity.strip().lower()
+            if not entity_key:
                 continue
 
             if role == "sql_lab" and not model.sqllab_enabled:
                 continue
 
-            if entity not in merged_mapping:
-                merged_mapping[entity] = []
-            if role not in merged_mapping[entity]:
-                merged_mapping[entity].append(role)
+            if entity_key not in merged_mapping:
+                merged_mapping[entity_key] = []
+            if role not in merged_mapping[entity_key]:
+                merged_mapping[entity_key].append(role)
         vars["auth_role_mapping"] = merged_mapping
 
         return vars
