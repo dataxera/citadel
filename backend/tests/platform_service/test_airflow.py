@@ -619,5 +619,163 @@ async def test_airflow_poller_pod_stats():
         assert state.message == "Sync: Synced, Health: Healthy | Pods: API 0/0, Scheduler 0/0, Worker 0/0"
 
 
+def test_airflow_auth_role_mapping_widget_config():
+    """Test that auth_role_mapping widget uses Username as entity_label."""
+    widgets = AirflowPlatformService.widgets()
+    auth_widget = widgets["auth_role_mapping"]
+    assert auth_widget["type"] == "auth-role-mapping"
+    assert auth_widget["entity_label"] == "Username"
+    assert auth_widget["roles"] == ["Admin", "User", "Op", "Viewer", "Public"]
+
+
+@pytest.mark.asyncio
+async def test_airflow_auth_role_mapping_case_insensitive_merge():
+    """Test that auth_role_mapping usernames are normalized to lowercase and merged case-insensitively."""
+    from citadel.platform_service.airflow.model import AirflowRoleMapping
+    from citadel.service.ldap_config.model import LdapConfig
+    import yaml
+
+    request = MagicMock()
+    session = MagicMock()
+    svc = AirflowPlatformService(request, session)
+
+    model = AirflowPlatform(
+        name="my-airflow",
+        title="My Airflow",
+        project_id=1,
+        platform_pgsql_id=10,
+        auth_role_mapping=[
+            AirflowRoleMapping(entity="JDoe", role="Admin"),
+            AirflowRoleMapping(entity="jdoe", role="Op"),
+            AirflowRoleMapping(entity="Alice", role="Viewer"),
+        ],
+    )
+
+    svc._resolve_namespace = AsyncMock(return_value="airflow-ns")
+    svc.resolve_image = AsyncMock(return_value=("img", "tag"))
+    svc.project = AsyncMock(return_value=MagicMock(ldap_config_id=5, ingress_domain=None))
+
+    mock_pgsql_svc = MagicMock()
+    mock_pgsql_model = MagicMock()
+    mock_pgsql_model.name = "my-db"
+    mock_pgsql_svc.get = AsyncMock(return_value=mock_pgsql_model)
+    mock_pgsql_state = MagicMock(active=True, db_user="app", db_pass="pass", db_name="app", extra_data={})
+    mock_pgsql_svc.platform_state = AsyncMock(return_value=mock_pgsql_state)
+    mock_pgsql_svc._resolve_namespace = AsyncMock(return_value="airflow-ns")
+
+    mock_ldap_svc = MagicMock()
+    mock_ldap_svc.get = AsyncMock(
+        return_value=LdapConfig(
+            id=5,
+            name="test-ldap",
+            server_url="ldap://ldap:389",
+            user_search_base="ou=users,dc=world",
+            user_search_filter="(uid={0})",
+            bind_dn="cn=admin,dc=world",
+            bind_password="pass",
+            username_attr="uid",
+        )
+    )
+
+    with (
+        patch("citadel.platform_service.airflow.service.PgSqlPlatformService.get_service", new=AsyncMock(return_value=mock_pgsql_svc)),
+        patch("citadel.platform_service.airflow.service.LdapConfigService.get_service", new=AsyncMock(return_value=mock_ldap_svc)),
+    ):
+        vars = await svc.template_vars(model)
+        assert vars["auth_role_mapping"] == {"jdoe": ["Admin", "Op"], "alice": ["Viewer"]}
+
+        manifest = await svc.render_manifests(model)
+        docs = [d for d in yaml.safe_load_all(manifest) if d is not None]
+        app_doc = next(d for d in docs if d["kind"] == "Application")
+        values = yaml.safe_load(app_doc["spec"]["source"]["helm"]["values"])
+
+        api_server_cfg = values["apiServer"]["apiServerConfig"]
+        assert "CITADEL_USER_ROLE_MAPPING" in api_server_cfg
+        assert '"jdoe": ["Admin", "Op"]' in api_server_cfg
+        assert '"alice": ["Viewer"]' in api_server_cfg
+        assert "SECURITY_MANAGER_CLASS = CustomSecurityManager" in api_server_cfg
+        assert "username.lower()" in api_server_cfg
+        assert "self.get_session.commit()" in api_server_cfg
+        assert "self.session.commit()" not in api_server_cfg
+        assert "AUTH_LDAP_USE_TLS = True" not in api_server_cfg
+        assert "AUTH_LDAP_ALLOW_SELF_SIGNED = False" in api_server_cfg
+        assert "AIRFLOW__AUTH_ROLE_MAPPING__" not in values["extraEnv"]
+
+
+@pytest.mark.asyncio
+async def test_airflow_ldap_anonymous_bind_and_self_signed():
+    """Test that Airflow LDAP config omits None bind_dn/bind_password and sets AUTH_LDAP_ALLOW_SELF_SIGNED when verify_ssl=False."""
+    from citadel.service.ldap_config.model import LdapConfig
+    import yaml
+
+    request = MagicMock()
+    session = MagicMock()
+    svc = AirflowPlatformService(request, session)
+
+    model = AirflowPlatform(
+        name="my-airflow",
+        title="My Airflow",
+        project_id=1,
+        platform_pgsql_id=10,
+    )
+
+    svc._resolve_namespace = AsyncMock(return_value="airflow-ns")
+    svc.resolve_image = AsyncMock(return_value=("img", "tag"))
+    svc.project = AsyncMock(return_value=MagicMock(ldap_config_id=5, ingress_domain=None))
+
+    mock_pgsql_svc = MagicMock()
+    mock_pgsql_model = MagicMock()
+    mock_pgsql_model.name = "my-db"
+    mock_pgsql_svc.get = AsyncMock(return_value=mock_pgsql_model)
+    mock_pgsql_state = MagicMock(active=True, db_user="app", db_pass="pass", db_name="app", extra_data={})
+    mock_pgsql_svc.platform_state = AsyncMock(return_value=mock_pgsql_state)
+    mock_pgsql_svc._resolve_namespace = AsyncMock(return_value="airflow-ns")
+
+    mock_ldap_svc = MagicMock()
+    mock_ldap_svc.get = AsyncMock(
+        return_value=LdapConfig(
+            id=5,
+            name="test-ldap",
+            server_url="ldaps://ldap:636",
+            user_search_base="ou=users,dc=world",
+            user_search_filter="(uid={0})",
+            bind_dn=None,
+            bind_password=None,
+            username_attr="uid",
+            verify_ssl=False,
+        )
+    )
+
+    with (
+        patch("citadel.platform_service.airflow.service.PgSqlPlatformService.get_service", new=AsyncMock(return_value=mock_pgsql_svc)),
+        patch("citadel.platform_service.airflow.service.LdapConfigService.get_service", new=AsyncMock(return_value=mock_ldap_svc)),
+    ):
+        manifest = await svc.render_manifests(model)
+        docs = [d for d in yaml.safe_load_all(manifest) if d is not None]
+        app_doc = next(d for d in docs if d["kind"] == "Application")
+        values = yaml.safe_load(app_doc["spec"]["source"]["helm"]["values"])
+
+        api_server_cfg = values["apiServer"]["apiServerConfig"]
+        assert "AUTH_LDAP_BIND_USER" not in api_server_cfg
+        assert "AUTH_LDAP_BIND_PASSWORD" not in api_server_cfg
+        assert "AUTH_LDAP_ALLOW_SELF_SIGNED = True" in api_server_cfg
+        assert "AUTH_LDAP_USE_TLS = True" not in api_server_cfg
+
+
+def test_airflow_default_fernet_key_is_valid():
+    """Test that AirflowPlatform generates a valid padded Fernet key by default."""
+    from cryptography.fernet import Fernet
+
+    model = AirflowPlatform(
+        name="my-airflow",
+        title="My Airflow",
+        project_id=1,
+        platform_pgsql_id=10,
+    )
+    # Must not raise ValueError / binascii.Error
+    Fernet(model.fernet_key.encode("utf-8"))
+
+
+
 
 

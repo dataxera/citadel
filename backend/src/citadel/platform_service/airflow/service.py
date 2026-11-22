@@ -135,6 +135,7 @@ class AirflowPlatformService(PlatformService[AirflowPlatform]):
                 "label": "Auth Role Mapping",
                 "type": "auth-role-mapping",
                 "roles": ["Admin", "User", "Op", "Viewer", "Public"],
+                "entity_label": "Username",
             },
         }
 
@@ -237,7 +238,7 @@ class AirflowPlatformService(PlatformService[AirflowPlatform]):
 
         # 3. Handle custom image (handled above by resolve_image)
 
-        # 4. Merge auth_role_mapping by entity
+        # 4. Merge auth_role_mapping by lowercase username
         merged_mapping = {}
         for m in model.auth_role_mapping:
             entity = getattr(m, "entity", None) or (m.get("entity") if isinstance(m, dict) else None)
@@ -246,10 +247,14 @@ class AirflowPlatformService(PlatformService[AirflowPlatform]):
             if not entity or not role:
                 continue
 
-            if entity not in merged_mapping:
-                merged_mapping[entity] = []
-            if role not in merged_mapping[entity]:
-                merged_mapping[entity].append(role)
+            entity_key = entity.strip().lower()
+            if not entity_key:
+                continue
+
+            if entity_key not in merged_mapping:
+                merged_mapping[entity_key] = []
+            if role not in merged_mapping[entity_key]:
+                merged_mapping[entity_key].append(role)
         vars["auth_role_mapping"] = merged_mapping
 
         # 5. DAGs git-sync config
