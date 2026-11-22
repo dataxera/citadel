@@ -5,15 +5,16 @@ from sqlmodel import Field
 from sqlalchemy_utils import JSONType
 from pydantic import model_validator, BaseModel, field_validator, ConfigDict
 from citadel.platform_service.base import PlatformBase, PlatformStateBase
+from citadel.crypto import generate_fernet_key
 import secrets
 from typing import Optional, Any
 
 
 class AirflowRoleMapping(BaseModel):
     """
-    Mapping of external identity to Airflow role.
+    Mapping of LDAP username to Airflow role.
     """
-    entity: str
+    entity: str = Field(description="Username (e.g. jdoe)")
     role: str
 
     @field_validator("role")
@@ -46,7 +47,7 @@ class AirflowPlatform(PlatformBase, table=True):
     # Initial password for the 'admin' user created by createUserJob
     admin_password: str = Field(default_factory=lambda: secrets.token_urlsafe(16))
     # Fernet key for encrypting connections/variables in the database
-    fernet_key: str = Field(default_factory=lambda: secrets.token_urlsafe(32))
+    fernet_key: str = Field(default_factory=generate_fernet_key)
     # Webserver secret key for Airflow 3+ JWT signing
     webserver_secret_key: str = Field(default_factory=lambda: secrets.token_urlsafe(32))
     # Redis broker password for Celery executor
@@ -55,8 +56,12 @@ class AirflowPlatform(PlatformBase, table=True):
     # PostgreSQL dependency (mandatory for Airflow metadata)
     platform_pgsql_id: int = Field(foreign_key="dxc_pgsql_platform.id")
 
-    # Auth Role Mapping (LDAP to Airflow)
-    auth_role_mapping: list[dict] = Field(default_factory=list, sa_type=JSONType())
+    # Auth Role Mapping (LDAP username to Airflow)
+    auth_role_mapping: list[dict] = Field(
+        default_factory=list,
+        sa_type=JSONType(),
+        description="Mapping of usernames (e.g. jdoe) to Airflow roles.",
+    )
 
     # DAGs git-sync configuration
     dags_git_sync_enabled: bool = Field(default=False)
