@@ -33,9 +33,6 @@ class AirflowPlatform(PlatformBase, table=True):
     __tablename__ = "dxc_airflow_platform"
     model_config = ConfigDict(validate_assignment=True)
 
-    # Deploy Redis/Valkey for Celery broker by default
-    redis_enabled: bool = Field(default=True)
-
     # Load example DAGs/data
     load_examples: bool = Field(default=False)
 
