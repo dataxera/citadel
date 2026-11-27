@@ -412,6 +412,12 @@ def test_airflow_widgets():
     assert widgets["git_repo_id"]["field"] == "id"
     assert "oidc_enabled" not in widgets
     assert "redis_password" not in widgets
+    assert "redis_enabled" not in widgets
+
+
+def test_airflow_redis_always_enabled_in_model():
+    """Test that redis_enabled is removed from AirflowPlatform as Redis is always deployed."""
+    assert "redis_enabled" not in AirflowPlatform.model_fields
 
 
 def test_airflow_redis_password_field_configuration():
@@ -528,6 +534,9 @@ async def test_airflow_images_resolved_and_rendered(test_stack_session):
     assert 'tag: "v0.99.0"' in manifest
     assert 'repository: "test.registry/git-sync/git-sync"' in manifest
     assert 'tag: "v4.99.0"' in manifest
+    assert "passwordSecretName: test-airflow-imgs-redis-password" in manifest
+    assert "name: test-airflow-imgs-redis-password" in manifest
+    assert "name: test-airflow-imgs-broker-url" in manifest
     assert "ignoreDifferences:" in manifest
     assert "/status" in manifest
 

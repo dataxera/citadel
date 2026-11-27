@@ -49,11 +49,6 @@ class AirflowPlatformService(PlatformService[AirflowPlatform]):
     def widgets(cls) -> dict[str, Any]:
         return {
             **super().widgets(),
-            "redis_enabled": {
-                "order": 8,
-                "label": "Deploy Redis Broker",
-                "type": "boolean",
-            },
             "load_examples": {
                 "order": 8.5,
                 "label": "Load Examples",
@@ -295,7 +290,6 @@ class AirflowPlatformService(PlatformService[AirflowPlatform]):
         vars["executor"] = "CeleryExecutor"
 
         # 8. Redis (Celery broker)
-        vars["redis_enabled"] = model.redis_enabled
         if not vars.get("redis_password"):
             vars["redis_password"] = secrets.token_urlsafe(16)
 

@@ -194,12 +194,8 @@ spec:
           enabled: false
 
         redis:
-          {% if redis_enabled %}
           enabled: true
           passwordSecretName: {{ name }}-redis-password
-          {% else %}
-          enabled: false
-          {% endif %}
 
         ingress:
           enabled: false
