@@ -115,14 +115,6 @@ uv run --package citadel pytest backend/tests
 
 ---
 
-## Roadmap
-
-- **v0.2** *(Current)*: Production Kubernetes & Helm distribution, core Data Platform orchestration.
-- **v0.3**: Data Ingestion pipelines and RAG / GraphRAG platform support.
-- **v0.4**: Data Vault modeling and AI-powered visualization.
-
----
-
 ## License
 
 Dataxera Citadel is licensed under the **GNU Affero General Public License v3.0 or later (`AGPLv3+`)**. See [LICENSE.txt](LICENSE.txt) for details.
