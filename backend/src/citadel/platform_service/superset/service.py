@@ -6,6 +6,7 @@ import logging
 import asyncio
 import tempfile
 import base64
+from email.utils import formataddr
 from typing import Any, Optional
 from kubernetes import client, config
 from pydantic import ValidationError
@@ -15,6 +16,7 @@ from citadel.fw.exc import FieldValidationError
 from citadel.platform_service.base import PlatformService
 from citadel.platform_service.pgsql.service import PgSqlPlatformService
 from citadel.service.ldap_config.service import LdapConfigService
+from citadel.service.smtp_config.service import SmtpConfigService
 from citadel.datasource_service import DatabaseSourceService
 from citadel.platform_service.trino.service import TrinoPlatformService
 from citadel.platform_service.doris.service import DorisPlatformService
@@ -217,6 +219,25 @@ class SupersetPlatformService(PlatformService[SupersetPlatform]):
                     )
                 except Exception:
                     vars["ldap"]["bind_password"] = ldap_config.bind_password
+
+        # 2.1 Resolve SMTP from Project
+        smtp_config_id = getattr(project, "smtp_config_id", None)
+        if smtp_config_id and "mock" not in str(type(smtp_config_id)).lower():
+            smtp_svc = await SmtpConfigService.get_service(self.request, self.session)
+            smtp_config = await smtp_svc.get(smtp_config_id)
+            if smtp_config:
+                smtp_vars = smtp_config.model_dump()
+                if smtp_config.password:
+                    try:
+                        smtp_vars["password"] = decrypt_password(smtp_config.password)
+                    except Exception:
+                        smtp_vars["password"] = smtp_config.password
+                from_name = (smtp_config.from_name or "").strip()
+                if from_name:
+                    smtp_vars["mail_from"] = formataddr((from_name, smtp_config.from_email))
+                else:
+                    smtp_vars["mail_from"] = smtp_config.from_email
+                vars["smtp"] = smtp_vars
 
         # 3. Resolve Data Sources
         datasources = []
