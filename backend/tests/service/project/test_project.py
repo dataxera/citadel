@@ -341,3 +341,114 @@ def test_create_project_validation_failure_does_not_trigger_sync(client: TestCli
         mock_delay.assert_not_called()
 
 
+def test_project_without_smtp_defaults_to_none(client: TestClient, test_cluster: dict):
+    """Creating a project without smtp_config_id succeeds and defaults smtp_config_id to None."""
+    proj_resp = client.post(
+        "/api/v1/projects",
+        json={
+            "name": "proj-no-smtp",
+            "title": "Project Without SMTP",
+            "k8s_cluster_id": test_cluster["id"],
+        },
+    )
+    assert proj_resp.status_code == 200, proj_resp.text
+    data = proj_resp.json()["data"]
+    assert data["smtp_config_id"] is None
+
+
+def test_project_with_smtp_crud(client: TestClient, test_cluster: dict):
+    """Creating, retrieving, updating, and clearing smtp_config_id on a project works."""
+    smtp_resp_1 = client.post(
+        "/api/v1/smtp_configs",
+        json={
+            "name": "global-smtp-1",
+            "title": "Global SMTP 1",
+            "host": "smtp1.example.com",
+            "port": 587,
+            "from_email": "noreply@example.com",
+            "encryption": "starttls",
+        },
+    )
+    assert smtp_resp_1.status_code == 200, smtp_resp_1.text
+    smtp_id_1 = smtp_resp_1.json()["data"]["id"]
+
+    smtp_resp_2 = client.post(
+        "/api/v1/smtp_configs",
+        json={
+            "name": "global-smtp-2",
+            "title": "Global SMTP 2",
+            "host": "smtp2.example.com",
+            "port": 465,
+            "from_email": "alerts@example.com",
+            "encryption": "tls",
+        },
+    )
+    assert smtp_resp_2.status_code == 200, smtp_resp_2.text
+    smtp_id_2 = smtp_resp_2.json()["data"]["id"]
+
+    # Create project with smtp_config_id
+    proj_resp = client.post(
+        "/api/v1/projects",
+        json={
+            "name": "proj-with-smtp",
+            "title": "Project with SMTP",
+            "k8s_cluster_id": test_cluster["id"],
+            "smtp_config_id": smtp_id_1,
+        },
+    )
+    assert proj_resp.status_code == 200, proj_resp.text
+    data = proj_resp.json()["data"]
+    assert data["smtp_config_id"] == smtp_id_1
+
+    # Retrieve project
+    get_resp = client.get(f"/api/v1/projects/{data['id']}")
+    assert get_resp.status_code == 200
+    assert get_resp.json()["data"]["smtp_config_id"] == smtp_id_1
+
+    # Update to another SMTP config
+    upd_resp = client.put(
+        f"/api/v1/projects/{data['id']}",
+        json={"smtp_config_id": smtp_id_2},
+    )
+    assert upd_resp.status_code == 200, upd_resp.text
+    assert upd_resp.json()["data"]["smtp_config_id"] == smtp_id_2
+
+    # Clear smtp_config_id (optional field)
+    clear_resp = client.put(
+        f"/api/v1/projects/{data['id']}",
+        json={"smtp_config_id": None},
+    )
+    assert clear_resp.status_code == 200, clear_resp.text
+    assert clear_resp.json()["data"]["smtp_config_id"] is None
+
+
+def test_project_with_nonexistent_smtp_fails(client: TestClient, test_cluster: dict):
+    """Creating a project with a nonexistent smtp_config_id fails validation."""
+    proj_resp = client.post(
+        "/api/v1/projects",
+        json={
+            "name": "proj-bad-smtp",
+            "title": "Project Bad SMTP",
+            "k8s_cluster_id": test_cluster["id"],
+            "smtp_config_id": 999999,
+        },
+    )
+    assert proj_resp.status_code in (400, 404, 422), proj_resp.text
+
+
+def test_project_widgets_include_smtp_config(client: TestClient):
+    """Project form metadata includes optional smtp_config_id relationship widget."""
+    resp = client.get("/api/v1/projects/_create-form")
+    assert resp.status_code == 200, resp.text
+    form_data = resp.json()["data"]
+    widgets = form_data["widgets"]
+    assert "smtp_config_id" in widgets
+    smtp_widget = widgets["smtp_config_id"]
+    assert smtp_widget["type"] == "relationship"
+    assert smtp_widget["endpoint"] == "/api/v1/smtp_configs"
+    assert "ID" not in smtp_widget["label"]
+    required_fields = form_data["jsonschema"].get("required", [])
+    assert "smtp_config_id" not in required_fields
+
+
+

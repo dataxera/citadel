@@ -18,6 +18,9 @@ class Project(NamedBase, table=True):
     ldap_config_id: Optional[int] = Field(
         default=None, foreign_key="dxc_ldap_config.id"
     )
+    smtp_config_id: Optional[int] = Field(
+        default=None, foreign_key="dxc_smtp_config.id"
+    )
     ingress_domain: Optional[str] = Field(
         default=None, sa_type=String(length=255), nullable=True
     )
