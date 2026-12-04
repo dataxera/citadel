@@ -69,7 +69,7 @@ Citadel envFrom helper
 - configMapRef:
     name: {{ include "citadel.fullname" . }}-config
 - secretRef:
-    name: {{ include "citadel.fullname" . }}-secret
+    name: {{ default (printf "%s-secret" (include "citadel.fullname" .)) .Values.secret.existingSecret }}
 {{- end }}
 
 {{/*

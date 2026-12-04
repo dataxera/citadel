@@ -8,3 +8,7 @@ data:
   CITADEL_TIMEZONE: {{ .Values.config.timezone | quote }}
   CITADEL_ENABLE_AUTH: {{ .Values.config.enableAuth | quote }}
   CITADEL_EMBEDDED_WORKER: "false"
+  {{- if .Values.valkey.enabled }}
+  CITADEL_CELERY_BROKER_URL: {{ printf "redis://%s-valkey:6379/0" (include "citadel.releasename" .) | quote }}
+  CITADEL_CELERY_RESULT_BACKEND: {{ printf "redis://%s-valkey:6379/0" (include "citadel.releasename" .) | quote }}
+  {{- end }}

@@ -8,8 +8,11 @@ metadata:
 spec:
   instances: {{ .Values.postgresql.instances }}
 
-  # Example of how to configure storage
+  bootstrap:
+    initdb:
+      database: {{ .Values.postgresql.database | default "citadel" }}
+      owner: {{ .Values.postgresql.owner | default "citadel" }}
+
   storage:
     size: {{ .Values.postgresql.storage.size }}
-
 {{- end }}

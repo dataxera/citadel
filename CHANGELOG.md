@@ -10,6 +10,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-05
+
+### Added
+- Official production Kubernetes deployment via OCI Helm chart (`oci://ghcr.io/dataxera/citadel/charts/citadel`) with Gateway API (`Gateway` / `HTTPRoute`), `existingSecret` support, and automated database migration + stack import.
+- One-line curl-installable Kubernetes deployment script (`scripts/install.sh`).
+- Production Kubernetes deployment documentation (`docs/installation/citadel-production-deployment.md`).
+- Automated `v*` tag-based container image and OCI Helm chart release publishing in GitHub Actions.
+
+### Fixed
+- Fixed Helm chart deployment commands (`dxc` CLI instead of `citadel`) and external database secret condition.
+- Improved container entrypoint (`container/start.sh`) with signal handling and process supervision.
+
 ## [0.1.3] - 2026-06-29
 
 ### Added
