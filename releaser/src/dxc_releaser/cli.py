@@ -8,6 +8,7 @@ from .superset import SupersetReleaser
 from .trino import TrinoReleaser
 from .airflow import AirflowReleaser
 from .kafka import KafkaReleaser
+from .custom_app import CustomAppReleaser
 
 
 @click.group()
@@ -65,6 +66,12 @@ def airflow():
 @cli.group()
 def kafka():
     """Apache Kafka release commands"""
+    pass
+
+
+@cli.group(name="custom-app")
+def custom_app():
+    """Custom App Helm chart release commands"""
     pass
 
 
@@ -131,6 +138,7 @@ create_command(superset, SupersetReleaser)
 create_command(trino, TrinoReleaser)
 create_command(airflow, AirflowReleaser)
 create_command(kafka, KafkaReleaser)
+create_command(custom_app, CustomAppReleaser)
 
 
 def main():

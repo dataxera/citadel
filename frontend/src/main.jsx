@@ -25,6 +25,7 @@ const AirflowPage = lazy(() => import('./pages/airflow/Page'))
 const KafkaPage = lazy(() => import('./pages/kafka/Page'))
 const NifiPage = lazy(() => import('./pages/nifi/Page'))
 const DorisPage = lazy(() => import('./pages/doris/Page'))
+const CustomAppPage = lazy(() => import('./pages/custom_app/Page'))
 const StacksPage = lazy(() => import('./pages/stacks/Page'))
 const UsersPage = lazy(() => import('./pages/users/Page'))
 
@@ -136,6 +137,14 @@ const router = createBrowserRouter([
       {
         path: 'platform/superset/:id',
         element: <SupersetPage />,
+      },
+      {
+        path: 'platform/custom-app',
+        element: <CustomAppPage />,
+      },
+      {
+        path: 'platform/custom-app/:id',
+        element: <CustomAppPage />,
       },
       {
         path: 'platform/airflow',

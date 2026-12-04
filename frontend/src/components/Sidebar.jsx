@@ -20,6 +20,7 @@ import {
     ChevronLeft,
     ChevronRight,
     Boxes,
+    Box,
     Globe,
     Search,
     Key,
@@ -70,6 +71,7 @@ const INFRA_ITEMS = [
     { name: 'Apache NiFi', to: '/platform/nifi', icon: Network },
     { name: 'Apache Airflow', to: '/platform/airflow', icon: Activity },
     { name: 'Apache Superset', to: '/platform/superset', icon: BarChart3 },
+    { name: 'Custom Apps', to: '/platform/custom-app', icon: Box },
 ];
 
 const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, onNavItemClick }) => {

@@ -1,0 +1,40 @@
+replicaCount: 1
+
+image:
+  repository: nginx
+  tag: "1.27"
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+command: []
+args: []
+
+httpPort: 8080
+
+env: {}
+
+secretRef: ""
+
+service:
+  type: ClusterIP
+  annotations: {}
+
+loadBalancer:
+  enabled: false
+  annotations: {}
+  ports: []
+
+resources:
+  requests:
+    cpu: "0.25"
+    memory: "0.5Gi"
+  limits:
+    cpu: "1.0"
+    memory: "2.0Gi"
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

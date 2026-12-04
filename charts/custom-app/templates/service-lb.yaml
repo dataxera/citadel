@@ -1,0 +1,23 @@
+{{- if and .Values.loadBalancer.enabled .Values.loadBalancer.ports }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "custom-app.fullname" . }}-lb
+  labels:
+    {{- include "custom-app.labels" . | nindent 4 }}
+  {{- with .Values.loadBalancer.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: LoadBalancer
+  ports:
+    {{- range .Values.loadBalancer.ports }}
+    - name: {{ .name | default (printf "port-%v" .port) }}
+      port: {{ .port }}
+      targetPort: {{ .target_port | default .port }}
+      protocol: {{ .protocol | default "TCP" }}
+    {{- end }}
+  selector:
+    {{- include "custom-app.selectorLabels" . | nindent 4 }}
+{{- end }}

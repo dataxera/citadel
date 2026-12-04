@@ -12,8 +12,8 @@ configuration:
           version: "0.5.0"
       images:
         main:
-          repository: ghcr.io/cloudnative-pg/postgresql
-          tag: "18.4"
+          repository: ghcr.io/konnektr-io/age-pgvector-postgis-timescale
+          tag: "18-1.8.0"
         pgbouncer:
           repository: ghcr.io/cloudnative-pg/pgbouncer
           tag: "1.25.1"
@@ -87,6 +87,17 @@ configuration:
         main:
           repository: ghcr.io/dataxera/citadel/hive-metastore
           tag: "4.2.0-rev.7"
+    custom_app:
+      package_type: helm
+      charts:
+        main:
+          repo: ghcr.io/dataxera/citadel/charts
+          chart: custom-app
+          version: "0.1.0"
+      images:
+        main:
+          repository: nginx
+          tag: "1.27"
     trino:
       package_type: helm
       charts:

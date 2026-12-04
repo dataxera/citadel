@@ -1,0 +1,90 @@
+# SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
+# SPDX-License-Identifier: AGPLv3+
+
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{ name }}
+  namespace: argocd
+  labels:
+    {% if project_title %}
+    project: "{{ project_title }}"
+    {% endif %}
+    {% if service_title %}
+    service: "{{ service_title }}"
+    {% endif %}
+    manager: citadel
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: {{ project_name }}
+  source:
+    repoURL: {{ chart_repo }}
+    chart: {{ chart_name }}
+    targetRevision: {{ chart_version }}
+    helm:
+      values: |
+        fullnameOverride: {{ name }}
+        replicaCount: {{ replicas }}
+        image:
+          repository: {{ image_repository | tojson }}
+          tag: {{ image_tag | tojson }}
+          pullPolicy: IfNotPresent
+        {% if command_list %}
+        command: {{ command_list | tojson }}
+        {% endif %}
+        {% if args_list %}
+        args: {{ args_list | tojson }}
+        {% endif %}
+        httpPort: {{ http_port }}
+        env:
+          {% if env_vars_str %}
+          {% for key, val in env_vars_str.items() %}
+          {{ key }}: {{ val | tojson }}
+          {% endfor %}
+          {% else %}
+          {}
+          {% endif %}
+        secretRef: "{{ name }}-secret"
+        loadBalancer:
+          enabled: {{ 'true' if enable_load_balancer else 'false' }}
+          ports:
+            {% if enable_load_balancer and load_balancer_ports %}
+            {% for mapping in load_balancer_ports %}
+            - name: {{ (mapping.name or ("port-" ~ mapping.port)) | tojson }}
+              port: {{ mapping.port }}
+              target_port: {{ mapping.target_port or mapping.port }}
+              protocol: {{ (mapping.protocol or "TCP") | tojson }}
+            {% endfor %}
+            {% else %}
+            []
+            {% endif %}
+        resources:
+          requests:
+            cpu: "{{ cpu_request }}"
+            memory: "{{ mem_request }}Gi"
+          limits:
+            cpu: "{{ cpu_limit }}"
+            memory: "{{ mem_limit }}Gi"
+        {% if scheduling and scheduling.node_selector %}
+        nodeSelector:
+          {% for k, v in scheduling.node_selector.items() %}
+          {{ k }}: {{ v | tojson }}
+          {% endfor %}
+        {% endif %}
+        {% if scheduling and scheduling.tolerations %}
+        tolerations: {{ scheduling.tolerations | tojson }}
+        {% endif %}
+        {% if scheduling and scheduling.affinity %}
+        affinity: {{ scheduling.affinity | tojson }}
+        {% endif %}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ namespace }}
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - RespectIgnoreDifferences=true
