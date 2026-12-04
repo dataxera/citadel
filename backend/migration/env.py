@@ -22,6 +22,7 @@ from citadel.platform_service.airflow.model import AirflowPlatform, AirflowPlatf
 from citadel.platform_service.kafka.model import KafkaPlatform, KafkaPlatformState
 from citadel.platform_service.nifi.model import NifiPlatform, NifiPlatformState
 from citadel.platform_service.custom_app.model import CustomAppPlatform, CustomAppPlatformState
+from citadel.platform_service.version import PlatformVersion
 from citadel.service.ldap_config.model import LdapConfig
 from citadel.service.smtp_config.model import SmtpConfig
 from citadel.fw.auth import User

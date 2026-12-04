@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     embedded_worker: bool = True
     status_polling_expiry: int = 60
     status_polling_interval: int = 3
+    platform_version_retention_days: int = 365
 
     oidc_issuer: str | None = None
     oidc_client_id: str | None = None
