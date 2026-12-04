@@ -785,6 +785,224 @@ def test_airflow_default_fernet_key_is_valid():
     Fernet(model.fernet_key.encode("utf-8"))
 
 
+@pytest.mark.asyncio
+async def test_airflow_smtp_config_starttls_with_credentials(monkeypatch):
+    """Test that project SMTP config (STARTTLS with credentials) is rendered into Airflow Secret and extraEnv."""
+    import json
+    import yaml
+    from citadel.config import settings
+    from citadel.crypto import generate_fernet_key
+    from citadel.service.smtp_config.model import SmtpConfig
+
+    monkeypatch.setattr(settings, "fernet_key", generate_fernet_key())
+
+    request = MagicMock()
+    session = MagicMock()
+    svc = AirflowPlatformService(request, session)
+
+    model = AirflowPlatform(
+        name="my-airflow",
+        title="My Airflow",
+        project_id=1,
+        platform_pgsql_id=10,
+    )
+
+    svc._resolve_namespace = AsyncMock(return_value="airflow-ns")
+    svc.resolve_image = AsyncMock(return_value=("img", "tag"))
+    svc.project = AsyncMock(
+        return_value=MagicMock(ldap_config_id=None, smtp_config_id=7, ingress_domain=None)
+    )
+
+    mock_pgsql_svc = MagicMock()
+    mock_pgsql_model = MagicMock()
+    mock_pgsql_model.name = "my-db"
+    mock_pgsql_svc.get = AsyncMock(return_value=mock_pgsql_model)
+    mock_pgsql_state = MagicMock(
+        active=True, db_user="app", db_pass="pass", db_name="app", extra_data={}
+    )
+    mock_pgsql_svc.platform_state = AsyncMock(return_value=mock_pgsql_state)
+    mock_pgsql_svc._resolve_namespace = AsyncMock(return_value="airflow-ns")
+
+    mock_smtp_svc = MagicMock()
+    mock_smtp_svc.get = AsyncMock(
+        return_value=SmtpConfig(
+            id=7,
+            name="proj-smtp",
+            title="Project SMTP",
+            host="smtp.example.com",
+            port=587,
+            username="mailer@example.com",
+            password=encrypt_password("s3cr3t-pass"),
+            from_email="noreply@example.com",
+            from_name="Citadel Airflow",
+            encryption="starttls",
+            verify_ssl=True,
+        )
+    )
+
+    with (
+        patch(
+            "citadel.platform_service.airflow.service.PgSqlPlatformService.get_service",
+            new=AsyncMock(return_value=mock_pgsql_svc),
+        ),
+        patch(
+            "citadel.platform_service.airflow.service.SmtpConfigService.get_service",
+            new=AsyncMock(return_value=mock_smtp_svc),
+        ),
+    ):
+        manifest = await svc.render_manifests(model)
+        docs = [d for d in yaml.safe_load_all(manifest) if d is not None]
+
+        smtp_secret = next(
+            d for d in docs if d["kind"] == "Secret" and d["metadata"]["name"] == "my-airflow-smtp"
+        )
+        assert smtp_secret["metadata"]["namespace"] == "airflow-ns"
+        assert smtp_secret["stringData"]["SMTP_USER"] == "mailer@example.com"
+        assert smtp_secret["stringData"]["SMTP_PASSWORD"] == "s3cr3t-pass"
+
+        conn = json.loads(smtp_secret["stringData"]["AIRFLOW_CONN_SMTP_DEFAULT"])
+        assert conn["conn_type"] == "smtp"
+        assert conn["host"] == "smtp.example.com"
+        assert conn["port"] == 587
+        assert conn["login"] == "mailer@example.com"
+        assert conn["password"] == "s3cr3t-pass"
+        assert conn["extra"]["from_email"] == "Citadel Airflow <noreply@example.com>"
+        assert conn["extra"]["disable_tls"] is False
+        assert conn["extra"]["disable_ssl"] is True
+        assert conn["extra"]["ssl_context"] == "default"
+
+        app_doc = next(d for d in docs if d["kind"] == "Application")
+        values = yaml.safe_load(app_doc["spec"]["source"]["helm"]["values"])
+        extra_env = {item["name"]: item for item in yaml.safe_load(values["extraEnv"])}
+
+        assert extra_env["AIRFLOW__SMTP__SMTP_HOST"]["value"] == "smtp.example.com"
+        assert extra_env["AIRFLOW__SMTP__SMTP_PORT"]["value"] == "587"
+        assert extra_env["AIRFLOW__SMTP__SMTP_MAIL_FROM"]["value"] == "Citadel Airflow <noreply@example.com>"
+        assert extra_env["AIRFLOW__SMTP__SMTP_STARTTLS"]["value"] == "True"
+        assert extra_env["AIRFLOW__SMTP__SMTP_SSL"]["value"] == "False"
+        assert extra_env["AIRFLOW__SMTP_PROVIDER__SSL_CONTEXT"]["value"] == "default"
+        assert extra_env["AIRFLOW__SMTP__SMTP_USER"]["valueFrom"]["secretKeyRef"] == {
+            "name": "my-airflow-smtp",
+            "key": "SMTP_USER",
+        }
+        assert extra_env["AIRFLOW__SMTP__SMTP_PASSWORD"]["valueFrom"]["secretKeyRef"] == {
+            "name": "my-airflow-smtp",
+            "key": "SMTP_PASSWORD",
+        }
+        assert extra_env["AIRFLOW_CONN_SMTP_DEFAULT"]["valueFrom"]["secretKeyRef"] == {
+            "name": "my-airflow-smtp",
+            "key": "AIRFLOW_CONN_SMTP_DEFAULT",
+        }
+
+
+@pytest.mark.asyncio
+async def test_airflow_smtp_config_tls_no_auth_unverified():
+    """Test Airflow SMTP config with implicit TLS, no auth, and verify_ssl=False, and omitted when unset."""
+    import json
+    import yaml
+    from citadel.service.smtp_config.model import SmtpConfig
+
+    request = MagicMock()
+    session = MagicMock()
+    svc = AirflowPlatformService(request, session)
+
+    model = AirflowPlatform(
+        name="my-airflow",
+        title="My Airflow",
+        project_id=1,
+        platform_pgsql_id=10,
+    )
+
+    svc._resolve_namespace = AsyncMock(return_value="airflow-ns")
+    svc.resolve_image = AsyncMock(return_value=("img", "tag"))
+    svc.project = AsyncMock(
+        return_value=MagicMock(ldap_config_id=None, smtp_config_id=8, ingress_domain=None)
+    )
+
+    mock_pgsql_svc = MagicMock()
+    mock_pgsql_model = MagicMock()
+    mock_pgsql_model.name = "my-db"
+    mock_pgsql_svc.get = AsyncMock(return_value=mock_pgsql_model)
+    mock_pgsql_state = MagicMock(
+        active=True, db_user="app", db_pass="pass", db_name="app", extra_data={}
+    )
+    mock_pgsql_svc.platform_state = AsyncMock(return_value=mock_pgsql_state)
+    mock_pgsql_svc._resolve_namespace = AsyncMock(return_value="airflow-ns")
+
+    mock_smtp_svc = MagicMock()
+    mock_smtp_svc.get = AsyncMock(
+        return_value=SmtpConfig(
+            id=8,
+            name="relay-smtp",
+            title="Relay SMTP",
+            host="relay.internal",
+            port=465,
+            username=None,
+            password=None,
+            from_email="airflow@internal.local",
+            from_name=None,
+            encryption="tls",
+            verify_ssl=False,
+        )
+    )
+
+    with (
+        patch(
+            "citadel.platform_service.airflow.service.PgSqlPlatformService.get_service",
+            new=AsyncMock(return_value=mock_pgsql_svc),
+        ),
+        patch(
+            "citadel.platform_service.airflow.service.SmtpConfigService.get_service",
+            new=AsyncMock(return_value=mock_smtp_svc),
+        ),
+    ):
+        manifest = await svc.render_manifests(model)
+        docs = [d for d in yaml.safe_load_all(manifest) if d is not None]
+
+        smtp_secret = next(
+            d for d in docs if d["kind"] == "Secret" and d["metadata"]["name"] == "my-airflow-smtp"
+        )
+        assert "SMTP_USER" not in smtp_secret["stringData"]
+        assert "SMTP_PASSWORD" not in smtp_secret["stringData"]
+
+        conn = json.loads(smtp_secret["stringData"]["AIRFLOW_CONN_SMTP_DEFAULT"])
+        assert "login" not in conn
+        assert "password" not in conn
+        assert conn["extra"]["from_email"] == "airflow@internal.local"
+        assert conn["extra"]["disable_tls"] is True
+        assert conn["extra"]["disable_ssl"] is False
+        assert conn["extra"]["ssl_context"] == "none"
+
+        app_doc = next(d for d in docs if d["kind"] == "Application")
+        values = yaml.safe_load(app_doc["spec"]["source"]["helm"]["values"])
+        extra_env = {item["name"]: item for item in yaml.safe_load(values["extraEnv"])}
+
+        assert extra_env["AIRFLOW__SMTP__SMTP_STARTTLS"]["value"] == "False"
+        assert extra_env["AIRFLOW__SMTP__SMTP_SSL"]["value"] == "True"
+        assert extra_env["AIRFLOW__SMTP_PROVIDER__SSL_CONTEXT"]["value"] == "none"
+        assert "AIRFLOW__SMTP__SMTP_USER" not in extra_env
+        assert "AIRFLOW__SMTP__SMTP_PASSWORD" not in extra_env
+
+    # When project has no smtp_config_id, no SMTP secret or env vars are rendered
+    svc.project = AsyncMock(
+        return_value=MagicMock(ldap_config_id=None, smtp_config_id=None, ingress_domain=None)
+    )
+    with patch(
+        "citadel.platform_service.airflow.service.PgSqlPlatformService.get_service",
+        new=AsyncMock(return_value=mock_pgsql_svc),
+    ):
+        manifest = await svc.render_manifests(model)
+        docs = [d for d in yaml.safe_load_all(manifest) if d is not None]
+        assert not any(
+            d["kind"] == "Secret" and d["metadata"]["name"] == "my-airflow-smtp" for d in docs
+        )
+        app_doc = next(d for d in docs if d["kind"] == "Application")
+        values = yaml.safe_load(app_doc["spec"]["source"]["helm"]["values"])
+        extra_env = {item["name"]: item for item in yaml.safe_load(values["extraEnv"])}
+        assert "AIRFLOW__SMTP__SMTP_HOST" not in extra_env
+        assert "AIRFLOW_CONN_SMTP_DEFAULT" not in extra_env
+
+
 
 
 
