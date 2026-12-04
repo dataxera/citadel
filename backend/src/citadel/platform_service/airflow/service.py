@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPLv3+
 
 import os
+import json
 import logging
 import asyncio
 import tempfile
@@ -13,6 +14,7 @@ from citadel.platform_service.base import PlatformService
 from citadel.platform_service.pgsql.service import PgSqlPlatformService
 from citadel.service.ldap_config.service import LdapConfigService
 from citadel.service.s3_storage.service import S3StorageService
+from citadel.service.smtp_config.service import SmtpConfigService
 from citadel.crypto import decrypt_password, encrypt_password
 
 from .model import AirflowPlatform, AirflowPlatformState
@@ -231,6 +233,14 @@ class AirflowPlatformService(PlatformService[AirflowPlatform]):
                 except Exception:
                     vars["ldap"]["bind_password"] = ldap_config.bind_password
 
+        # 2.1 Resolve SMTP from Project
+        vars["smtp"] = self._build_smtp_vars(None)
+        smtp_config_id = getattr(project, "smtp_config_id", None)
+        if isinstance(smtp_config_id, int):
+            smtp_svc = await SmtpConfigService.get_service(self.request, self.session)
+            smtp_config = await smtp_svc.get(smtp_config_id)
+            vars["smtp"] = self._build_smtp_vars(smtp_config)
+
         # 3. Handle custom image (handled above by resolve_image)
 
         # 4. Merge auth_role_mapping by lowercase username
@@ -318,6 +328,47 @@ class AirflowPlatformService(PlatformService[AirflowPlatform]):
                 vars["s3_endpoint"] = endpoint
                 vars["s3_endpoint_url"] = s3_storage.endpoint_url
         return vars
+
+    @staticmethod
+    def _build_smtp_vars(smtp_config: Any) -> Optional[dict[str, Any]]:
+        """Build template variables and Airflow connection JSON from an SmtpConfig model."""
+        if not smtp_config:
+            return None
+
+        smtp_dict = smtp_config.model_dump()
+        if smtp_config.password:
+            try:
+                smtp_dict["password"] = decrypt_password(smtp_config.password)
+            except Exception:
+                smtp_dict["password"] = smtp_config.password
+
+        from_email = smtp_config.from_email
+        if smtp_config.from_name:
+            from_email = f"{smtp_config.from_name} <{smtp_config.from_email}>"
+        smtp_dict["formatted_from_email"] = from_email
+
+        encryption = (smtp_config.encryption or "starttls").lower()
+        smtp_dict["starttls"] = encryption == "starttls"
+        smtp_dict["ssl"] = encryption == "tls"
+        smtp_dict["ssl_context"] = "default" if smtp_config.verify_ssl else "none"
+
+        conn_payload: dict[str, Any] = {
+            "conn_type": "smtp",
+            "host": smtp_config.host,
+            "port": smtp_config.port,
+            "extra": {
+                "from_email": from_email,
+                "disable_tls": encryption != "starttls",
+                "disable_ssl": encryption != "tls",
+                "ssl_context": smtp_dict["ssl_context"],
+            },
+        }
+        if smtp_config.username:
+            conn_payload["login"] = smtp_config.username
+        if smtp_dict.get("password"):
+            conn_payload["password"] = smtp_dict["password"]
+        smtp_dict["conn_json"] = json.dumps(conn_payload)
+        return smtp_dict
 
     async def deploy(self, model: AirflowPlatform):
         """used to deploy/upgrade the service"""
