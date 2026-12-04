@@ -1,13 +1,13 @@
 # SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 # SPDX-License-Identifier: AGPLv3+
 
-FROM rust:1.83-bookworm AS builder
+FROM rust:1-bookworm AS builder
 
 WORKDIR /app
 COPY Cargo.toml ./
-RUN mkdir src && echo "fn main() {}" > src/main.rs && cargo build --release || true
+RUN mkdir src && echo "fn main() {}" > src/main.rs && cargo build --release
 COPY src ./src
-RUN cargo build --release
+RUN touch src/main.rs && cargo build --release
 
 FROM gcr.io/distroless/cc-debian12:nonroot
 

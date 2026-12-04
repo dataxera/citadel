@@ -133,7 +133,7 @@ pub async fn run_smtp_probe(
         }
     }
 
-    let mailer = transport_builder.build();
+    let mailer: AsyncSmtpTransport<Tokio1Executor> = transport_builder.build();
     match mailer.test_connection().await {
         Ok(true) => {
             let latency_ms = start.elapsed().as_millis() as u64;
