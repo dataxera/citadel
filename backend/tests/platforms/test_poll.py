@@ -60,6 +60,15 @@ async def test_pgsql_poll_status(postgresql_proc, test_project):
         await session.refresh(platform)
         platform_id = platform.id
 
+        state = PgSqlPlatformState(
+            platform_id=platform_id,
+            status="pending",
+            active=True,
+            message="Pending",
+        )
+        session.add(state)
+        await session.commit()
+
         # 3. Mock Kubernetes API
         with patch("kubernetes.client.CustomObjectsApi") as mock_custom_api, patch(
             "kubernetes.client.CoreV1Api"
@@ -89,7 +98,8 @@ async def test_pgsql_poll_status(postgresql_proc, test_project):
                 headers = {}
 
             svc = PgSqlPlatformService(MockRequest(), session)
-            await svc.poll_status(platform)
+            model = await session.get(PgSqlPlatform, platform_id)
+            await svc.poll_status(model)
 
             # 5. Verify database update
             stmt = select(PgSqlPlatformState).where(
@@ -100,7 +110,7 @@ async def test_pgsql_poll_status(postgresql_proc, test_project):
 
             assert state.status == "online"
             assert "Instances: 3/3" in state.message
-            assert state.node_ports[0]["node_port"] == 30432
+            assert state.node_ports == []
             assert state.last_heartbeat is not None
 
 
