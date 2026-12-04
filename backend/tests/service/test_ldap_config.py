@@ -82,3 +82,36 @@ def test_test_connection_view(client: TestClient, admin_headers):
     assert response.status_code == 422
     # Connection error message from ldap3 typically raises an exception that gets caught and returned as 422
     assert "socket" in response.text.lower() or "communication" in response.text.lower() or "connection" in response.text.lower()
+
+
+def test_test_connection_routes_through_project_probe(
+    client: TestClient, test_project, admin_headers
+):
+    """Test _test-connection delegates to citadel-probe when project_id is provided."""
+    from unittest.mock import AsyncMock, patch
+
+    mock_resp = {
+        "status": "success",
+        "message": "Successfully bound from cluster",
+        "latency_ms": 18,
+    }
+    with patch(
+        "citadel.service.ldap_config.views.probe_ldap",
+        new_callable=AsyncMock,
+        return_value=mock_resp,
+    ) as mock_probe:
+        response = client.post(
+            "/api/v1/ldap_configs/_test-connection",
+            json={
+                "server_url": "ldaps://ldap.internal:636",
+                "bind_dn": "cn=admin,dc=internal",
+                "bind_password": "secret",
+                "verify_ssl": True,
+                "project_id": test_project["id"],
+            },
+            headers=admin_headers,
+        )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "success"
+    mock_probe.assert_awaited_once()

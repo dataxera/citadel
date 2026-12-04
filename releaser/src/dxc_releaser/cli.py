@@ -9,6 +9,7 @@ from .trino import TrinoReleaser
 from .airflow import AirflowReleaser
 from .kafka import KafkaReleaser
 from .custom_app import CustomAppReleaser
+from .project_integrations import ProjectIntegrationsReleaser
 
 
 @click.group()
@@ -72,6 +73,12 @@ def kafka():
 @cli.group(name="custom-app")
 def custom_app():
     """Custom App Helm chart release commands"""
+    pass
+
+
+@cli.group(name="project-integrations")
+def project_integrations():
+    """Project Integrations (citadel-probe & Helm chart) release commands"""
     pass
 
 
@@ -139,6 +146,7 @@ create_command(trino, TrinoReleaser)
 create_command(airflow, AirflowReleaser)
 create_command(kafka, KafkaReleaser)
 create_command(custom_app, CustomAppReleaser)
+create_command(project_integrations, ProjectIntegrationsReleaser)
 
 
 def main():

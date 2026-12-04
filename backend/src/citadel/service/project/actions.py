@@ -19,7 +19,8 @@ from sqlmodel import select
 from citadel.fw.action import BaseAction
 from citadel.fw.model import ts_now
 from citadel.service.project.service import ProjectService
-from citadel.service.k8s_cluster import K8sCluster, K8sClusterType
+from citadel.service.k8s_cluster import K8sCluster, K8sClusterStatus, K8sClusterType
+from citadel.service.stack.model import Stack
 from citadel.service.project_user.model import ProjectLocalUser
 from citadel.service.ldap_config.service import LdapConfigService
 from citadel.service.trusted_certs.model import TrustedCert
@@ -38,6 +39,7 @@ PROJECT_INTEGRATIONS = [
     ("trusted_certs", "Trusted Certs"),
     ("envoy_gateway", "Envoy Gateway"),
     ("wildcard_certificate", "Wildcard Certificate"),
+    ("citadel_project_integrations", "Project Integrations"),
 ]
 
 
@@ -318,6 +320,55 @@ class SyncProjectIntegrationsAction(BaseAction):
                     name=self.model.name,
                     namespace=namespace,
                     ingress_domain=self.model.ingress_domain,
+                ),
+                None,
+            )
+
+        if integration_key == "citadel_project_integrations":
+            chart_repo = "ghcr.io/dataxera/citadel/charts"
+            chart_name = "citadel-project-integrations"
+            chart_version = "0.1.0"
+            probe_image_repo = "ghcr.io/dataxera/citadel/citadel-probe"
+            probe_image_tag = "0.1.0"
+
+            stack = None
+            if self.model.stack_id:
+                res_stack = await self.session.exec(
+                    select(Stack).where(Stack.id == self.model.stack_id)
+                )
+                stack = res_stack.first()
+            if stack:
+                s_repo, s_chart, s_ver = stack.get_chart_for_component(
+                    "citadel_project_integrations", "main"
+                )
+                if s_repo and s_chart and s_ver:
+                    chart_repo, chart_name, chart_version = s_repo, s_chart, s_ver
+                s_img, s_tag = stack.get_image_for_component(
+                    "citadel_project_integrations", "main"
+                )
+                if s_img and s_tag:
+                    probe_image_repo, probe_image_tag = s_img, s_tag
+
+            res_status = await self.session.exec(
+                select(K8sClusterStatus).where(
+                    K8sClusterStatus.k8s_cluster_id == self.model.k8s_cluster_id
+                )
+            )
+            cluster_status = res_status.first()
+            service_monitor_enabled = bool(
+                cluster_status and cluster_status.kube_prometheus_stack_installed
+            )
+
+            return (
+                env.get_template("40-citadel-project-integrations.yml.j2").render(
+                    name=self.model.name,
+                    namespace=namespace,
+                    chart_repo=chart_repo,
+                    chart_name=chart_name,
+                    chart_version=chart_version,
+                    probe_image_repo=probe_image_repo,
+                    probe_image_tag=probe_image_tag,
+                    service_monitor_enabled=service_monitor_enabled,
                 ),
                 None,
             )

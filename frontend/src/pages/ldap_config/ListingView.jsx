@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { BookA, Radio, CheckCircle2, XCircle } from 'lucide-react';
+import { BookA, CheckCircle2, XCircle } from 'lucide-react';
 import Modal from '../../components/Modal';
 import DynamicForm from '../../components/DynamicForm';
 import GenericListingView from '../../components/GenericListingView';
+import ProbeTestControls from '../../components/ProbeTestControls';
 import { cn } from '../../utils/cn';
 import { useNotification } from '../../providers/NotificationProvider';
 
@@ -18,14 +19,18 @@ const ListingView = ({
     const [testResult, setTestResult] = useState(null);
     const [testingConnection, setTestingConnection] = useState(false);
 
-    const runTestConnection = async (formData) => {
+    const runTestConnection = async (formData, projectId = null) => {
         setTestingConnection(true);
         setTestResult(null);
         try {
-            const result = await testConnection({
+            const payload = {
                 ...formData,
                 storage_id: editItem?.id
-            });
+            };
+            if (projectId) {
+                payload.project_id = projectId;
+            }
+            const result = await testConnection(payload);
             const successMsg = result.message || 'Connection successful!';
             setTestResult({
                 success: true,
@@ -71,15 +76,13 @@ const ListingView = ({
                     },
                     onClose: () => setTestResult(null),
                     renderExtraActions: (formData) => (
-                        <button
-                            type="button"
-                            onClick={() => runTestConnection(formData)}
-                            disabled={testingConnection}
-                            className="dxc-btn-secondary px-6 py-4"
-                        >
-                            {testingConnection ? <Radio className="animate-pulse" size={18} /> : <Radio size={18} />}
-                            TEST CONNECTION
-                        </button>
+                        <ProbeTestControls
+                            darkMode={darkMode}
+                            selectedProject={selectedProject}
+                            testingConnection={testingConnection}
+                            onTest={runTestConnection}
+                            formData={formData}
+                        />
                     ),
                     extraContent: testResult && (
                         <div className={cn(
@@ -146,15 +149,13 @@ const ListingView = ({
                             }}
                             onCancel={() => setEditItem(null)}
                             renderExtraActions={(formData) => (
-                                <button
-                                    type="button"
-                                    onClick={() => runTestConnection(formData)}
-                                    disabled={testingConnection}
-                                    className="dxc-btn-secondary px-6 py-4"
-                                >
-                                    {testingConnection ? <Radio className="animate-pulse" size={18} /> : <Radio size={18} />}
-                                    TEST CONNECTION
-                                </button>
+                                <ProbeTestControls
+                                    darkMode={darkMode}
+                                    selectedProject={selectedProject}
+                                    testingConnection={testingConnection}
+                                    onTest={runTestConnection}
+                                    formData={formData}
+                                />
                             )}
                         />
                     )}

@@ -246,3 +246,14 @@ configuration:
         webhook_certgen:
           repository: ghcr.io/jkroepke/kube-webhook-certgen
           tag: "1.11.1"
+    citadel_project_integrations:
+      package_type: helm
+      charts:
+        main:
+          repo: ghcr.io/dataxera/citadel/charts
+          chart: citadel-project-integrations
+          version: "0.1.0"
+      images:
+        main:
+          repository: ghcr.io/dataxera/citadel/citadel-probe
+          tag: "0.1.0"

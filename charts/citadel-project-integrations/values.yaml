@@ -1,0 +1,46 @@
+# SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
+# SPDX-License-Identifier: AGPLv3+
+
+global:
+  projectName: ""
+  trustedCertsSecretName: "trusted-certs"
+
+imagePullSecrets: []
+
+probeAgent:
+  enabled: true
+  replicaCount: 1
+  image:
+    repository: ghcr.io/dataxera/citadel/citadel-probe
+    pullPolicy: IfNotPresent
+    tag: "0.1.0"
+  service:
+    name: citadel-probe
+    port: 8080
+  auth:
+    # If set, uses an existing Secret with key `token` instead of generating one
+    existingSecret: ""
+    # Optional explicit token when creating the secret
+    token: ""
+  metrics:
+    serviceMonitor:
+      enabled: false
+      interval: 30s
+      labels: {}
+    prometheusRule:
+      enabled: false
+      forDuration: 2m
+      certExpiryThresholdSeconds: 604800
+      labels: {}
+  # List of watch targets: {name, kind, host, port, url, tls, verify_ssl, expected_status, interval_secs, timeout_secs, failure_threshold}
+  targets: []
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      cpu: 200m
+      memory: 128Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}

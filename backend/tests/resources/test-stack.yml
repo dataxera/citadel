@@ -247,3 +247,14 @@ configuration:
         webhook_certgen:
           repository: test.registry/jkroepke/kube-webhook-certgen
           tag: "1.99.1"
+    citadel_project_integrations:
+      package_type: helm
+      charts:
+        main:
+          repo: oci://test.registry/citadel/charts
+          chart: citadel-project-integrations
+          version: "0.99.0"
+      images:
+        main:
+          repository: test.registry/citadel/citadel-probe
+          tag: "0.99.0"

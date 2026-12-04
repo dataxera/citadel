@@ -1,0 +1,96 @@
+{{- if .Values.probeAgent.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Values.probeAgent.service.name }}
+  labels:
+    {{- include "citadel-project-integrations.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.probeAgent.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "citadel-project-integrations.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "citadel-project-integrations.selectorLabels" . | nindent 8 }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: citadel-probe
+          image: "{{ .Values.probeAgent.image.repository }}:{{ .Values.probeAgent.image.tag }}"
+          imagePullPolicy: {{ .Values.probeAgent.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          ports:
+            - name: http
+              containerPort: {{ .Values.probeAgent.service.port }}
+              protocol: TCP
+          env:
+            - name: LISTEN_ADDR
+              value: "0.0.0.0:{{ .Values.probeAgent.service.port }}"
+            - name: BEARER_TOKEN_FILE
+              value: "/etc/citadel-probe/auth/token"
+            - name: TRUSTED_CERTS_DIR
+              value: "/etc/ssl/certs/citadel-trusted"
+            - name: TARGETS_FILE
+              value: "/etc/citadel-probe/targets/targets.yaml"
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          volumeMounts:
+            - name: auth-token
+              mountPath: /etc/citadel-probe/auth
+              readOnly: true
+            - name: targets
+              mountPath: /etc/citadel-probe/targets
+              readOnly: true
+            - name: trusted-certs
+              mountPath: /etc/ssl/certs/citadel-trusted
+              readOnly: true
+          resources:
+            {{- toYaml .Values.probeAgent.resources | nindent 12 }}
+      volumes:
+        - name: auth-token
+          secret:
+            secretName: {{ include "citadel-project-integrations.probeSecretName" . }}
+        - name: targets
+          configMap:
+            name: {{ .Values.probeAgent.service.name }}-targets
+        - name: trusted-certs
+          secret:
+            secretName: {{ .Values.global.trustedCertsSecretName }}
+            optional: true
+      {{- with .Values.probeAgent.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.probeAgent.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.probeAgent.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

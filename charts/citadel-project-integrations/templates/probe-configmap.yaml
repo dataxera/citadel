@@ -1,0 +1,16 @@
+{{- if .Values.probeAgent.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Values.probeAgent.service.name }}-targets
+  labels:
+    {{- include "citadel-project-integrations.labels" . | nindent 4 }}
+data:
+  targets.yaml: |
+    targets:
+    {{- if .Values.probeAgent.targets }}
+      {{- toYaml .Values.probeAgent.targets | nindent 6 }}
+    {{- else }}
+      []
+    {{- end }}
+{{- end }}
