@@ -333,6 +333,18 @@ spec:
 
             COMMON_BOOTSTRAP_OVERRIDES_FUNC = common_bootstrap_overrides
           {% endif %}
+          {% if smtp %}
+          smtp: |
+            EMAIL_NOTIFICATIONS = True
+            SMTP_HOST = {{ smtp.host | tojson }}
+            SMTP_PORT = {{ smtp.port }}
+            SMTP_STARTTLS = {{ 'True' if smtp.encryption == 'starttls' else 'False' }}
+            SMTP_SSL = {{ 'True' if smtp.encryption == 'tls' else 'False' }}
+            SMTP_SSL_SERVER_AUTH = {{ 'True' if smtp.verify_ssl else 'False' }}
+            SMTP_USER = {{ (smtp.username or '') | tojson }}
+            SMTP_PASSWORD = {{ (smtp.password or '') | tojson }}
+            SMTP_MAIL_FROM = {{ smtp.mail_from | tojson }}
+          {% endif %}
 
         {% if datasources %}
         extraConfigs:

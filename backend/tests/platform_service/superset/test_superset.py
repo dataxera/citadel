@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, AsyncMock, patch
 from fastapi import Request
 from pydantic import ValidationError
 
+from cryptography.fernet import Fernet
 from citadel.config import settings
 from citadel.crypto import encrypt_password
 from citadel.platform_service.superset.model import SupersetPlatform, SupersetPlatformState, SupersetRoleMapping
@@ -14,6 +15,7 @@ from citadel.platform_service.superset.service import SupersetPlatformService
 from citadel.platform_service.pgsql import PgSqlPlatformState
 from citadel.fw.model import AsyncSession
 from citadel.service.ldap_config.model import LdapConfig
+from citadel.service.smtp_config.model import SmtpConfig
 
 
 @pytest.fixture
@@ -1024,6 +1026,184 @@ async def test_superset_auth_role_mapping_case_insensitive_merge(mock_service_de
         vars = await svc.template_vars(model)
 
     assert vars["auth_role_mapping"] == {"jdoe": ["Admin", "Alpha"]}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "encryption,verify_ssl,from_name,username,password,expected_starttls,expected_ssl,expected_server_auth,expected_mail_from",
+    [
+        (
+            "starttls",
+            True,
+            "Citadel BI",
+            "smtp-user",
+            "secret-pass",
+            "True",
+            "False",
+            "True",
+            "Citadel BI <noreply@example.com>",
+        ),
+        (
+            "tls",
+            False,
+            None,
+            None,
+            None,
+            "False",
+            "True",
+            "False",
+            "noreply@example.com",
+        ),
+        (
+            "none",
+            True,
+            "  ",
+            "user",
+            'p"a\\ss',
+            "False",
+            "False",
+            "True",
+            "noreply@example.com",
+        ),
+    ],
+)
+async def test_superset_smtp_config_rendering(
+    mock_service_dependencies,
+    monkeypatch,
+    encryption,
+    verify_ssl,
+    from_name,
+    username,
+    password,
+    expected_starttls,
+    expected_ssl,
+    expected_server_auth,
+    expected_mail_from,
+):
+    """Test that project SMTP config is decrypted and rendered into Superset configOverrides."""
+    monkeypatch.setattr(settings, "fernet_key", Fernet.generate_key().decode())
+    request, session = mock_service_dependencies
+    svc = SupersetPlatformService(request, session)
+
+    model = SupersetPlatform(
+        name="superset-smtp",
+        title="Superset SMTP",
+        project_id=1,
+        platform_pgsql_id=10,
+    )
+
+    svc._resolve_namespace = AsyncMock(return_value="superset-ns")
+    mock_pgsql_svc = MagicMock()
+    mock_pgsql_model = MagicMock()
+    mock_pgsql_model.name = "my-db"
+    mock_pgsql_svc.get = AsyncMock(return_value=mock_pgsql_model)
+    mock_pgsql_state = MagicMock(
+        active=True, db_user="app", db_pass="pass", db_name="app", extra_data={}
+    )
+    mock_pgsql_svc.platform_state = AsyncMock(return_value=mock_pgsql_state)
+    mock_pgsql_svc._resolve_namespace = AsyncMock(return_value="superset-ns")
+
+    smtp_config = SmtpConfig(
+        id=7,
+        name="project-smtp",
+        host="smtp.example.com",
+        port=587 if encryption == "starttls" else (465 if encryption == "tls" else 25),
+        username=username,
+        password=encrypt_password(password) if password else None,
+        from_email="noreply@example.com",
+        from_name=from_name,
+        encryption=encryption,
+        verify_ssl=verify_ssl,
+    )
+    mock_smtp_svc = MagicMock()
+    mock_smtp_svc.get = AsyncMock(return_value=smtp_config)
+
+    mock_project = MagicMock()
+    mock_project.ldap_config_id = None
+    mock_project.smtp_config_id = 7
+    mock_project.ingress_domain = None
+    mock_project.name = "myproject"
+    svc.project = AsyncMock(return_value=mock_project)
+
+    with (
+        patch(
+            "citadel.platform_service.superset.service.PgSqlPlatformService.get_service",
+            new=AsyncMock(return_value=mock_pgsql_svc),
+        ),
+        patch(
+            "citadel.platform_service.superset.service.SmtpConfigService.get_service",
+            new=AsyncMock(return_value=mock_smtp_svc),
+        ),
+    ):
+        vars = await svc.template_vars(model)
+        manifest = await svc.render_manifests(model)
+
+    assert vars["smtp"]["host"] == "smtp.example.com"
+    assert vars["smtp"]["password"] == password
+    assert vars["smtp"]["mail_from"] == expected_mail_from
+
+    docs = [d for d in yaml.safe_load_all(manifest) if d is not None]
+    app_doc = next(d for d in docs if d["kind"] == "Application")
+    helm_values = yaml.safe_load(app_doc["spec"]["source"]["helm"]["values"])
+    smtp_override = helm_values["configOverrides"]["smtp"]
+
+    # Ensure the rendered Python snippet is syntactically valid and has expected values
+    ns: dict = {}
+    exec(smtp_override, ns)
+    assert ns["EMAIL_NOTIFICATIONS"] is True
+    assert ns["SMTP_HOST"] == "smtp.example.com"
+    assert ns["SMTP_PORT"] == smtp_config.port
+    assert ns["SMTP_STARTTLS"] is (expected_starttls == "True")
+    assert ns["SMTP_SSL"] is (expected_ssl == "True")
+    assert ns["SMTP_SSL_SERVER_AUTH"] is (expected_server_auth == "True")
+    assert ns["SMTP_USER"] == (username or "")
+    assert ns["SMTP_PASSWORD"] == (password or "")
+    assert ns["SMTP_MAIL_FROM"] == expected_mail_from
+
+
+@pytest.mark.asyncio
+async def test_superset_without_smtp_config(mock_service_dependencies):
+    """Test that Superset omits SMTP configOverrides when project has no smtp_config_id."""
+    request, session = mock_service_dependencies
+    svc = SupersetPlatformService(request, session)
+
+    model = SupersetPlatform(
+        name="superset-no-smtp",
+        title="Superset No SMTP",
+        project_id=1,
+        platform_pgsql_id=10,
+    )
+
+    svc._resolve_namespace = AsyncMock(return_value="superset-ns")
+    mock_pgsql_svc = MagicMock()
+    mock_pgsql_model = MagicMock()
+    mock_pgsql_model.name = "my-db"
+    mock_pgsql_svc.get = AsyncMock(return_value=mock_pgsql_model)
+    mock_pgsql_state = MagicMock(
+        active=True, db_user="app", db_pass="pass", db_name="app", extra_data={}
+    )
+    mock_pgsql_svc.platform_state = AsyncMock(return_value=mock_pgsql_state)
+    mock_pgsql_svc._resolve_namespace = AsyncMock(return_value="superset-ns")
+
+    mock_project = MagicMock()
+    mock_project.ldap_config_id = None
+    mock_project.smtp_config_id = None
+    mock_project.ingress_domain = None
+    mock_project.name = "myproject"
+    svc.project = AsyncMock(return_value=mock_project)
+
+    with patch(
+        "citadel.platform_service.superset.service.PgSqlPlatformService.get_service",
+        new=AsyncMock(return_value=mock_pgsql_svc),
+    ):
+        vars = await svc.template_vars(model)
+        manifest = await svc.render_manifests(model)
+
+    assert "smtp" not in vars
+    docs = [d for d in yaml.safe_load_all(manifest) if d is not None]
+    app_doc = next(d for d in docs if d["kind"] == "Application")
+    helm_values = yaml.safe_load(app_doc["spec"]["source"]["helm"]["values"])
+    assert "smtp" not in helm_values["configOverrides"]
 
 
 
