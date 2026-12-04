@@ -118,3 +118,7 @@ uv run --package citadel pytest backend/tests
 ## License
 
 Dataxera Citadel is licensed under the **GNU Affero General Public License v3.0 or later (`AGPLv3+`)**. See [LICENSE.txt](LICENSE.txt) for details.
+
+## Community
+
+Come join us on [Discord](https://discord.gg/atuZ3FXtSx)
