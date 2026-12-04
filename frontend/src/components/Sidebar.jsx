@@ -28,6 +28,7 @@ import {
     RefreshCcw,
     Network,
     Users,
+    Mail,
 } from 'lucide-react';
 import { cn } from '../utils/cn';
 import { useAuth } from '../providers/AuthProvider';
@@ -45,6 +46,7 @@ const ADMIN_ITEMS = [
 const ENVIRONMENT_ITEMS = [
     { name: 'K8s Clusters', to: '/k8s_clusters', icon: Server },
     { name: 'LDAP Configs', to: '/ldap-configs', icon: ShieldCheck },
+    { name: 'SMTP Configs', to: '/smtp-configs', icon: Mail },
     { name: 'Projects', to: '/projects', icon: Briefcase },
     { name: 'Stacks', to: '/stacks', icon: Layers },
 ];
