@@ -13,6 +13,7 @@ app = Celery(
         "citadel.tasks.k8s_cluster_status",
         "citadel.tasks.project_tasks",
         "citadel.tasks.name_tracker",
+        "citadel.tasks.platform_version",
     ],
 )
 
@@ -28,6 +29,10 @@ app.conf.update(
     beat_schedule={
         "scan-and-clean-names-daily": {
             "task": "citadel.tasks.name_tracker.scan_and_clean_names_task",
+            "schedule": 86400.0,
+        },
+        "prune-expired-platform-versions-daily": {
+            "task": "citadel.tasks.platform_version.prune_expired_platform_versions_task",
             "schedule": 86400.0,
         },
         "recover-stuck-k8s-sync-tasks": {

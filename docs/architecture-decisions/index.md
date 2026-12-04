@@ -19,6 +19,7 @@ This section documents the key architectural and technical decisions made during
 | 0011 | [Container & Helm Packaging](0011-container-helm-packaging.md) |
 | 0012 | [Service-Specific Permission Architecture](0012-service-permission-architecture.md) |
 | 0013 | [Decentralized Service State Clearing via BaseState Subclasses](0013-decentralized-service-state-clearing.md) |
+| 0014 | [Platform Service Versioning and Rollback](0014-platform-service-versioning.md) |
 
 ---
 

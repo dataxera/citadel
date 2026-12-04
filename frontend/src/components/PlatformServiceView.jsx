@@ -12,6 +12,7 @@ import {
     ConnectionTab,
     ConfigurationTab,
     AdministrativeTab,
+    VersionHistoryTab,
 } from './service_tabs';
 
 const StatusBadge = ({ status }) => {
@@ -258,6 +259,27 @@ const PlatformServiceView = ({
                                     await new Promise(resolve => setTimeout(resolve, 500));
                                     await fetchPlatforms();
                                     setActiveTab('connect');
+                                }}
+                            />
+                        ),
+                    }] : []),
+                    ...(entityPath && platformId ? [{
+                        id: 'versions',
+                        label: 'Version History',
+                        render: () => (
+                            <VersionHistoryTab
+                                darkMode={darkMode}
+                                entityPath={entityPath}
+                                platformId={platformId}
+                                isActive={Boolean(platformState?.active)}
+                                canUpdate={canUpdate}
+                                onRollbackSuccess={async () => {
+                                    if (fetchPlatforms) {
+                                        await fetchPlatforms();
+                                    }
+                                    if (onRefresh) {
+                                        await onRefresh();
+                                    }
                                 }}
                             />
                         ),

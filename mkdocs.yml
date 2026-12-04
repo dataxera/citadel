@@ -91,3 +91,4 @@ nav:
       - "0011. Container & Helm Packaging": architecture-decisions/0011-container-helm-packaging.md
       - "0012. Service Permission Architecture": architecture-decisions/0012-service-permission-architecture.md
       - "0013. Decentralized Service State Clearing": architecture-decisions/0013-decentralized-service-state-clearing.md
+      - "0014. Platform Service Versioning": architecture-decisions/0014-platform-service-versioning.md

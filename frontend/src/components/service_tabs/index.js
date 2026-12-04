@@ -5,3 +5,4 @@ export { default as ServiceViewTabs } from './ServiceViewTabs';
 export { default as ConnectionTab } from './ConnectionTab';
 export { default as ConfigurationTab } from './ConfigurationTab';
 export { default as AdministrativeTab } from './AdministrativeTab';
+export { default as VersionHistoryTab } from './VersionHistoryTab';

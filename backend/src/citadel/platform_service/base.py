@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 # SPDX-License-Identifier: AGPLv3+
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import abc
 import asyncio
 import enum
@@ -12,9 +12,15 @@ import jinja2 as j2
 import kubernetes
 from kubernetes import client, config, utils, dynamic
 import logging
+from citadel.config import settings
 from citadel.fw.util import format_k8s_resource, sanitize_label_value
 from citadel.fw.model import Base, ts_now
-from citadel.fw.exc import ModelValidationError
+from citadel.fw.exc import ModelValidationError, NotFoundError
+from citadel.platform_service.version import (
+    PlatformRollbackRequest,
+    PlatformVersion,
+    PlatformVersionRead,
+)
 from citadel.service.base import ProjectScopedNamedBase, ProjectScopedService
 from citadel.service.project import Project
 from citadel.service.k8s_cluster import K8sCluster, K8sClusterType, K8sClusterStatus
@@ -710,9 +716,25 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
             tracker.module = self.model_class().__tablename__
             await self.session.flush()
 
+    @after_create()
+    async def _record_version_on_create(self, model: T):
+        """Record the initial version snapshot when a platform service is created."""
+        await self._record_version(
+            model,
+            action="create",
+            change_summary="Initial configuration",
+        )
+
+    @after_update()
+    async def _record_version_on_update(self, model: T):
+        """Record a new version snapshot when a platform service is updated."""
+        if getattr(self, "_in_rollback", False):
+            return
+        await self._record_version(model, action="update")
+
     @before_delete()
     async def _delete_associated_state(self, model: T):
-        """Deletes the associated platform state record when the platform is deleted"""
+        """Deletes the associated platform state, dependencies, and version history when the platform is deleted"""
         state = await self.platform_state(model)
         if state:
             if state.active:
@@ -729,6 +751,13 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
             | (DependencyTracker.dependency_uuid == str(model.uuid))
         )
         await self.session.exec(stmt_del)
+
+        # Clean up version history for this platform service
+        stmt_del_versions = delete(PlatformVersion).where(
+            (PlatformVersion.service_type == self.service_type())
+            & (PlatformVersion.platform_id == model.id)
+        )
+        await self.session.exec(stmt_del_versions)
         await self.session.flush()
 
     @after_update()
@@ -930,6 +959,256 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
             logger.error(f"Failed to decommission resources: {e}")
             raise RuntimeError(f"Failed to decommission resources from cluster: {e}")
 
+    def _serialize_snapshot(self, model: T) -> dict[str, Any]:
+        """Serialize model fields (excluding internal fields) into a JSON-safe dict."""
+        return model.model_dump(mode="json", exclude=set(self.internal_fields()))
+
+    async def _redact_snapshot(
+        self, snapshot: dict[str, Any], base_model: T
+    ) -> dict[str, Any]:
+        """Apply service-specific secret redaction to a stored version snapshot."""
+        model_cls = base_model.__class__
+        valid_keys = set(model_cls.model_fields.keys())
+        filtered_snapshot = {k: v for k, v in snapshot.items() if k in valid_keys}
+        merged = {**base_model.model_dump(), **filtered_snapshot}
+        temp_model = model_cls.model_validate(merged)
+        processed = await self.post_process_model(temp_model)
+        return processed.model_dump(mode="json", exclude=set(self.internal_fields()))
+
+    @staticmethod
+    def _compute_changed_fields(
+        prev_snapshot: dict[str, Any] | None, curr_snapshot: dict[str, Any]
+    ) -> list[str]:
+        """Return sorted field names whose values changed between snapshots."""
+        if prev_snapshot is None:
+            return []
+        all_keys = set(prev_snapshot.keys()) | set(curr_snapshot.keys())
+        return sorted(k for k in all_keys if prev_snapshot.get(k) != curr_snapshot.get(k))
+
+    @staticmethod
+    def _compute_diff(
+        target_redacted: dict[str, Any], current_redacted: dict[str, Any]
+    ) -> dict[str, dict[str, Any]]:
+        """Compute field-level diff between a target redacted snapshot and current redacted state."""
+        all_keys = sorted(set(target_redacted.keys()) | set(current_redacted.keys()))
+        return {
+            k: {"target": target_redacted.get(k), "current": current_redacted.get(k)}
+            for k in all_keys
+            if target_redacted.get(k) != current_redacted.get(k)
+        }
+
+    def _current_actor(self) -> Optional[str]:
+        """Extract current authenticated user identifier from request state if available."""
+        user = getattr(getattr(self.request, "state", None), "user", None)
+        if user is None:
+            return None
+        for attr in ("email", "username", "name", "id"):
+            val = getattr(user, attr, None)
+            if val:
+                return str(val)
+        return None
+
+    async def _prune_expired_versions(
+        self, service_type: str, platform_id: int, keep_version: int
+    ) -> None:
+        """Delete version history older than retention period while always preserving keep_version."""
+        retention_days = getattr(settings, "platform_version_retention_days", 365)
+        if retention_days <= 0:
+            return
+        cutoff = ts_now() - timedelta(days=retention_days)
+        stmt = delete(PlatformVersion).where(
+            (PlatformVersion.service_type == service_type)
+            & (PlatformVersion.platform_id == platform_id)
+            & (PlatformVersion.version != keep_version)
+            & (PlatformVersion.created < cutoff)
+        )
+        await self.session.exec(stmt)
+        await self.session.flush()
+
+    async def _record_version(
+        self, model: T, action: str, change_summary: Optional[str] = None
+    ) -> PlatformVersion:
+        """Persist a new PlatformVersion snapshot and prune expired history."""
+        service_type = self.service_type()
+        latest_res = await self.session.exec(
+            select(PlatformVersion)
+            .where(
+                (PlatformVersion.service_type == service_type)
+                & (PlatformVersion.platform_id == model.id)
+            )
+            .order_by(PlatformVersion.version.desc())
+            .limit(1)
+        )
+        latest = latest_res.first()
+        next_version = (latest.version + 1) if latest else 1
+        snapshot = self._serialize_snapshot(model)
+        changed_fields = self._compute_changed_fields(
+            latest.snapshot if latest else None, snapshot
+        )
+        if change_summary is None and action == "update":
+            if changed_fields:
+                change_summary = f"Updated {', '.join(changed_fields)}"
+            else:
+                change_summary = "Configuration updated"
+
+        ver = PlatformVersion(
+            project_id=model.project_id,
+            service_type=service_type,
+            platform_id=model.id,
+            platform_uuid=model.uuid,
+            version=next_version,
+            action=action,
+            snapshot=snapshot,
+            changed_fields=changed_fields,
+            change_summary=change_summary,
+            created_by=self._current_actor(),
+        )
+        self.session.add(ver)
+        await self.session.flush()
+        await self.session.refresh(ver)
+        await self._prune_expired_versions(
+            service_type, model.id, keep_version=next_version
+        )
+        return ver
+
+    async def list_versions(self, model: T) -> list[PlatformVersionRead]:
+        """Return version history for a platform service in descending version order."""
+        service_type = self.service_type()
+        res = await self.session.exec(
+            select(PlatformVersion)
+            .where(
+                (PlatformVersion.service_type == service_type)
+                & (PlatformVersion.platform_id == model.id)
+            )
+            .order_by(PlatformVersion.version.desc())
+        )
+        versions = list(res.all())
+        if not versions:
+            return []
+        latest_version = versions[0].version
+        items: list[PlatformVersionRead] = []
+        for v in versions:
+            redacted = await self._redact_snapshot(v.snapshot, model)
+            items.append(
+                PlatformVersionRead(
+                    id=v.id,
+                    version=v.version,
+                    action=v.action,
+                    change_summary=v.change_summary,
+                    changed_fields=v.changed_fields or [],
+                    created_by=v.created_by,
+                    created=v.created,
+                    is_current=(v.version == latest_version),
+                    snapshot=redacted,
+                )
+            )
+        return items
+
+    async def get_version(self, model: T, target_version: int) -> PlatformVersionRead:
+        """Return a specific version with redacted snapshot and diff against current state."""
+        service_type = self.service_type()
+        res = await self.session.exec(
+            select(PlatformVersion).where(
+                (PlatformVersion.service_type == service_type)
+                & (PlatformVersion.platform_id == model.id)
+                & (PlatformVersion.version == target_version)
+            )
+        )
+        ver = res.first()
+        if not ver:
+            raise NotFoundError(
+                message=f"Version {target_version} for {self.model_class().__name__}({model.id})"
+            )
+
+        latest_res = await self.session.exec(
+            select(PlatformVersion.version)
+            .where(
+                (PlatformVersion.service_type == service_type)
+                & (PlatformVersion.platform_id == model.id)
+            )
+            .order_by(PlatformVersion.version.desc())
+            .limit(1)
+        )
+        latest_version = latest_res.first()
+
+        redacted_target = await self._redact_snapshot(ver.snapshot, model)
+        redacted_current = await self._redact_snapshot(
+            self._serialize_snapshot(model), model
+        )
+        return PlatformVersionRead(
+            id=ver.id,
+            version=ver.version,
+            action=ver.action,
+            change_summary=ver.change_summary,
+            changed_fields=ver.changed_fields or [],
+            created_by=ver.created_by,
+            created=ver.created,
+            is_current=(ver.version == latest_version),
+            snapshot=redacted_target,
+            diff_from_current=self._compute_diff(redacted_target, redacted_current),
+        )
+
+    async def rollback(
+        self, model_id: int, target_version: int
+    ) -> tuple[T, PlatformVersion]:
+        """Restore a platform service to target_version and redeploy if active."""
+        model = await self.get(model_id)
+        service_type = self.service_type()
+        res = await self.session.exec(
+            select(PlatformVersion).where(
+                (PlatformVersion.service_type == service_type)
+                & (PlatformVersion.platform_id == model.id)
+                & (PlatformVersion.version == target_version)
+            )
+        )
+        ver = res.first()
+        if not ver:
+            raise NotFoundError(
+                message=f"Version {target_version} for {self.model_class().__name__}({model.id})"
+            )
+
+        model_cls = self.model_class()
+        protected_fields = set(self.internal_fields()) | set(self.immutable_fields())
+        newdata = model.model_dump(exclude=set(self.noninheritable_fields()))
+        for field_name, val in ver.snapshot.items():
+            if field_name in protected_fields:
+                continue
+            if field_name in model_cls.model_fields:
+                newdata[field_name] = val
+        newdata["modified"] = ts_now()
+
+        model_cls.model_validate(newdata)
+        model.sqlmodel_update(newdata)
+        await self.session.flush()
+        await self.session.refresh(model)
+
+        self._in_rollback = True
+        try:
+            new_ver = await self._record_version(
+                model,
+                action="rollback",
+                change_summary=f"Rolled back to version {target_version}",
+            )
+            state = await self.platform_state(model)
+            if state and state.active:
+                logger.info(
+                    f"Re-deploying active platform {model.name} due to rollback to v{target_version}"
+                )
+                try:
+                    await self.deploy(model)
+                    await self.poll_status(model)
+                except Exception as e:
+                    logger.error(
+                        f"Failed to re-deploy platform {model.name} on rollback: {e}"
+                    )
+                    raise ModelValidationError(
+                        message=f"Failed to re-deploy platform on rollback: {str(e)}"
+                    )
+        finally:
+            self._in_rollback = False
+
+        return model, new_ver
+
     @classmethod
     def register_views(
         cls, router: fastapi.APIRouter, service_path: str, model_path: str
@@ -1116,6 +1395,54 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
 
             state = await svc.platform_state(id)
             return state or {}
+
+        @router.get(
+            f"{model_path}/_versions",
+            operation_id=f"dxc-list-versions-{entity_type}",
+            dependencies=cls.extra_dependencies() + [require(cls.get_permission("view"))],
+            tags=path_tags,
+        )
+        async def list_versions(
+            svc: Annotated[cls, Depends(cls.get_service)],  # type: ignore
+            model: Annotated[model_class, Depends(cls.get_model)],  # type: ignore
+        ):
+            """List recorded configuration versions for this platform service."""
+            versions = await svc.list_versions(model)
+            return {"data": [v.model_dump(mode="json") for v in versions]}
+
+        @router.get(
+            f"{model_path}/_versions/{{version}}",
+            operation_id=f"dxc-get-version-{entity_type}",
+            dependencies=cls.extra_dependencies() + [require(cls.get_permission("view"))],
+            tags=path_tags,
+        )
+        async def get_version(
+            svc: Annotated[cls, Depends(cls.get_service)],  # type: ignore
+            model: Annotated[model_class, Depends(cls.get_model)],  # type: ignore
+            version: int,
+        ):
+            """Get a specific configuration version with diff against current state."""
+            ver = await svc.get_version(model, version)
+            return {"data": ver.model_dump(mode="json")}
+
+        @router.post(
+            f"{model_path}/_rollback",
+            operation_id=f"dxc-rollback-{entity_type}",
+            dependencies=cls.extra_dependencies() + [require(cls.get_permission("update"))],
+            tags=path_tags,
+        )
+        async def rollback(
+            svc: Annotated[cls, Depends(cls.get_service)],  # type: ignore
+            model: Annotated[model_class, Depends(cls.get_model)],  # type: ignore
+            payload: PlatformRollbackRequest,
+        ):
+            """Roll back this platform service to a previous configuration version."""
+            updated_model, new_ver = await svc.rollback(model.id, payload.version)
+            return {
+                "status": "success",
+                "version": new_ver.version,
+                "data": await svc.post_process_model(updated_model),
+            }
 
     async def project(self, model: T) -> Project:
         """returns the associated Project model"""
