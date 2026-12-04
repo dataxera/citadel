@@ -90,6 +90,17 @@ configuration:
         main:
           repository: test.registry/citadel/hive-metastore
           tag: "4.99.0"
+    custom_app:
+      package_type: helm
+      charts:
+        main:
+          repo: https://test.example.com/custom-app
+          chart: custom-app
+          version: "0.99.0"
+      images:
+        main:
+          repository: test.registry/nginx
+          tag: "1.99"
     trino:
       package_type: helm
       charts:

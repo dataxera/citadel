@@ -9,6 +9,7 @@ import {
     Database,
     Server,
     Boxes,
+    Box,
     Wind,
     LayoutDashboard,
     Activity,
@@ -19,7 +20,7 @@ import {
     TrendingUp,
     FolderKanban,
 } from 'lucide-react';
-import { usePgSql, useHiveMetastore, useTrino, useSuperset, useAirflow, useKafka, useNifi, useDoris } from '../hooks/useResources';
+import { usePgSql, useHiveMetastore, useTrino, useSuperset, useAirflow, useKafka, useNifi, useDoris, useCustomApp } from '../hooks/useResources';
 import PageLayout from '../components/PageLayout';
 
 const HomePage = () => {
@@ -32,9 +33,10 @@ const HomePage = () => {
     const { platforms: kafkaPlatforms, loading: kafkaLoading } = useKafka();
     const { platforms: nifiPlatforms, loading: nifiLoading } = useNifi();
     const { platforms: dorisPlatforms, loading: dorisLoading } = useDoris();
+    const { platforms: customAppPlatforms, loading: customAppLoading } = useCustomApp();
     const navigate = useNavigate();
 
-    const loading = pgsqlLoading || hmsLoading || trinoLoading || supersetLoading || airflowLoading || kafkaLoading || nifiLoading || dorisLoading;
+    const loading = pgsqlLoading || hmsLoading || trinoLoading || supersetLoading || airflowLoading || kafkaLoading || nifiLoading || dorisLoading || customAppLoading;
 
     const allInstances = [
         ...pgsqlPlatforms.map(p => ({ ...p, type: 'pgsql' })),
@@ -44,7 +46,8 @@ const HomePage = () => {
         ...supersetPlatforms.map(p => ({ ...p, type: 'superset' })),
         ...airflowPlatforms.map(p => ({ ...p, type: 'airflow' })),
         ...kafkaPlatforms.map(p => ({ ...p, type: 'kafka' })),
-        ...nifiPlatforms.map(p => ({ ...p, type: 'nifi' }))
+        ...nifiPlatforms.map(p => ({ ...p, type: 'nifi' })),
+        ...customAppPlatforms.map(p => ({ ...p, type: 'custom_app' }))
     ];
 
     // Filter instances based on selected project
@@ -67,6 +70,7 @@ const HomePage = () => {
         { key: 'airflow', label: 'Apache Airflow', icon: Activity, route: '/platform/airflow', color: 'text-teal-500 bg-teal-500/10' },
         { key: 'nifi', label: 'Apache NiFi', icon: Network, route: '/platform/nifi', color: 'text-orange-500 bg-orange-500/10' },
         { key: 'superset', label: 'Apache Superset', icon: LayoutDashboard, route: '/platform/superset', color: 'text-pink-500 bg-pink-500/10' },
+        { key: 'custom_app', label: 'Custom Apps', icon: Box, route: '/platform/custom-app', color: 'text-indigo-500 bg-indigo-500/10' },
     ];
 
     // Calculate dynamic stats

@@ -3,6 +3,8 @@ import apiClient from '../services/api';
 import { cn } from '../utils/cn';
 import { Save, X, RefreshCcw, AlertCircle } from 'lucide-react';
 import KeyValueWidget from './form_widgets/KeyValueWidget';
+import SecretKeyValueWidget from './form_widgets/SecretKeyValueWidget';
+import PortMappingsWidget from './form_widgets/PortMappingsWidget';
 import AuthRoleMappingWidget from './form_widgets/AuthRoleMappingWidget';
 import RelationshipWidget from './form_widgets/RelationshipWidget';
 import SelectWidget from './form_widgets/SelectWidget';
@@ -388,6 +390,32 @@ const DynamicForm = ({
         if (widget.type === 'key-value') {
             return (
                 <KeyValueWidget
+                    name={name}
+                    value={formData[name]}
+                    onChange={handleChange}
+                    darkMode={darkMode}
+                    isImmutable={isImmutable}
+                />
+            );
+        }
+
+        // -- Widget Type: Secret Key-Value --
+        if (widget.type === 'secret-key-value') {
+            return (
+                <SecretKeyValueWidget
+                    name={name}
+                    value={formData[name]}
+                    onChange={handleChange}
+                    darkMode={darkMode}
+                    isImmutable={isImmutable}
+                />
+            );
+        }
+
+        // -- Widget Type: Port Mappings --
+        if (widget.type === 'port-mappings') {
+            return (
+                <PortMappingsWidget
                     name={name}
                     value={formData[name]}
                     onChange={handleChange}

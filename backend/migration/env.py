@@ -21,6 +21,7 @@ from citadel.platform_service.superset.model import SupersetPlatform, SupersetPl
 from citadel.platform_service.airflow.model import AirflowPlatform, AirflowPlatformState
 from citadel.platform_service.kafka.model import KafkaPlatform, KafkaPlatformState
 from citadel.platform_service.nifi.model import NifiPlatform, NifiPlatformState
+from citadel.platform_service.custom_app.model import CustomAppPlatform, CustomAppPlatformState
 from citadel.service.ldap_config.model import LdapConfig
 from citadel.fw.auth import User
 from citadel.service.project_user.model import ProjectLocalUser

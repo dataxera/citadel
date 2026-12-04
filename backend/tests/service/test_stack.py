@@ -295,6 +295,7 @@ def test_default_stack_file_versions_locked():
         "hive_metastore",
         "trino",
         "doris",
+        "custom_app",
         "argocd",
         "cert-manager",
         "cnpg",
