@@ -551,3 +551,65 @@ async def test_project_state_envoy_gateway_online_when_hostname_matches(client: 
     gw_status = resp.json()["integrations_status"]["envoy_gateway"]
     assert gw_status["status"] == "online"
 
+
+def test_project_state_checks_citadel_project_integrations_without_ingress_domain(
+    client: TestClient,
+):
+    """Verify citadel_project_integrations status is checked even when ingress_domain is None."""
+    _, project = _make_project_and_cluster_sync(client, "noing")
+
+    mock_core_v1 = MagicMock()
+    mock_core_v1.read_namespace.return_value = SimpleNamespace(
+        status=SimpleNamespace(phase="Active")
+    )
+    mock_core_v1.list_namespaced_service.return_value = SimpleNamespace(items=[])
+    mock_core_v1.list_namespaced_secret.return_value = SimpleNamespace(items=[])
+
+    def _get_custom_object(group, version, namespace, plural, name):
+        if plural == "applications" and name.endswith("-citadel-project-integrations"):
+            return {
+                "status": {
+                    "sync": {"status": "Synced"},
+                    "health": {"status": "Healthy"},
+                }
+            }
+        raise ApiException(status=404)
+
+    mock_custom_api = MagicMock()
+    mock_custom_api.get_namespaced_custom_object.side_effect = _get_custom_object
+
+    with (
+        patch("kubernetes.config.load_incluster_config"),
+        patch("kubernetes.client.ApiClient"),
+        patch("kubernetes.client.CoreV1Api", return_value=mock_core_v1),
+        patch("kubernetes.client.CustomObjectsApi", return_value=mock_custom_api),
+    ):
+        resp = client.get(f"/api/v1/projects/{project['id']}/_state")
+
+    assert resp.status_code == 200
+    integrations = resp.json()["integrations_status"]
+    assert integrations["citadel_project_integrations"]["status"] == "online"
+
+
+@pytest.mark.asyncio
+async def test_render_citadel_project_integrations_manifest(client: TestClient):
+    """Verify SyncProjectIntegrationsAction renders the citadel-project-integrations ArgoCD Application."""
+    from citadel.service.project.actions import SyncProjectIntegrationsAction
+
+    _, project_data = _make_project_and_cluster_sync(client, "rendaux")
+    engine = get_engine()
+    async with AsyncSession(engine, expire_on_commit=False) as session:
+        project = await session.get(Project, project_data["id"])
+        mock_svc = MagicMock()
+        mock_svc.session = session
+        action = SyncProjectIntegrationsAction(project, mock_svc)
+        action.session = session
+        manifest, skip_msg = await action._render_integration_manifest(
+            "citadel_project_integrations"
+        )
+
+    assert skip_msg is None
+    assert "kind: Application" in manifest
+    assert "chart: citadel-project-integrations" in manifest
+    assert "citadel-probe" in manifest
+
