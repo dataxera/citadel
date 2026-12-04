@@ -36,6 +36,9 @@ COPY backend/migration ./migration
 COPY backend/alembic.ini ./
 COPY backend/README.md ./
 
+# Install the local package without re-resolving workspace lock paths
+RUN uv pip install --no-deps -e .
+
 # Set up user and permissions
 RUN groupadd -r app && useradd -m -g app -s /sbin/nologin app && \
     mkdir -p /var/lib/nginx /var/log/nginx && \
@@ -45,8 +48,8 @@ RUN groupadd -r app && useradd -m -g app -s /sbin/nologin app && \
 FROM backend-base AS test
 COPY backend/tests ./tests
 USER app
-RUN uv sync --frozen
-CMD ["uv", "run", "pytest", "tests"]
+RUN uv sync --frozen --no-install-project
+CMD ["uv", "run", "--no-sync", "pytest", "tests"]
 
 # Final Image
 FROM backend-base
