@@ -14,6 +14,7 @@ const DatabaseSourcesPage = lazy(() => import('./pages/data_sources/DatabaseSour
 const PgSqlPage = lazy(() => import('./pages/pgsql/Page'))
 const S3StoragePage = lazy(() => import('./pages/s3_storage/Page'))
 const LdapConfigPage = lazy(() => import('./pages/ldap_config/Page'))
+const SmtpConfigPage = lazy(() => import('./pages/smtp_config/Page'))
 const SSHKeysPage = lazy(() => import('./pages/ssh_keys/Page'))
 const GitReposPage = lazy(() => import('./pages/git_repos/Page'))
 const ContainerRegistriesPage = lazy(() => import('./pages/container_registries/Page'))
@@ -80,6 +81,10 @@ const router = createBrowserRouter([
       {
         path: 'ldap-configs',
         element: <LdapConfigPage />,
+      },
+      {
+        path: 'smtp-configs',
+        element: <SmtpConfigPage />,
       },
       {
         path: 'ssh-keys',
