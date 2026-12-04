@@ -10,6 +10,7 @@ export const PROJECT_INTEGRATIONS_CONFIG = [
     { key: 'trusted_certs', name: 'Trusted Certs', resource: 'Secret' },
     { key: 'envoy_gateway', name: 'Envoy Gateway', resource: 'Gateway', requiresIngressDomain: true },
     { key: 'wildcard_certificate', name: 'Wildcard Certificate', resource: 'Certificate', requiresIngressDomain: true },
+    { key: 'citadel_project_integrations', name: 'Project Integrations', resource: 'Application' },
 ];
 
 /**
