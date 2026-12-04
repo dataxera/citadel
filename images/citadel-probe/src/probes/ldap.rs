@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPLv3+
 
 use super::{ProbeDetails, ProbeResponse};
-use crate::tls::build_rustls_config;
 use ldap3::{LdapConnAsync, LdapConnSettings, Scope, SearchEntry};
 use serde::Deserialize;
 use std::path::Path;
@@ -30,7 +29,7 @@ fn default_true() -> bool {
 /// Test LDAP/LDAPS connectivity, optional TLS verification, and bind from inside the cluster.
 pub async fn run_ldap_probe(
     req: &LdapProbeRequest,
-    trusted_certs_dir: &Path,
+    _trusted_certs_dir: &Path,
     default_timeout_secs: u64,
 ) -> ProbeResponse {
     let start = Instant::now();
@@ -43,10 +42,9 @@ pub async fn run_ldap_probe(
     }
 
     let timeout_dur = Duration::from_secs(req.timeout_secs.unwrap_or(default_timeout_secs));
-    let tls_cfg = build_rustls_config(req.verify_ssl, trusted_certs_dir);
     let settings = LdapConnSettings::new()
         .set_conn_timeout(timeout_dur)
-        .set_config(tls_cfg);
+        .set_no_tls_verify(!req.verify_ssl);
 
     let (conn, mut ldap) = match LdapConnAsync::with_settings(settings, server_url).await {
         Ok(pair) => pair,

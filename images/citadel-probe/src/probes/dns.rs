@@ -31,7 +31,8 @@ pub async fn run_dns_probe(req: &DnsProbeRequest, default_timeout_secs: u64) -> 
     let timeout_dur = Duration::from_secs(req.timeout_secs.unwrap_or(default_timeout_secs));
     let target = format!("{host}:{}", req.port);
 
-    match timeout(timeout_dur, lookup_host(&target)).await {
+    let lookup_res = timeout(timeout_dur, lookup_host(&target)).await;
+    match lookup_res {
         Ok(Ok(addrs)) => {
             let ips: Vec<String> = addrs.map(|a| a.ip().to_string()).collect();
             let latency_ms = start.elapsed().as_millis() as u64;
