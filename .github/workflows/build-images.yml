@@ -11,6 +11,7 @@ on:
       - "container/**"
       - "backend/**"
       - "frontend/**"
+      - "VERSION.txt"
   workflow_dispatch:
     inputs:
       push-image:
@@ -54,21 +55,47 @@ jobs:
       - name: Run tests
         run: docker run --rm citadel-test:latest
 
-      - name: Extract version and timestamp
+      - name: Determine version and tags
         run: |
-          echo "VERSION=$(cat VERSION.txt)" >> $GITHUB_ENV
-          echo "TIMESTAMP=$(date +%Y%m%d%H%M%S)" >> $GITHUB_ENV
+          FILE_VERSION=$(tr -d '[:space:]' < VERSION.txt)
+          REPO_OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          IMAGE_NAME="ghcr.io/${REPO_OWNER}/citadel/citadel"
+
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            TAG_VERSION="${GITHUB_REF_NAME#v}"
+            if [[ "$TAG_VERSION" != "$FILE_VERSION" ]]; then
+              echo "Error: Git tag version ($TAG_VERSION) does not match VERSION.txt ($FILE_VERSION)" >&2
+              exit 1
+            fi
+            {
+              echo "SHOULD_PUSH=true"
+              echo "IMAGE_TAGS<<EOF"
+              echo "${IMAGE_NAME}:${TAG_VERSION}"
+              echo "${IMAGE_NAME}:latest"
+              echo "EOF"
+            } >> "$GITHUB_ENV"
+          else
+            TIMESTAMP=$(date +%Y%m%d%H%M%S)
+            PUSH_FLAG="false"
+            if [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.push-image }}" == "true" ]]; then
+              PUSH_FLAG="true"
+            fi
+            {
+              echo "SHOULD_PUSH=${PUSH_FLAG}"
+              echo "IMAGE_TAGS<<EOF"
+              echo "${IMAGE_NAME}:edge"
+              echo "${IMAGE_NAME}:${{ github.sha }}"
+              echo "${IMAGE_NAME}:${FILE_VERSION}-alpha.${TIMESTAMP}"
+              echo "EOF"
+            } >> "$GITHUB_ENV"
+          fi
 
       - name: Build and push app image
         uses: docker/build-push-action@v5
         with:
           context: .
           file: Dockerfile
-          push: ${{ github.event_name == 'workflow_dispatch' && inputs.push-image == true }}
-          tags: |
-            ghcr.io/${{ github.repository_owner }}/citadel/citadel:edge
-            ghcr.io/${{ github.repository_owner }}/citadel/citadel:${{ github.sha }}
-            ghcr.io/${{ github.repository_owner }}/citadel/citadel:${{ env.VERSION }}-alpha.${{ env.TIMESTAMP }}
-
+          push: ${{ env.SHOULD_PUSH == 'true' }}
+          tags: ${{ env.IMAGE_TAGS }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

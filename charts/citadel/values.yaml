@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright © 2025 Mohd Izhar Firdaus Bin Ismail
+# SPDX-License-Identifier: AGPLv3+
+
 # Default values for citadel.
 # This is a YAML-formatted file.
 # Declare variables to be passed into your templates.
@@ -5,7 +8,7 @@
 replicaCount: 1
 
 image:
-  repository: ghcr.io/kagesenshi/citadel/citadel
+  repository: ghcr.io/dataxera/citadel/citadel
   pullPolicy: IfNotPresent
   # Overrides the image tag whose default is the chart appVersion.
   tag: ""
@@ -45,17 +48,45 @@ service:
   port: 80
   nodePort: 31280
 
+# Gateway API (gateway.networking.k8s.io/v1)
+gateway:
+  enabled: false
+  gatewayClassName: envoy-gateway
+  annotations: {}
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      allowedRoutes:
+        namespaces:
+          from: Same
+
+httpRoute:
+  enabled: false
+  annotations: {}
+  # If empty and gateway.enabled is true, attaches to the chart-managed Gateway.
+  parentRefs: []
+  hostnames: []
+
+livenessProbe:
+  initialDelaySeconds: 15
+  periodSeconds: 20
+  timeoutSeconds: 5
+  failureThreshold: 3
+
+readinessProbe:
+  initialDelaySeconds: 10
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+
 resources: {}
-  # We usually recommend not to specify default resources and to leave this as a conscious
-  # choice for the user. This also increases chances charts run on environments with little
-  # resources, such as Minikube. If you do want to specify resources, uncomment the following
-  # lines or set them to whatever feel is appropriate.
   # limits:
-  #   cpu: 100m
-  #   memory: 128Mi
+  #   cpu: 1000m
+  #   memory: 1Gi
   # requests:
-  #   cpu: 100m
-  #   memory: 128Mi
+  #   cpu: 250m
+  #   memory: 512Mi
 
 autoscaling:
   enabled: false
@@ -73,22 +104,30 @@ affinity: {}
 config:
   db:
     migrate: true
+    importStacks: true
   timezone: "Asia/Kuala_Lumpur"
   enableAuth: true
 
 # Sensitive settings to be stored in Secret
 secret:
+  # Name of an existing Kubernetes Secret containing CITADEL_FERNET_KEY, CITADEL_JWT_SECRET, etc.
+  # When set, the chart will not create a Secret resource.
+  existingSecret: ""
   db:
-    host: "dxc-db-rw"
+    host: ""
     port: 5432
     name: "citadel"
     user: "postgres"
-    password: "password"
+    password: ""
   redis:
-    host: "dxc-redis"
+    host: ""
     port: 6379
+    password: ""
   jwtSecret: "unsafe-secret-key-change-me"
-  fernetKey: "" # Should be provided
+  fernetKey: "" # Required unless secret.existingSecret is set
+  admin:
+    username: ""
+    password: ""
   oidc:
     clientId: ""
     clientSecret: ""

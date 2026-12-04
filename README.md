@@ -1,79 +1,128 @@
+<!--
+SPDX-FileCopyrightText: Copyright © 2025 Mohd Izhar Firdaus Bin Ismail
+SPDX-License-Identifier: AGPLv3+
+-->
+
 # Dataxera Citadel
 
-Dataxera Citadel is a 100% open-source data & AI orchestration platform, providing an all-in-one solution for data warehousing, data lakes, and AI platforms.
+**An open-source Kubernetes control plane for deploying, connecting, and operating modern data and AI platforms.**
 
-- **Orchestration**: Currently provides orchestration capabilities to deploy key data platform components such as PostgreSQL, Trino, Airflow, Superset, Kafka, and others.
-- **Future Roadmap**:
-    - **GraphRAG Platform**: Comprehensive support for GraphRAG and ontology management.
-    - **SQL RAG**: Implementing SQL RAG with Trino integration.
-    - **AI Visualization**: AI-powered dashboard and visualization creation.
-    - **Advanced Modeling**: Data Vault modeling support.
-- **Roadmap Targets**:
-    - **Version 0.1**: Focus on Data Platform deployment orchestration capability.
-    - **Version 0.2**: Introduction of Data Ingestion support.
-    - **Version 0.3**: Introduction of RAG support.
-    - **Version 0.4**: Introduction of Data Vault support.
-- **Current Focus**: Priority is placed on streamlining the deployment of dependency components to establish a robust foundation.
+[![License: AGPL v3+](https://img.shields.io/badge/License-AGPLv3%2B-blue.svg)](LICENSE.txt)
+[![Release](https://img.shields.io/badge/Release-v0.2.0-indigo.svg)](CHANGELOG.md)
+[![Kubernetes](https://img.shields.io/badge/Kubernetes-1.28%2B-326CE5.svg)](docs/installation/citadel-production-deployment.md)
 
-## Prerequisites
+**Dataxera Citadel** unifies GitOps-driven infrastructure orchestration with centralized metadata, credential management, and multi-cluster operations—enabling platform teams to provision production-grade data lakes, warehouses, streaming pipelines, and BI stacks on Kubernetes in minutes.
 
-*   **Python 3.13+**
-*   **Node.js** (v18+ recommended) and **npm**
-*   **uv** (Python package manager): [Installation instructions](https://github.com/astral-sh/uv)
-*   **Docker** and **Docker Compose** (for running backing services)
-*   **CloudNativePG Operator** (for Kubernetes deployments): [Installation guide](https://cloudnative-pg.io/documentation/current/installation_operator/)
+---
 
-## Kubernetes Deployment Setup
+## Quick Start (Production / Fresh Linux VM)
 
-For Kubernetes cluster setup and Citadel deployment instructions, see the [Installation & Kubernetes Operations Guide](docs/installation/index.md):
+Deploy Citadel `v0.2.0` onto an existing Kubernetes cluster or a **fresh Linux VM** with a single command (if no cluster is detected on Linux, the installer automatically bootstraps single-node K3s and Helm):
 
-*   **[Production Cluster Hardware Requirements](docs/installation/production-hardware-requirements.md)**: Recommended hardware, disk partitioning, and networking specs for production clusters.
-*   **[K3s Quickstart Setup](docs/installation/k3s-quickstart.md)**: Setting up a K3s cluster with Cilium CNI (L2 LoadBalancer IPAM), OpenEBS `lvm-localpv`, OS tuning, and wildcard DNS.
-*   **[K3s Disaster Recovery Guide](docs/installation/k3s-disaster-recovery.md)**: Multi-cluster Cilium ClusterMesh and automated S3-backed `etcd` backup/restore.
-*   **[Citadel Quickstart (Single-Node Docker)](docs/installation/citadel-quickstart.md)**: Running the Citadel control plane with Docker Compose.
+```bash
+curl -fsSL https://raw.githubusercontent.com/dataxera/citadel/v0.2.0/scripts/install.sh | bash
+```
 
-For the full documentation index, see [docs/index.md](docs/index.md).
+Or install directly using the official OCI Helm chart:
 
-## Development Environment Setup
+```bash
+helm upgrade --install citadel oci://ghcr.io/dataxera/citadel/charts/citadel \
+  --version 0.2.0 \
+  --namespace citadel \
+  --create-namespace \
+  --set secret.fernetKey="$(python3 -c 'import os, base64; print(base64.urlsafe_b64encode(os.urandom(32)).decode())')"
+```
 
-### 1. Start Development Containers
+> See the **[Production Deployment Guide](docs/installation/citadel-production-deployment.md)** for Gateway API (`HTTPRoute`), `existingSecret` management, external PostgreSQL/Redis, and OIDC configuration.
 
-Start PostgreSQL and Redis (the backing services) using Docker Compose:
+---
+
+## Key Capabilities
+
+### 1. GitOps Data Platform Orchestration
+Citadel automates operator lifecycle and component deployment across one or more target Kubernetes clusters using **ArgoCD**, **Envoy Gateway** (Gateway API), **Cert-Manager**, and **CloudNativePG**:
+
+| Category | Supported Components |
+| :--- | :--- |
+| **Storage & Warehousing** | PostgreSQL (CloudNativePG), Apache Doris, Hive Metastore |
+| **Query & Analytics** | Trino, Apache Superset |
+| **Streaming & Ingestion** | Apache Kafka (Strimzi), Apache NiFi (NiFiKop) |
+| **Workflow Orchestration** | Apache Airflow |
+| **Extensibility** | Custom Helm / GitOps Applications |
+
+### 2. Centralized Metadata & Connectivity
+- **Multi-Cluster & Multi-Project Isolation**: Register multiple Kubernetes clusters, bootstrap core operators, and isolate workloads by project with dedicated Envoy Gateways and wildcard TLS.
+- **Unified Connections**: Manage S3 object storage, database data sources, container registries, Git repositories, and SSH keys from a single control plane.
+- **Versioned Platform Stacks**: Pin and upgrade compatible component versions per stack.
+
+### 3. Enterprise Security & Identity
+- **End-to-End TLS**: Automated PKI and TLS certificate provisioning across deployed services.
+- **Authentication & SSO**: Built-in JWT auth, OIDC / Dex integration, and global LDAP configuration.
+- **Encrypted Secrets at Rest**: Fernet symmetric encryption (`CITADEL_FERNET_KEY`) for all stored kubeconfigs, passwords, and API keys, with CLI key rotation (`dxc crypto rotate-key`).
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    UI["React Web UI / API"] --> API["FastAPI Control Plane"]
+    API --> PG["PostgreSQL (Metadata)"]
+    API --> Redis["Valkey / Redis"]
+    Redis --> Worker["Celery Workers & Beat"]
+    Worker -->|Kubeconfig / Helm| Argo["Target K8s Cluster (ArgoCD + Operators)"]
+    Argo --> Services["PostgreSQL · Trino · Kafka · Airflow · Superset · Doris · NiFi"]
+```
+
+---
+
+## Documentation
+
+| Guide | Description |
+| :--- | :--- |
+| **[Production Deployment (Helm)](docs/installation/citadel-production-deployment.md)** | One-line installer, OCI Helm chart, Gateway API (`HTTPRoute`), and Day-2 operations. |
+| **[Hardware Requirements](docs/installation/production-hardware-requirements.md)** | CPU, RAM, NVMe endurance, disk partitioning, and networking specs. |
+| **[K3s Quickstart Setup](docs/installation/k3s-quickstart.md)** | Production K3s cluster setup with Cilium CNI, OpenEBS `lvm-localpv`, and OS tuning. |
+| **[K3s Disaster Recovery](docs/installation/k3s-disaster-recovery.md)** | Multi-cluster Cilium ClusterMesh and S3-backed `etcd` backup/restore. |
+| **[Docker Quickstart](docs/installation/citadel-quickstart.md)** | Single-node Docker Compose setup for local evaluation. |
+| **[User Guide](docs/user/index.md)** | Core concepts, deploying platform components, and managing metadata. |
+| **[Administrator Manual](docs/admin/index.md)** | Cluster operations, OIDC/LDAP, TLS, and CLI maintenance runbooks. |
+| **[Developer Guide](docs/developer/index.md)** | Backend (FastAPI/SQLModel), Frontend (React), and testing architecture. |
+
+---
+
+## Local Development
+
+### Prerequisites
+- **Python 3.13+** and **[uv](https://github.com/astral-sh/uv)**
+- **Node.js 20+** and **npm**
+- **Docker** and **Docker Compose** v2
+
+### Start Development Environment
 
 ```bash
 docker compose --profile=app up -d --build
-```
-
-This will start:
-*   PostgreSQL on `localhost:5432` (User: `postgres`, Password: `password`, DB: `citadel`)
-*   Redis on `localhost:6379`
-*   Citadel Development Proxy on `http://localhost:8080` (Nginx proxy routing to both frontend and backend)
-
-You should access the application via the development proxy at **`http://localhost:8080`** rather than connecting to the frontend port (`3000`) or backend port (`8000`) directly.
-
-The backend and frontend are running with local source code mounted into the container for development and support hot-reloading. 
-
-### 2. Application Setup
-
-Run the unified setup script from the root directory:
-
-```bash
 python setup-dev.py
 ```
 
-This will automatically:
-- Install backend dependencies using `uv`.
-- Install frontend dependencies using `npm`.
-- Run database migrations.
-- Suggest an encryption key.
+Access the development proxy at **`http://localhost:8080`** (routes to both the Vite frontend and FastAPI backend with hot-reloading).
 
-## Running Tests
-
-### Backend
-
-To run backend tests:
+### Run Tests
 
 ```bash
 uv run --package citadel pytest backend/tests
 ```
 
+---
+
+## Roadmap
+
+- **v0.2** *(Current)*: Production Kubernetes & Helm distribution, core Data Platform orchestration.
+- **v0.3**: Data Ingestion pipelines and RAG / GraphRAG platform support.
+- **v0.4**: Data Vault modeling and AI-powered visualization.
+
+---
+
+## License
+
+Dataxera Citadel is licensed under the **GNU Affero General Public License v3.0 or later (`AGPLv3+`)**. See [LICENSE.txt](LICENSE.txt) for details.

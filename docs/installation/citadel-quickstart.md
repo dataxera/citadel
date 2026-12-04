@@ -1,6 +1,6 @@
 # Citadel Quickstart (Single Node using Docker)
 
-This guide shows how to run the **Citadel** control plane on a single host using Docker and Docker Compose. Citadel itself is lightweight; it orchestrates heavy data platform components (PostgreSQL, Kafka, Doris, Trino, Airflow, NiFi, etc.) onto one or more target Kubernetes clusters.
+This guide shows how to run the **Citadel** control plane on a single host using Docker and Docker Compose for **local evaluation or development**. For **production Kubernetes deployments**, see the **[Citadel Production Deployment (Helm)](citadel-production-deployment.md)** guide.
 
 ## Prerequisites
 

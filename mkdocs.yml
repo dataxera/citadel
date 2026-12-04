@@ -55,6 +55,7 @@ nav:
   - Installation:
       - installation/index.md
       - Production Hardware Requirements: installation/production-hardware-requirements.md
+      - Citadel Production Deployment (Helm): installation/citadel-production-deployment.md
       - Citadel Quickstart (Docker): installation/citadel-quickstart.md
       - K3s Quickstart Setup: installation/k3s-quickstart.md
       - K3s Disaster Recovery: installation/k3s-disaster-recovery.md
