@@ -7,6 +7,7 @@ from .config import settings, logger
 
 from .service.s3_storage import router as s3_router
 from .service.ldap_config import router as ldap_config_router
+from .service.smtp_config import router as smtp_config_router
 from .service.project import router as project_router
 from .service.k8s_cluster import router as k8s_cluster_router
 from .service.project_user import router as project_user_router
@@ -252,6 +253,7 @@ app.include_router(doris_router, prefix="/api/v1")
 app.include_router(custom_app_router, prefix="/api/v1")
 app.include_router(s3_router, prefix="/api/v1")
 app.include_router(ldap_config_router, prefix="/api/v1")
+app.include_router(smtp_config_router, prefix="/api/v1")
 app.include_router(name_tracker_router, prefix="/api/v1")
 app.include_router(dependency_tracker_router, prefix="/api/v1")
 app.include_router(ssh_key_router, prefix="/api/v1")
