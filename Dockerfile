@@ -48,7 +48,8 @@ RUN groupadd -r app && useradd -m -g app -s /sbin/nologin app && \
 FROM backend-base AS test
 COPY backend/tests ./tests
 USER app
-RUN uv sync --frozen --no-install-project
+RUN uv sync --frozen --no-install-project && \
+    uv pip install --no-deps -e .
 CMD ["uv", "run", "--no-sync", "pytest", "tests"]
 
 # Final Image
