@@ -153,78 +153,77 @@ def _check_project_integrations(
             "status": "offline",
             "message": "Ingress domain not configured",
         }
-        return integrations
-
-    try:
-        gw = custom_api.get_namespaced_custom_object(
-            group="gateway.networking.k8s.io",
-            version="v1",
-            namespace=namespace,
-            plural="gateways",
-            name="project-gateway",
-        )
-        expected_hostname = f"*.{ingress_domain}"
-        listeners = gw.get("spec", {}).get("listeners") or []
-        mismatched_hostnames = [
-            listener.get("hostname")
-            for listener in listeners
-            if listener.get("hostname") != expected_hostname
-        ]
-        programmed = _find_condition(gw, "Programmed")
-        accepted = _find_condition(gw, "Accepted")
-        if mismatched_hostnames:
-            actual_hostname = mismatched_hostnames[0] or "<unset>"
-            integrations["envoy_gateway"] = {
-                "status": "stale",
-                "message": f"Gateway hostname '{actual_hostname}' does not match '{expected_hostname}'",
-            }
-        elif programmed and programmed.get("status") == "True":
-            integrations["envoy_gateway"] = {
-                "status": "online",
-                "message": "Gateway 'project-gateway' programmed",
-            }
-        elif accepted and accepted.get("status") == "True":
-            integrations["envoy_gateway"] = {
-                "status": "pending",
-                "message": "Gateway accepted, awaiting programming",
-            }
-        elif ports_info:
-            integrations["envoy_gateway"] = {
-                "status": "online",
-                "message": "Gateway service active",
-            }
-        else:
-            integrations["envoy_gateway"] = {
-                "status": "pending",
-                "message": "Gateway 'project-gateway' configuring",
-            }
-    except Exception as exc:
-        if _is_not_found_error(exc):
-            if ports_info:
+    else:
+        try:
+            gw = custom_api.get_namespaced_custom_object(
+                group="gateway.networking.k8s.io",
+                version="v1",
+                namespace=namespace,
+                plural="gateways",
+                name="project-gateway",
+            )
+            expected_hostname = f"*.{ingress_domain}"
+            listeners = gw.get("spec", {}).get("listeners") or []
+            mismatched_hostnames = [
+                listener.get("hostname")
+                for listener in listeners
+                if listener.get("hostname") != expected_hostname
+            ]
+            programmed = _find_condition(gw, "Programmed")
+            accepted = _find_condition(gw, "Accepted")
+            if mismatched_hostnames:
+                actual_hostname = mismatched_hostnames[0] or "<unset>"
+                integrations["envoy_gateway"] = {
+                    "status": "stale",
+                    "message": f"Gateway hostname '{actual_hostname}' does not match '{expected_hostname}'",
+                }
+            elif programmed and programmed.get("status") == "True":
+                integrations["envoy_gateway"] = {
+                    "status": "online",
+                    "message": "Gateway 'project-gateway' programmed",
+                }
+            elif accepted and accepted.get("status") == "True":
+                integrations["envoy_gateway"] = {
+                    "status": "pending",
+                    "message": "Gateway accepted, awaiting programming",
+                }
+            elif ports_info:
                 integrations["envoy_gateway"] = {
                     "status": "online",
                     "message": "Gateway service active",
                 }
             else:
                 integrations["envoy_gateway"] = {
-                    "status": "offline",
-                    "message": "Gateway 'project-gateway' not found",
+                    "status": "pending",
+                    "message": "Gateway 'project-gateway' configuring",
                 }
-        else:
-            integrations["envoy_gateway"] = {
-                "status": "error",
-                "message": f"Failed to check Gateway: {exc}",
-            }
+        except Exception as exc:
+            if _is_not_found_error(exc):
+                if ports_info:
+                    integrations["envoy_gateway"] = {
+                        "status": "online",
+                        "message": "Gateway service active",
+                    }
+                else:
+                    integrations["envoy_gateway"] = {
+                        "status": "offline",
+                        "message": "Gateway 'project-gateway' not found",
+                    }
+            else:
+                integrations["envoy_gateway"] = {
+                    "status": "error",
+                    "message": f"Failed to check Gateway: {exc}",
+                }
 
-    integrations["wildcard_certificate"] = _check_custom_resource_ready(
-        custom_api,
-        group="cert-manager.io",
-        version="v1",
-        namespace=namespace,
-        plural="certificates",
-        name=f"envoy-{project_name}",
-        display_name="Certificate",
-    )
+        integrations["wildcard_certificate"] = _check_custom_resource_ready(
+            custom_api,
+            group="cert-manager.io",
+            version="v1",
+            namespace=namespace,
+            plural="certificates",
+            name=f"envoy-{project_name}",
+            display_name="Certificate",
+        )
 
     # 7. Citadel Project Integrations (ArgoCD Application)
     try:
