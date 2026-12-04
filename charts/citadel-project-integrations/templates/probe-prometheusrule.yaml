@@ -1,0 +1,33 @@
+{{- if and .Values.probeAgent.enabled .Values.probeAgent.metrics.prometheusRule.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ .Values.probeAgent.service.name }}
+  labels:
+    {{- include "citadel-project-integrations.labels" . | nindent 4 }}
+    {{- with .Values.probeAgent.metrics.prometheusRule.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: citadel-probe.rules
+      rules:
+        - alert: CitadelProbeTargetDown
+          expr: citadel_probe_target_up{namespace="{{ .Release.Namespace }}"} == 0
+          for: {{ .Values.probeAgent.metrics.prometheusRule.forDuration }}
+          labels:
+            severity: critical
+            project: {{ .Values.global.projectName | default .Release.Namespace | quote }}
+          annotations:
+            summary: "Service {{ `{{ $labels.target }}` }} is unreachable from inside the cluster"
+            description: "citadel-probe in namespace {{ .Release.Namespace }} failed to reach {{ `{{ $labels.target }}` }} ({{ `{{ $labels.kind }}` }}) for {{ .Values.probeAgent.metrics.prometheusRule.forDuration }}."
+        - alert: CitadelProbeTlsCertExpiringSoon
+          expr: citadel_probe_tls_cert_expiry_seconds{namespace="{{ .Release.Namespace }}"} < {{ .Values.probeAgent.metrics.prometheusRule.certExpiryThresholdSeconds }}
+          for: 5m
+          labels:
+            severity: warning
+            project: {{ .Values.global.projectName | default .Release.Namespace | quote }}
+          annotations:
+            summary: "TLS certificate for {{ `{{ $labels.target }}` }} is expiring soon"
+            description: "TLS certificate for {{ `{{ $labels.target }}` }} in namespace {{ .Release.Namespace }} expires in less than {{ .Values.probeAgent.metrics.prometheusRule.certExpiryThresholdSeconds }} seconds."
+{{- end }}

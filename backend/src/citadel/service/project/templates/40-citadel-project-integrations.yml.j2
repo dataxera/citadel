@@ -1,0 +1,46 @@
+# SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
+# SPDX-License-Identifier: AGPLv3+
+
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{ name }}-citadel-project-integrations
+  namespace: argocd
+  labels:
+    project: "{{ name }}"
+    service: "citadel-project-integrations"
+    manager: citadel
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: {{ name }}
+  source:
+    repoURL: {{ chart_repo }}
+    chart: {{ chart_name }}
+    targetRevision: {{ chart_version }}
+    helm:
+      values: |
+        global:
+          projectName: {{ name | tojson }}
+          trustedCertsSecretName: "trusted-certs"
+        probeAgent:
+          enabled: true
+          image:
+            repository: {{ probe_image_repo }}
+            tag: "{{ probe_image_tag }}"
+          metrics:
+            serviceMonitor:
+              enabled: {{ 'true' if service_monitor_enabled else 'false' }}
+            prometheusRule:
+              enabled: {{ 'true' if service_monitor_enabled else 'false' }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ namespace }}
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - RespectIgnoreDifferences=true
+      - ServerSideApply=true

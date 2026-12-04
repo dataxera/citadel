@@ -231,3 +231,51 @@ def test_test_connection_missing_host(client: TestClient, admin_headers):
         headers=admin_headers,
     )
     assert response.status_code == 422
+
+
+def test_test_connection_routes_through_project_probe(
+    client: TestClient, test_project, admin_headers
+):
+    """Test _test-connection delegates to citadel-probe when project_id is provided."""
+    from unittest.mock import AsyncMock
+
+    mock_resp = {
+        "status": "success",
+        "message": "Successfully connected from cluster",
+        "latency_ms": 15,
+    }
+    with patch(
+        "citadel.service.smtp_config.views.probe_smtp",
+        new_callable=AsyncMock,
+        return_value=mock_resp,
+    ) as mock_probe:
+        response = client.post(
+            "/api/v1/smtp_configs/_test-connection",
+            json={
+                "host": "smtp.internal",
+                "port": 587,
+                "encryption": "starttls",
+                "project_id": test_project["id"],
+            },
+            headers=admin_headers,
+        )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "success"
+    mock_probe.assert_awaited_once()
+
+
+def test_test_connection_invalid_project_id(client: TestClient, admin_headers):
+    """Test _test-connection returns 422 when project_id does not exist."""
+    response = client.post(
+        "/api/v1/smtp_configs/_test-connection",
+        json={
+            "host": "smtp.internal",
+            "port": 587,
+            "encryption": "starttls",
+            "project_id": 999999,
+        },
+        headers=admin_headers,
+    )
+    assert response.status_code == 422
+    assert "not found" in response.text.lower()

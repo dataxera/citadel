@@ -13,6 +13,11 @@ from citadel.config import settings
 from citadel.crypto import EncryptionError, decrypt_password
 from citadel.fw.exc import CitadelError, FieldValidationError
 from citadel.fw.permission import require
+from citadel.service.project.probe_client import (
+    ProbeClientError,
+    probe_smtp,
+    resolve_project_cluster_namespace,
+)
 
 from .model import ALLOWED_ENCRYPTION_MODES, SmtpConfig
 from .permission import TestConnection
@@ -41,6 +46,7 @@ class TestConnectionRequest(BaseModel):
     encryption: Optional[str] = None
     verify_ssl: Optional[bool] = None
     config_id: Optional[int] = None
+    project_id: Optional[int] = None
 
 
 def _build_ssl_context(verify_ssl: bool) -> ssl.SSLContext:
@@ -151,6 +157,28 @@ async def test_connection(
 
         if verify_ssl is None:
             verify_ssl = True
+
+        if data.project_id is not None:
+            cluster, namespace = await resolve_project_cluster_namespace(
+                svc.session, data.project_id
+            )
+            probe_resp = await probe_smtp(
+                cluster,
+                namespace,
+                {
+                    "host": host,
+                    "port": port,
+                    "encryption": encryption,
+                    "verify_ssl": verify_ssl,
+                    "username": username,
+                    "password": password,
+                },
+            )
+            if probe_resp.get("status") != "success":
+                raise FieldValidationError(
+                    message=probe_resp.get("message") or "In-cluster SMTP probe failed"
+                )
+            return probe_resp
 
         await asyncio.to_thread(
             _probe_smtp_sync,

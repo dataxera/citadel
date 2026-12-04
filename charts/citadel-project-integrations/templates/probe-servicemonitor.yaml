@@ -1,0 +1,19 @@
+{{- if and .Values.probeAgent.enabled .Values.probeAgent.metrics.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ .Values.probeAgent.service.name }}
+  labels:
+    {{- include "citadel-project-integrations.labels" . | nindent 4 }}
+    {{- with .Values.probeAgent.metrics.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "citadel-project-integrations.selectorLabels" . | nindent 6 }}
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: {{ .Values.probeAgent.metrics.serviceMonitor.interval }}
+{{- end }}

@@ -10,6 +10,10 @@ from citadel.config import settings
 from citadel.crypto import decrypt_password, EncryptionError
 from citadel.fw.exc import FieldValidationError, CitadelError
 from citadel.fw.permission import require
+from citadel.service.project.probe_client import (
+    probe_ldap,
+    resolve_project_cluster_namespace,
+)
 from .service import LdapConfigService, LdapConfig
 from .permission import TestConnection
 
@@ -24,6 +28,7 @@ class TestConnectionRequest(BaseModel):
     bind_password: Optional[str] = None
     verify_ssl: Optional[bool] = None
     storage_id: Optional[int] = None
+    project_id: Optional[int] = None
 
 
 if settings.enable_test_views:
@@ -79,6 +84,26 @@ async def test_connection(
 
         if verify_ssl is None:
             verify_ssl = True
+
+        if data.project_id is not None:
+            cluster, namespace = await resolve_project_cluster_namespace(
+                svc.session, data.project_id
+            )
+            probe_resp = await probe_ldap(
+                cluster,
+                namespace,
+                {
+                    "server_url": server_url,
+                    "bind_dn": bind_dn,
+                    "bind_password": bind_password,
+                    "verify_ssl": verify_ssl,
+                },
+            )
+            if probe_resp.get("status") != "success":
+                raise FieldValidationError(
+                    message=probe_resp.get("message") or "In-cluster LDAP probe failed"
+                )
+            return probe_resp
 
         # Optional: Test actual LDAP bind if ldap3 is available
         try:

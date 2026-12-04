@@ -226,6 +226,48 @@ def _check_project_integrations(
         display_name="Certificate",
     )
 
+    # 7. Citadel Project Integrations (ArgoCD Application)
+    try:
+        app_obj = custom_api.get_namespaced_custom_object(
+            group="argoproj.io",
+            version="v1alpha1",
+            namespace="argocd",
+            plural="applications",
+            name=f"{project_name}-citadel-project-integrations",
+        )
+        health_status = (
+            (app_obj or {}).get("status", {}).get("health", {}).get("status", "Unknown")
+        )
+        sync_status = (
+            (app_obj or {}).get("status", {}).get("sync", {}).get("status", "Unknown")
+        )
+        if health_status == "Healthy":
+            integrations["citadel_project_integrations"] = {
+                "status": "online",
+                "message": f"Sync: {sync_status}, Health: {health_status}",
+            }
+        elif health_status in ("Progressing", "Unknown"):
+            integrations["citadel_project_integrations"] = {
+                "status": "pending",
+                "message": f"Sync: {sync_status}, Health: {health_status}",
+            }
+        else:
+            integrations["citadel_project_integrations"] = {
+                "status": "error",
+                "message": f"Sync: {sync_status}, Health: {health_status}",
+            }
+    except Exception as exc:
+        if _is_not_found_error(exc):
+            integrations["citadel_project_integrations"] = {
+                "status": "offline",
+                "message": f"Application '{project_name}-citadel-project-integrations' not found",
+            }
+        else:
+            integrations["citadel_project_integrations"] = {
+                "status": "error",
+                "message": f"Failed to check Project Integrations: {exc}",
+            }
+
     return integrations
 
 
