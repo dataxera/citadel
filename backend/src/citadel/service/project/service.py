@@ -78,8 +78,15 @@ class ProjectService(Service[Project]):
                 "endpoint": "/api/v1/ldap_configs",
                 "field": "id",
             },
-            "stack_id": {
+            "smtp_config_id": {
                 "order": 12,
+                "label": "SMTP Configuration",
+                "type": "relationship",
+                "endpoint": "/api/v1/smtp_configs",
+                "field": "id",
+            },
+            "stack_id": {
+                "order": 13,
                 "label": "Stack",
                 "type": "relationship",
                 "endpoint": "/api/v1/stacks",
