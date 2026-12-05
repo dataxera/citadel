@@ -13,11 +13,12 @@ RELEASED_VERSION_FILE = "images/trino/RELEASED_VERSION.txt"
 class TrinoReleaser(BaseReleaser):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.new_image_released = None
+        self.new_image_released = self.release_image
 
     def prep(self, version=None):
         """Prepare release: update versions, build docker."""
-        release_new_image = self.confirm("Release new image version? [y/N]: ", default=False)
+        self.ensure_clean_working_tree()
+        release_new_image = self.should_release_image("Release new image version? [y/N]: ")
         self.new_image_released = release_new_image
 
         current_app_version = self.get_version(VERSION_FILE)
@@ -81,6 +82,7 @@ class TrinoReleaser(BaseReleaser):
 
     def post(self, version=None):
         """Post-release: git commit/tag/push current state, then bump version for next cycle."""
+        self.ensure_clean_working_tree(allowed_files=[VERSION_FILE, RELEASED_VERSION_FILE])
         if not version:
             version = self.get_version(VERSION_FILE)
 
@@ -93,6 +95,10 @@ class TrinoReleaser(BaseReleaser):
             tag=f"{IMAGE_NAME}-v{version}",
             message=f"release {IMAGE_NAME} {version}",
         )
+
+        if self.skip_next_dev:
+            print("Skipping next development cycle bump (--skip-next-dev).")
+            return
 
         # 2. Bump versions for next development cycle
         new_image_released = self.new_image_released
@@ -110,7 +116,8 @@ class TrinoReleaser(BaseReleaser):
             print(f"Current app version released: {version}")
             next_app_version = self.prompt(
                 f"Enter next app development version [{recommended_next_image}]: ",
-                default=recommended_next_image
+                default=recommended_next_image,
+                override=self.next_version,
             )
 
             print(f"Starting next app development cycle {next_app_version} ...")
@@ -128,8 +135,8 @@ class TrinoReleaser(BaseReleaser):
                     message=f"bump version to app={next_app_version}",
                 )
 
-    def full(self):
+    def full(self, version=None):
         """Run full release cycle."""
-        version = self.prep()
+        version = self.prep(version)
         self.push(version)
         self.post(version)

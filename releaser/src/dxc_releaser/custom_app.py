@@ -17,10 +17,11 @@ class CustomAppReleaser(BaseReleaser):
     def __init__(self, *args, **kwargs):
         """Initialize CustomAppReleaser."""
         super().__init__(*args, **kwargs)
-        self.release_chart_version = None
+        self.release_chart_version = self.chart_version
 
     def prep(self, version=None):
         """Prepare release: update Chart.yaml version, lint, and package Helm chart."""
+        self.ensure_clean_working_tree()
         current_chart_version = self.get_chart_version(CHART_FILE)
         recommended_chart_version = current_chart_version.replace("-alpha", "")
 
@@ -28,6 +29,7 @@ class CustomAppReleaser(BaseReleaser):
             new_chart_version = self.prompt(
                 f"Enter chart version to release [{recommended_chart_version}]: ",
                 default=recommended_chart_version,
+                override=self.chart_version,
             )
         else:
             new_chart_version = version
@@ -63,6 +65,7 @@ class CustomAppReleaser(BaseReleaser):
 
     def post(self, version=None):
         """Post-release: git commit/tag/push current state, then bump chart version."""
+        self.ensure_clean_working_tree(allowed_files=[CHART_FILE])
         chart_version = version or self.release_chart_version or self.get_chart_version(CHART_FILE)
 
         self.git_ops(
@@ -70,6 +73,10 @@ class CustomAppReleaser(BaseReleaser):
             tag=f"{CHART_NAME}-v{chart_version}",
             message=f"release {CHART_NAME} {chart_version}",
         )
+
+        if self.skip_next_dev:
+            print("Skipping next development cycle bump (--skip-next-dev).")
+            return
 
         current_chart_version = self.get_chart_version(CHART_FILE)
         recommended_next_chart = self.bump_version_patch(current_chart_version)
@@ -80,6 +87,7 @@ class CustomAppReleaser(BaseReleaser):
         next_chart_version = self.prompt(
             f"Enter next chart development version [{recommended_next_chart}]: ",
             default=recommended_next_chart,
+            override=self.next_chart_version or self.next_version,
         )
         print(f"Starting next chart development cycle {next_chart_version} ...")
         self.update_chart(CHART_FILE, version=next_chart_version)
@@ -95,8 +103,8 @@ class CustomAppReleaser(BaseReleaser):
                 message=f"bump {CHART_NAME} chart version to {next_chart_version}",
             )
 
-    def full(self):
+    def full(self, version=None):
         """Run full release cycle (prep -> push -> post)."""
-        version = self.prep()
+        version = self.prep(version)
         self.push(version)
         self.post(version)

@@ -11,32 +11,116 @@ from pathlib import Path
 class BaseReleaser:
     """Base class for releasers with common functionality."""
 
-    def __init__(self, dry_run=False, registry=None, chart_registry=None, yes=False, auto_tag_and_push=False):
+    def __init__(
+        self,
+        dry_run=False,
+        registry=None,
+        chart_registry=None,
+        yes=False,
+        auto_tag_and_push=False,
+        force=False,
+        chart_version=None,
+        next_version=None,
+        next_chart_version=None,
+        release_image=None,
+        skip_next_dev=False,
+    ):
+        """Initialize BaseReleaser with CLI and automation options."""
         self.dry_run = dry_run
         self.registry = registry
         self.chart_registry = chart_registry
         self.yes = yes
         self.auto_tag_and_push = auto_tag_and_push
+        self.force = force
+        self.chart_version = chart_version
+        self.next_version = next_version
+        self.next_chart_version = next_chart_version
+        self.release_image = release_image
+        self.skip_next_dev = skip_next_dev
+        self.new_image_released = release_image
         # Root dir is parent of releaser directory
         self.root_dir = Path(__file__).parent.parent.parent.parent.absolute()
         os.chdir(self.root_dir)
 
+    def get_dirty_files(self):
+        """Return a list of modified or untracked file paths in the git working tree."""
+        result = subprocess.run(
+            ["git", "status", "--porcelain"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if result.returncode != 0:
+            print(f"Error checking git status: {result.stderr.strip()}")
+            if self.force:
+                return []
+            sys.exit(1)
+
+        dirty = []
+        for line in result.stdout.splitlines():
+            if not line.strip():
+                continue
+            path_part = line[3:].strip()
+            if " -> " in path_part:
+                orig, new = path_part.split(" -> ", 1)
+                dirty.append(Path(orig.strip()).as_posix())
+                dirty.append(Path(new.strip()).as_posix())
+            else:
+                dirty.append(Path(path_part).as_posix())
+        return dirty
+
+    def ensure_clean_working_tree(self, allowed_files=None):
+        """Abort if there are unexpected uncommitted changes unless --force is set."""
+        dirty_files = self.get_dirty_files()
+        if not dirty_files:
+            return
+
+        allowed = {Path(f).as_posix() for f in (allowed_files or [])}
+        unexpected = [f for f in dirty_files if f not in allowed]
+        if not unexpected:
+            return
+
+        files_display = ", ".join(unexpected)
+        if self.force:
+            print(
+                f"Warning: Working tree has uncommitted changes (proceeding due to --force): {files_display}"
+            )
+            return
+
+        print(
+            "Error: Working tree has uncommitted changes:\n"
+            + "\n".join(f"  - {f}" for f in unexpected)
+            + "\nCommit or stash your changes, or pass --force to proceed anyway."
+        )
+        sys.exit(1)
+
     def confirm(self, prompt_text, default=True, is_git=False):
-        """Ask for confirmation or auto-confirm if in unattended mode."""
-        if is_git and self.auto_tag_and_push:
+        """Ask for confirmation or auto-confirm in unattended mode."""
+        if is_git and (self.auto_tag_and_push or self.yes):
             print(f"{prompt_text} (auto-confirmed: y)")
             return True
         if self.yes:
-            print(f"{prompt_text} (auto-confirmed: y)")
-            return True
+            ans = "y" if default else "n"
+            print(f"{prompt_text} (auto-selected: {ans})")
+            return default
         choice = input(prompt_text).strip().lower()
         if not choice:
             return default
         return choice == "y"
 
+    def should_release_image(self, prompt_text="Release new image version? [y/N]: "):
+        """Determine whether to release a new container image from flag or prompt."""
+        if self.release_image is not None:
+            ans = "y" if self.release_image else "n"
+            print(f"{prompt_text} (from flag: {ans})")
+            return self.release_image
+        return self.confirm(prompt_text, default=False)
 
-    def prompt(self, prompt_text, default):
-        """Prompt user for input or return default if in unattended mode."""
+    def prompt(self, prompt_text, default, override=None):
+        """Prompt user for input, or return override/default in unattended mode."""
+        if override is not None:
+            print(f"{prompt_text} (from flag: {override})")
+            return override
         if self.yes:
             print(f"{prompt_text} (auto-selected: {default})")
             return default
@@ -201,6 +285,7 @@ class BaseReleaser:
 
     def git_ops(self, version_files, tag, message, commit=True):
         """Common git operations for release."""
+        self.ensure_clean_working_tree(allowed_files=version_files)
         if self.confirm(f"Commit, tag and push release {tag}? [y/N]: ", default=False, is_git=True):
             print("Staging changes...")
             self.run_command(["git", "add"] + version_files)
