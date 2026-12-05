@@ -78,7 +78,10 @@ const ListingView = ({ darkMode, selectedProject, projects = [], onSelectPlatfor
             onSelectItem={(item) => onSelectPlatform(item.id)}
             icon={Layers}
             entityPath="/data-platforms"
-            canCreate={false}
+            createConfig={{
+                buttonText: 'New Data Platform',
+                onClick: () => navigate('/getting-started'),
+            }}
             searchPlaceholder="Search data platforms..."
             emptyState={{
                 title: 'No data platforms found',

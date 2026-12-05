@@ -10,7 +10,7 @@ const PageLayout = ({
     title,
     description,
     headerActions,
-    createConfig, // { title, entityPath, buttonText, icon, initialData, onSuccess, renderExtraActions, extraContent }
+    createConfig, // { title, entityPath, buttonText, icon, initialData, onSuccess, renderExtraActions, extraContent, onClick }
     canCreate,
     searchQuery,
     onSearchChange,
@@ -48,7 +48,13 @@ const PageLayout = ({
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                     {createConfig && effectiveCanCreate && (
                         <button
-                            onClick={() => setIsCreateModalOpen(true)}
+                            onClick={() => {
+                                if (createConfig.onClick) {
+                                    createConfig.onClick();
+                                } else {
+                                    setIsCreateModalOpen(true);
+                                }
+                            }}
                             className="dxc-btn-primary px-4 py-2"
                         >
                             <CreateIcon size={16} /> {createConfig.buttonText || 'New'}
@@ -91,7 +97,7 @@ const PageLayout = ({
                 children
             )}
 
-            {createConfig && effectiveCanCreate && (
+            {createConfig && !createConfig.onClick && effectiveCanCreate && (
                 <Modal
                     isOpen={isCreateModalOpen}
                     onClose={() => {
