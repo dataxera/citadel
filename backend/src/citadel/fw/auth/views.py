@@ -46,10 +46,15 @@ async def login(credentials: LoginRequest, session: AsyncSession):
             raise HTTPException(
                 status_code=400, detail="Username and password are required"
             )
+        email = (
+            str(credentials.email).strip()
+            if credentials.email
+            else f"{username}@local"
+        )
         user = User(
             name=username,
             title=username,
-            email=f"{username}@local",
+            email=email,
             password=get_password_hash(credentials.password),
             display_name=username,
             is_superadmin=True,

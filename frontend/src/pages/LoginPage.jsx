@@ -4,7 +4,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../providers/AuthProvider';
-import { Layers, Rocket, LogIn, Loader2, WifiOff, RefreshCw, Info } from 'lucide-react';
+import { Layers, Rocket, LogIn, Loader2, WifiOff, RefreshCw, Info, UserCheck } from 'lucide-react';
 import apiClient from '../services/api';
 
 const LoginPage = () => {
@@ -12,6 +12,8 @@ const LoginPage = () => {
     const navigate = useNavigate();
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
+    const [email, setEmail] = useState('');
+    const [showFirstUserSetup, setShowFirstUserSetup] = useState(false);
     const [error, setError] = useState(null);
     const [submitting, setSubmitting] = useState(false);
     const [oidcEnabled, setOidcEnabled] = useState(null);
@@ -56,21 +58,53 @@ const LoginPage = () => {
 
     const handleLocalLogin = async (e) => {
         /**
-         * Handle local username/password login submission.
+         * Handle local username/password login submission, prompting for email on first user setup.
+         */
+        e.preventDefault();
+        setError(null);
+
+        if (!hasUsers) {
+            if (!username.trim() || !password) {
+                setError('Username and password are required.');
+                return;
+            }
+            setShowFirstUserSetup(true);
+            return;
+        }
+
+        setSubmitting(true);
+        try {
+            const result = await loginLocal(username, password);
+            if (result.success) {
+                navigate('/');
+            } else {
+                setError(result.detail || 'Invalid username or password.');
+            }
+        } catch (err) {
+            console.error(err);
+            setError('Login failed. Please try again.');
+        } finally {
+            setSubmitting(false);
+        }
+    };
+
+    const handleFirstUserRegister = async (e) => {
+        /**
+         * Submit the user-provided email along with username and password to create the first admin user.
          */
         e.preventDefault();
         setError(null);
         setSubmitting(true);
         try {
-            const success = await loginLocal(username, password);
-            if (success) {
+            const result = await loginLocal(username.trim(), password, email.trim());
+            if (result.success) {
                 navigate('/');
             } else {
-                setError('Invalid username or password.');
+                setError(result.detail || 'Registration failed. Please try again.');
             }
         } catch (err) {
             console.error(err);
-            setError('Login failed. Please try again.');
+            setError('Registration failed. Please try again.');
         } finally {
             setSubmitting(false);
         }
@@ -83,7 +117,7 @@ const LoginPage = () => {
             <div className="absolute top-1/4 left-1/4 w-[400px] h-[400px] bg-indigo-600/10 rounded-full blur-[100px] pointer-events-none" />
 
             <div className="w-full max-w-md relative z-10">
-                {!connectionError && (
+                {!connectionError && !showFirstUserSetup && (
                     <div className="text-center mb-12 animate-in fade-in slide-in-from-bottom-4 duration-700">
                         <div 
                             className="w-32 h-32 bg-blue-600 rounded-[32px] flex items-center justify-center shadow-2xl shadow-blue-600/40 mx-auto mb-6 overflow-hidden"
@@ -106,7 +140,80 @@ const LoginPage = () => {
 
 
                 <div className="bg-slate-900/40 border border-slate-800/60 p-10 rounded-[40px] shadow-2xl backdrop-blur-xl animate-in fade-in slide-in-from-bottom-8 duration-1000 delay-150">
-                    {connectionError ? (
+                    {showFirstUserSetup ? (
+                        <div id="first-user-registration-card">
+                            <h2 className="text-3xl font-bold text-white mb-2 text-center">Complete Registration</h2>
+                            <p className="text-slate-400 text-sm text-center mb-6">
+                                Setting up account for <span className="text-slate-200 font-medium">{username.trim()}</span>
+                            </p>
+
+                            <div
+                                id="first-user-admin-alert"
+                                role="alert"
+                                className="mb-6 bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 flex items-start gap-3 text-left"
+                            >
+                                <Info size={20} className="text-amber-400 shrink-0 mt-0.5" />
+                                <p className="text-sm text-amber-200/90 leading-relaxed">
+                                    Welcome! Since this is a new installation, your account will be set up as the administrator.
+                                </p>
+                            </div>
+
+                            <form onSubmit={handleFirstUserRegister} className="space-y-4" id="first-user-register-form">
+                                <div>
+                                    <label
+                                        htmlFor="first-user-email"
+                                        className="block text-sm font-medium text-slate-300 mb-2"
+                                    >
+                                        Email Address
+                                    </label>
+                                    <input
+                                        id="first-user-email"
+                                        type="email"
+                                        placeholder="admin@example.com"
+                                        value={email}
+                                        onChange={(e) => setEmail(e.target.value)}
+                                        className="w-full bg-slate-800/60 border border-slate-700/60 text-white placeholder-slate-500 px-4 py-3.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50 transition-all"
+                                        required
+                                        disabled={submitting}
+                                        autoFocus
+                                    />
+                                </div>
+
+                                {error && (
+                                    <p id="first-user-register-error" className="text-red-400 text-sm text-center">{error}</p>
+                                )}
+
+                                <button
+                                    id="first-user-register-submit"
+                                    type="submit"
+                                    disabled={submitting || !email.trim()}
+                                    className="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-4 rounded-2xl flex items-center justify-center gap-3 transition-all active:scale-[0.98] shadow-lg shadow-blue-600/20 disabled:opacity-60 disabled:cursor-not-allowed"
+                                >
+                                    {submitting ? (
+                                        <Loader2 size={18} className="animate-spin" />
+                                    ) : (
+                                        <UserCheck size={18} />
+                                    )}
+                                    {submitting ? 'CREATING ACCOUNT...' : 'CONTINUE'}
+                                </button>
+
+                                <div className="text-center pt-2">
+                                    <button
+                                        id="first-user-register-cancel"
+                                        type="button"
+                                        onClick={() => {
+                                            setShowFirstUserSetup(false);
+                                            setError(null);
+                                        }}
+                                        disabled={submitting}
+                                        className="text-slate-400 hover:text-slate-300 text-sm transition-colors"
+                                    >
+                                        Back to Sign In
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    ) : connectionError ? (
                         <div className="flex flex-col items-center justify-center text-center py-6">
                             <div className="w-16 h-16 bg-red-500/10 border border-red-500/30 rounded-2xl flex items-center justify-center text-red-500 mb-6 animate-pulse">
                                 <WifiOff size={32} />

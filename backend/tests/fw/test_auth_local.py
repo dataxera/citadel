@@ -124,6 +124,46 @@ def test_first_local_login_creates_superadmin_when_no_users(client: TestClient):
         assert fail_resp.status_code == 401
 
 
+def test_first_local_login_with_custom_email(client: TestClient):
+    """First local login should store the user-provided email address when given."""
+    with client as c:
+        login_resp = c.post(
+            "/api/v1/auth/login",
+            json={
+                "username": "firstadmin",
+                "password": "anypassword",
+                "email": "admin@example.com",
+            },
+        )
+        assert login_resp.status_code == 200
+        token = login_resp.json()["access_token"]
+        headers = {"Authorization": f"Bearer {token}"}
+
+        me_resp = c.get("/api/v1/auth/me", headers=headers)
+        assert me_resp.status_code == 200
+        assert me_resp.json()["name"] == "firstadmin"
+        assert me_resp.json()["email"] == "admin@example.com"
+        assert me_resp.json()["is_superadmin"] is True
+
+
+def test_first_local_login_rejects_invalid_email(client: TestClient):
+    """First local login should reject an invalid email address with 422."""
+    with client as c:
+        resp = c.post(
+            "/api/v1/auth/login",
+            json={
+                "username": "firstadmin",
+                "password": "anypassword",
+                "email": "not-an-email",
+            },
+        )
+        assert resp.status_code == 422
+
+        flags_resp = c.get("/feature-flags")
+        assert flags_resp.status_code == 200
+        assert flags_resp.json()["has_users"] is False
+
+
 def test_first_local_login_rejects_empty_credentials(client: TestClient):
     """Empty username or password on an empty DB must fail with 400 and not create a user."""
     with client as c:
