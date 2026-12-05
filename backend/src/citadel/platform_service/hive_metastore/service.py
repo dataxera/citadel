@@ -179,7 +179,9 @@ class HiveMetastorePlatformService(PlatformService[HiveMetastorePlatform]):
             vars["s3_endpoint_url"] = s3_model.endpoint_url
             vars["s3_region"] = s3_model.region
             vars["s3_use_ssl"] = (
-                "true" if s3_model.endpoint_url.startswith("https://") else "false"
+                "true"
+                if (not s3_model.endpoint_url or s3_model.endpoint_url.startswith("https://"))
+                else "false"
             )
             vars["aws_access_key_id"] = s3_model.access_key
             if s3_model.secret_key:

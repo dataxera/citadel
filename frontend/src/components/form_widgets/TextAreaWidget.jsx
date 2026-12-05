@@ -49,8 +49,8 @@ const TextAreaWidget = React.memo(({
                 placeholder={widget.placeholder || `Enter ${label.toLowerCase()}...`}
                 rows={rows}
                 className={cn(
-                    "w-full px-4 py-3 rounded-xl border text-base outline-none focus:ring-2 focus:ring-blue-500/20 transition-all",
-                    isCodeLike && "font-mono text-sm",
+                    "w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none focus:ring-2 focus:ring-blue-500/20 transition-all",
+                    isCodeLike && "font-mono text-xs",
                     isSecretTextArea && !revealed && "blur-sm select-none",
                     isImmutable ? disabledBg : inputBg,
                     isImmutable && "cursor-not-allowed opacity-80",

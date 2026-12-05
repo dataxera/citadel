@@ -203,11 +203,11 @@ body {
   }
 
   .dxc-range-container {
-    @apply relative pt-10 pb-2;
+    @apply relative pt-7 pb-2;
   }
 
   .dxc-range-badge {
-    @apply absolute top-0 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-base font-bold shadow-lg pointer-events-none transition-all duration-75;
+    @apply absolute top-0 px-2 py-0.5 rounded-md bg-blue-600 text-white text-xs font-bold shadow-lg pointer-events-none transition-all duration-75;
     transform: translateX(-50%);
   }
 
@@ -216,7 +216,7 @@ body {
   }
 
   .dxc-range-steps {
-    @apply absolute w-full flex justify-between px-3 top-[52px] pointer-events-none;
+    @apply absolute w-full flex justify-between px-3 top-[40px] pointer-events-none;
   }
 
   .dxc-range-step {

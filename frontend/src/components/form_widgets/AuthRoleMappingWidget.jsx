@@ -66,7 +66,7 @@ const AuthRoleMappingWidget = React.memo(({ name, value, roles = [], entityLabel
             darkMode ? "bg-slate-900/50 border-slate-800" : "bg-slate-50 border-slate-200"
         )}>
             {items.length === 0 && (
-                <p className="text-base text-slate-500 text-center py-2">No mappings defined</p>
+                <p className="text-sm text-slate-500 text-center py-2">No mappings defined</p>
             )}
 
             {items.map((item, index) => (
@@ -78,7 +78,7 @@ const AuthRoleMappingWidget = React.memo(({ name, value, roles = [], entityLabel
                         disabled={isImmutable}
                         onChange={(e) => handleItemChange(index, 'entity', e.target.value)}
                         className={cn(
-                            "flex-1 px-3 h-10 rounded-lg border text-base outline-none transition-all",
+                            "flex-1 px-3 h-10 rounded-lg border text-sm outline-none transition-all",
                             isImmutable ? disabledBg : inputBg,
                         )}
                     />
@@ -88,7 +88,7 @@ const AuthRoleMappingWidget = React.memo(({ name, value, roles = [], entityLabel
                         disabled={isImmutable}
                         onChange={(e) => handleItemChange(index, 'role', e.target.value)}
                         className={cn(
-                            "w-48 px-2 h-10 rounded-lg border text-base outline-none transition-all",
+                            "w-48 px-2 h-10 rounded-lg border text-sm outline-none transition-all",
                             isImmutable ? disabledBg : inputBg,
                         )}
                     >
@@ -113,7 +113,7 @@ const AuthRoleMappingWidget = React.memo(({ name, value, roles = [], entityLabel
                 <button
                     type="button"
                     onClick={addItem}
-                    className="flex items-center gap-2 text-base font-medium text-blue-500 hover:text-blue-600 transition-colors px-1"
+                    className="flex items-center gap-2 text-sm font-medium text-blue-500 hover:text-blue-600 transition-colors px-1"
                 >
                     <Plus size={16} /> ADD MAPPING
                 </button>

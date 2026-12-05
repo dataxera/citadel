@@ -22,7 +22,7 @@ class HiveMetastorePlatform(PlatformBase, table=True):
     database_id: int = Field(foreign_key="dxc_pgsql_platform.id")
 
     # S3 Configuration
-    s3_storage_id: Optional[int] = Field(default=None, foreign_key="dxc_s3_storage.id")
+    s3_storage_id: int = Field(foreign_key="dxc_s3_storage.id")
 
     # Iceberg configuration
     iceberg_enabled: bool = Field(default=True)

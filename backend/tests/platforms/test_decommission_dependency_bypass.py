@@ -143,12 +143,28 @@ def test_hms_decommission_dependency_inactive(client: TestClient, test_project):
         )
         resp.raise_for_status()
 
+        s3_resp = client.post(
+            "/api/v1/s3_storages",
+            json={
+                "name": "hms-bypass-s3",
+                "title": "HMS Bypass S3",
+                "region": "us-east-1",
+                "access_key": "AKIA_TEST",
+                "secret_key": "secret",
+                "project_id": test_project["id"],
+            },
+            headers={"X-Project-Id": str(test_project["id"])},
+        )
+        s3_resp.raise_for_status()
+        s3_id = s3_resp.json()["data"]["id"]
+
         # Create Hive Metastore Platform
         hms_data = {
             "name": "my-hms",
             "title": "My HMS",
             "project_id": test_project["id"],
             "database_id": pgsql_id,
+            "s3_storage_id": s3_id,
         }
         resp = client.post(
             "/api/v1/platform/hive-metastore",
@@ -210,11 +226,27 @@ def test_trino_decommission_dependency_inactive(client: TestClient, test_project
         )
         resp.raise_for_status()
 
+        s3_resp = client.post(
+            "/api/v1/s3_storages",
+            json={
+                "name": "trino-bypass-s3",
+                "title": "Trino Bypass S3",
+                "region": "us-east-1",
+                "access_key": "AKIA_TEST",
+                "secret_key": "secret",
+                "project_id": test_project["id"],
+            },
+            headers={"X-Project-Id": str(test_project["id"])},
+        )
+        s3_resp.raise_for_status()
+        s3_id = s3_resp.json()["data"]["id"]
+
         hms_data = {
             "name": "trino-hms",
             "title": "Trino HMS",
             "project_id": test_project["id"],
             "database_id": pgsql_id,
+            "s3_storage_id": s3_id,
         }
         resp = client.post(
             "/api/v1/platform/hive-metastore",

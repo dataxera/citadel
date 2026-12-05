@@ -1166,6 +1166,180 @@ async def test_trino_poller_instance_counts(
         assert f"Pods: {ready_count}/{expected_pods}" in state.message
 
 
+def test_trino_enable_loadbalancer_default_and_override():
+    """Test that enable_loadbalancer defaults to True and is exposed in widgets and fieldsets."""
+    model = TrinoPlatform(name="test-trino", title="Test Trino", project_id=1)
+    assert model.enable_loadbalancer is True
+
+    model_disabled = TrinoPlatform.model_validate(
+        {
+            "name": "test-trino-nolb",
+            "title": "Test Trino No LB",
+            "project_id": 1,
+            "database_source_ids": [1],
+            "enable_loadbalancer": False,
+        }
+    )
+    assert model_disabled.enable_loadbalancer is False
+
+    widgets = TrinoPlatformService.widgets()
+    assert "enable_loadbalancer" in widgets
+    assert widgets["enable_loadbalancer"]["type"] == "boolean"
+
+    fieldset_fields = [
+        f for fs in TrinoPlatformService.fieldsets() for f in fs.get("fields", [])
+    ]
+    assert "enable_loadbalancer" in fieldset_fields
+
+
+@pytest.mark.asyncio
+async def test_trino_loadbalancer_manifest_rendering(mock_service_dependencies):
+    """Test that Trino renders LoadBalancer Service when enable_loadbalancer is True and omits it when False."""
+    request, session = mock_service_dependencies
+    session.flush = AsyncMock()
+    svc = TrinoPlatformService(request, session)
+    svc._resolve_namespace = AsyncMock(return_value="trino-ns")
+    svc.project = AsyncMock(
+        return_value=MagicMock(name="proj", ingress_domain="example.com", ldap_config_id=None)
+    )
+
+    mock_ds_svc = AsyncMock()
+    mock_ds_model = MagicMock()
+    mock_ds_model.name = "mypsql"
+    mock_ds_model.engine = "postgresql"
+    mock_ds_model.host = "postgres-host"
+    mock_ds_model.port = 5432
+    mock_ds_model.database = "mydb"
+    mock_ds_model.login = "usr"
+    mock_ds_model.password = "pass"
+    mock_ds_model.parameters = {}
+    mock_ds_svc.get.return_value = mock_ds_model
+
+    # 1. Enabled (default True)
+    model_enabled = TrinoPlatform(
+        name="trino-lb",
+        title="Trino LB",
+        project_id=1,
+        database_source_ids=[1],
+        enable_loadbalancer=True,
+    )
+    with patch(
+        "citadel.platform_service.trino.service.DatabaseSourceService.get_service",
+        AsyncMock(return_value=mock_ds_svc),
+    ):
+        manifest_enabled = await svc.render_manifests(model_enabled)
+
+    docs_enabled = [d for d in yaml.safe_load_all(manifest_enabled) if d is not None]
+    lb_svcs = [d for d in docs_enabled if d.get("kind") == "Service"]
+    assert len(lb_svcs) == 1
+    lb_svc = lb_svcs[0]
+    assert lb_svc["metadata"]["name"] == "trino-lb-lb"
+    assert lb_svc["metadata"]["namespace"] == "trino-ns"
+    assert lb_svc["spec"]["type"] == "LoadBalancer"
+    assert lb_svc["spec"]["ports"][0]["port"] == 8443
+    assert lb_svc["spec"]["ports"][0]["targetPort"] == 8443
+    assert lb_svc["spec"]["selector"]["app.kubernetes.io/instance"] == "trino-lb"
+    assert lb_svc["spec"]["selector"]["app.kubernetes.io/component"] == "coordinator"
+
+    # 2. Disabled
+    model_disabled = TrinoPlatform(
+        name="trino-nolb",
+        title="Trino No LB",
+        project_id=1,
+        database_source_ids=[1],
+        enable_loadbalancer=False,
+    )
+    with patch(
+        "citadel.platform_service.trino.service.DatabaseSourceService.get_service",
+        AsyncMock(return_value=mock_ds_svc),
+    ):
+        manifest_disabled = await svc.render_manifests(model_disabled)
+
+    docs_disabled = [d for d in yaml.safe_load_all(manifest_disabled) if d is not None]
+    lb_svcs_disabled = [d for d in docs_disabled if d.get("kind") == "Service"]
+    assert lb_svcs_disabled == []
+
+
+@pytest.mark.asyncio
+async def test_trino_overview_spec_loadbalancer(mock_service_dependencies):
+    """Test overview_spec includes LoadBalancer service name only when enable_loadbalancer is True."""
+    request, session = mock_service_dependencies
+    svc = TrinoPlatformService(request, session)
+
+    model_lb = TrinoPlatform(
+        name="trino-lb", title="Trino LB", project_id=1, enable_loadbalancer=True
+    )
+    spec_lb = await svc.overview_spec(model_lb)
+    assert "trino-lb-lb" in spec_lb.service_names
+
+    model_nolb = TrinoPlatform(
+        name="trino-nolb", title="Trino No LB", project_id=1, enable_loadbalancer=False
+    )
+    spec_nolb = await svc.overview_spec(model_nolb)
+    assert "trino-nolb-lb" not in spec_nolb.service_names
+
+
+@pytest.mark.asyncio
+async def test_trino_poller_load_balancer_ips(mock_service_dependencies):
+    """Test TrinoPoller collects load_balancer_ips when enable_loadbalancer is True."""
+    from citadel.platform_service.trino.model import TrinoPlatformState
+    from citadel.platform_service.trino.poller import TrinoPoller
+
+    request, session = mock_service_dependencies
+    session.flush = AsyncMock()
+    svc = TrinoPlatformService(request, session)
+    model = TrinoPlatform(
+        id=24,
+        name="my-trino",
+        title="My Trino",
+        project_id=1,
+        replica_count=1,
+        enable_loadbalancer=True,
+    )
+    state = TrinoPlatformState(platform_id=24, active=True)
+    svc.platform_state = AsyncMock(return_value=state)
+    svc.kubeconfig = AsyncMock(return_value=None)
+    svc._resolve_namespace = AsyncMock(return_value="ns")
+    svc.project = AsyncMock(return_value=MagicMock(ingress_domain=None))
+
+    pods = [
+        _make_trino_mock_pod("my-trino-0", phase="Running", ready=True),
+        _make_trino_mock_pod("my-trino-1", phase="Running", ready=True),
+    ]
+
+    lb_svc = MagicMock()
+    lb_svc.spec.type = "LoadBalancer"
+    lb_svc.status.load_balancer.ingress = [MagicMock(ip="198.51.100.77", hostname=None)]
+
+    mock_custom_api = MagicMock()
+    mock_custom_api.get_namespaced_custom_object.return_value = {
+        "status": {"sync": {"status": "Synced"}, "health": {"status": "Healthy"}}
+    }
+    mock_core_v1 = MagicMock()
+    mock_core_v1.list_namespaced_pod.return_value = MagicMock(items=pods)
+    mock_core_v1.list_namespaced_service.return_value = MagicMock(items=[])
+    mock_core_v1.read_namespaced_service.return_value = lb_svc
+    mock_core_v1.list_node.return_value = MagicMock(items=[])
+
+    with (
+        patch("citadel.platform_service.trino.poller.config.load_incluster_config"),
+        patch("citadel.platform_service.trino.poller.client.ApiClient"),
+        patch("citadel.platform_service.trino.poller.client.CustomObjectsApi", return_value=mock_custom_api),
+        patch("citadel.platform_service.trino.poller.client.AppsV1Api"),
+        patch("citadel.platform_service.trino.poller.client.CoreV1Api", return_value=mock_core_v1),
+    ):
+        poller = TrinoPoller(svc, model)
+        await poller.poll()
+
+    assert state.status == "online"
+    assert state.extra_data["load_balancer_ips"] == ["198.51.100.77"]
+    assert state.trino_uri == "https://198.51.100.77:8443"
+    mock_core_v1.read_namespaced_service.assert_called_once_with(
+        name="my-trino-lb", namespace="ns"
+    )
+
+
+
 
 
 

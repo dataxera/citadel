@@ -116,6 +116,31 @@ class TrinoPoller:
             except Exception as e:
                 logger.error(f"Failed to fetch services for {self.model.name}: {e}")
 
+            # 3b. Fetch LoadBalancer IPs if enabled
+            load_balancer_ips = []
+            if getattr(self.model, "enable_loadbalancer", False):
+                try:
+                    lb_svc = core_v1.read_namespaced_service(
+                        name=f"{self.model.name}-lb",
+                        namespace=namespace,
+                    )
+                    if (
+                        lb_svc.spec
+                        and lb_svc.spec.type == "LoadBalancer"
+                        and lb_svc.status
+                        and lb_svc.status.load_balancer
+                        and lb_svc.status.load_balancer.ingress
+                    ):
+                        for ing in lb_svc.status.load_balancer.ingress:
+                            if ing.ip:
+                                load_balancer_ips.append(ing.ip)
+                            elif ing.hostname:
+                                load_balancer_ips.append(ing.hostname)
+                except Exception as e:
+                    logger.debug(
+                        f"LoadBalancer service {self.model.name}-lb not ready or not found: {e}"
+                    )
+
             # 4. Fetch Nodes for IP info
             cluster_nodes = []
             try:
@@ -134,10 +159,13 @@ class TrinoPoller:
             except Exception as e:
                 logger.error(f"Failed to fetch nodes: {e}")
 
+            argo_status = argo_app.get("status", {})
+            argo_status["load_balancer_ips"] = load_balancer_ips
+
             return (
                 status,
                 message,
-                argo_app.get("status", {}),
+                argo_status,
                 node_ports,
                 cluster_nodes,
             )
@@ -177,9 +205,12 @@ class TrinoPoller:
         state.cluster_nodes = cluster_nodes
 
         # Derive URIs
+        lb_ips = extra_data.get("load_balancer_ips", [])
         if status == "online":
             if project.ingress_domain:
                 state.trino_uri = f"https://{self.model.name}.{project.ingress_domain}"
+            elif lb_ips:
+                state.trino_uri = f"https://{lb_ips[0]}:8443"
             elif cluster_nodes:
                 trino_np = next(
                     (

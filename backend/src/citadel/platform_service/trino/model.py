@@ -33,6 +33,9 @@ class TrinoPlatform(PlatformBase, table=True):
     mem_request: float = Field(default=2.0)
     mem_limit: float = Field(default=4.0)
 
+    # Network exposure configuration
+    enable_loadbalancer: bool = Field(default=True)
+
     # HMS configuration
     hms_ids: list[int] = Field(default_factory=list, sa_type=JSONType())
 

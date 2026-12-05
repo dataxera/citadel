@@ -22,7 +22,11 @@ from pydantic import ValidationError
 
 from citadel.fw.exc import FieldValidationError
 from citadel.fw.service import before_create, before_delete, VALIDATION_MODE
-from citadel.platform_service.base import PlatformService, _get_jinja_env
+from citadel.platform_service.base import (
+    PlatformService,
+    ServiceOverviewSpec,
+    _get_jinja_env,
+)
 from citadel.fw.model import ts_now
 from citadel.platform_service.hive_metastore.service import (
     HiveMetastorePlatformService,
@@ -99,6 +103,13 @@ class TrinoPlatformService(PlatformService[TrinoPlatform]):
                 "order": 3,
                 "fields": ["rules"],
             },
+            {
+                "id": "networking",
+                "label": "Networking",
+                "description": "External LoadBalancer exposure.",
+                "order": 4,
+                "fields": ["enable_loadbalancer"],
+            },
         ]
 
     @classmethod
@@ -141,6 +152,11 @@ class TrinoPlatformService(PlatformService[TrinoPlatform]):
                 "max": 64,
                 "step": 0.5,
                 "label": "Memory Limit (Gi)",
+            },
+            "enable_loadbalancer": {
+                "order": 15,
+                "type": "boolean",
+                "label": "Enable Load Balancer",
             },
             "hms_ids": {
                 "order": 20,
@@ -487,6 +503,21 @@ class TrinoPlatformService(PlatformService[TrinoPlatform]):
                 await coro
 
         await super().deploy(model)
+
+    async def overview_spec(self, model: TrinoPlatform) -> ServiceOverviewSpec:
+        """Return Kubernetes resource discovery selectors for Trino overview."""
+        service_names = (
+            [f"{model.name}-lb"]
+            if getattr(model, "enable_loadbalancer", False)
+            else []
+        )
+        return ServiceOverviewSpec(
+            pod_label_selectors=[f"app.kubernetes.io/instance={model.name}"],
+            service_names=service_names,
+            pvc_label_selectors=[f"app.kubernetes.io/instance={model.name}"],
+            discover_from_argocd=True,
+            alert_match_names=[model.name],
+        )
 
 # Register the poller class
 from .poller import TrinoPoller

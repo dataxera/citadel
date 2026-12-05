@@ -168,7 +168,7 @@ const S3PathWidget = React.memo(({
                             disabled={isImmutable || !bucket}
                             placeholder="Enter path prefix (e.g. audit/logs/)"
                             className={cn(
-                                "w-full px-4 h-[50px] rounded-xl border text-base outline-none focus:ring-2 focus:ring-blue-500/20 transition-all",
+                                "w-full px-3.5 h-[42px] rounded-xl border text-sm outline-none focus:ring-2 focus:ring-blue-500/20 transition-all",
                                 (isImmutable || !bucket) ? (darkMode ? "bg-slate-900 border-slate-800 text-slate-500" : "bg-slate-200 border-slate-300 text-slate-400") : inputBg,
                                 hasError && "border-rose-500 ring-1 ring-rose-500/50"
                             )}

@@ -153,7 +153,18 @@ const ServiceView = ({
             isIngressUsed = true;
         }
 
-        const externalUri = platformState?.trino_uri || (trinoUriObj ? trinoUriObj.toString() : null);
+        const lbIps = platformState?.extra_data?.load_balancer_ips || [];
+        const isLbEnabled = selectedPlatform?.enable_loadbalancer || lbIps.length > 0;
+        if (isLbEnabled) {
+            ports.push({
+                label: 'Trino UI / API (LoadBalancer)',
+                load_balancer_ips: lbIps,
+                port: 8443,
+                scheme: 'https'
+            });
+        }
+
+        const externalUri = platformState?.trino_uri || (lbIps.length > 0 ? `https://${lbIps[0]}:8443` : (trinoUriObj ? trinoUriObj.toString() : null));
 
         return (
             <div className="space-y-6">

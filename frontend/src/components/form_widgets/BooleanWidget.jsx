@@ -21,7 +21,7 @@ const BooleanWidget = React.memo(({
     const isEnabled = !!value;
     return (
         <div className={cn(
-            "flex items-center gap-3 px-4 h-[50px] rounded-xl border cursor-pointer select-none transition-all",
+            "flex items-center gap-3 px-3.5 h-[42px] rounded-xl border cursor-pointer select-none transition-all",
             isImmutable ? (darkMode ? "bg-slate-900 border-slate-800" : "bg-slate-200 border-slate-300") : (isEnabled ? "border-blue-500/50 bg-blue-500/5" : inputBg),
             hasError && "border-rose-500 ring-1 ring-rose-500/50",
             isImmutable && "cursor-not-allowed opacity-80"
@@ -37,7 +37,7 @@ const BooleanWidget = React.memo(({
                 )} />
             </div>
             <span className={cn(
-                "text-base font-medium",
+                "text-sm font-medium",
                 isImmutable ? "text-slate-500" : ""
             )}>{isEnabled ? 'Enabled' : 'Disabled'}</span>
         </div>

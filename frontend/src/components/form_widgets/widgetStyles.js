@@ -18,7 +18,8 @@ export const getSelectStyles = (darkMode, hasError) => ({
         color: state.isDisabled
             ? (darkMode ? '#64748b' : '#94a3b8') // slate-500 : slate-400
             : (darkMode ? '#e2e8f0' : '#0f172a'),
-        minHeight: '50px',
+        minHeight: '42px',
+        fontSize: '0.875rem',
         borderRadius: '0.75rem',
         boxShadow: state.isFocused ? '0 0 0 1px rgba(59, 130, 246, 0.5)' : 'none',
         opacity: state.isDisabled ? 0.8 : 1,
@@ -31,6 +32,7 @@ export const getSelectStyles = (darkMode, hasError) => ({
     }),
     menu: (base) => ({
         ...base,
+        fontSize: '0.875rem',
         background: darkMode ? '#020617' : '#ffffff',
         border: `1px solid ${darkMode ? '#1e293b' : '#e2e8f0'}`,
         zIndex: 100
@@ -59,6 +61,11 @@ export const getSelectStyles = (darkMode, hasError) => ({
     }),
     input: (base) => ({
         ...base,
+        fontSize: '0.875rem',
         color: darkMode ? '#e2e8f0' : '#0f172a',
+    }),
+    placeholder: (base) => ({
+        ...base,
+        fontSize: '0.875rem',
     })
 });

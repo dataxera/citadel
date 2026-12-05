@@ -24,7 +24,7 @@ def mock_service_dependencies():
 
 def test_hms_resource_defaults():
     """Test default values for HMS resource limits"""
-    model = HiveMetastorePlatform(name="test-hms", title="Test HMS", project_id=1, database_id=10)
+    model = HiveMetastorePlatform(name="test-hms", title="Test HMS", project_id=1, database_id=10, s3_storage_id=100)
     assert model.cpu_request == 0.5
     assert model.cpu_limit == 1.0
     assert model.mem_request == 1.0
@@ -42,6 +42,7 @@ def test_hms_validation():
             "title": "Test HMS",
             "project_id": 1,
             "database_id": 10,
+            "s3_storage_id": 100,
             "cpu_request": 1.0,
             "cpu_limit": 2.0,
         }
@@ -56,6 +57,7 @@ def test_hms_validation():
                 "title": "Test HMS",
                 "project_id": 1,
                 "database_id": 10,
+                "s3_storage_id": 100,
                 "cpu_request": 2.0,
                 "cpu_limit": 1.0,
             }
@@ -69,9 +71,22 @@ def test_hms_validation():
                 "name": "test-hms",
                 "title": "Test HMS",
                 "project_id": 1,
+                "s3_storage_id": 100,
             }
         )
     assert "database_id" in str(excinfo.value)
+
+    # Missing S3 storage config
+    with pytest.raises(ValidationError) as excinfo:
+        HiveMetastorePlatform.model_validate(
+            {
+                "name": "test-hms",
+                "title": "Test HMS",
+                "project_id": 1,
+                "database_id": 10,
+            }
+        )
+    assert "s3_storage_id" in str(excinfo.value)
 
 
 @pytest.mark.asyncio

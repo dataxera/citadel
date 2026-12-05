@@ -143,12 +143,27 @@ def test_deploy_creates_dependency_and_prevents_decommission(client: TestClient,
     )
     assert deploy_pg.status_code == 200, deploy_pg.text
 
+    s3_resp = client.post(
+        "/api/v1/s3_storages",
+        json={
+            "name": "hms-dep-s3",
+            "title": "HMS Dep S3",
+            "region": "us-east-1",
+            "access_key": "AKIA_TEST",
+            "secret_key": "secret",
+            "project_id": test_project["id"],
+        },
+        headers={"X-Project-Id": str(test_project["id"])},
+    )
+    s3_id = s3_resp.json()["data"]["id"]
+
     # 2. Create Hive Metastore platform instance dependent on PostgreSQL
     hms_data = {
         "name": "hms-dep-test",
         "title": "HMS Dep Test",
         "project_id": test_project["id"],
         "database_id": pg_id,
+        "s3_storage_id": s3_id,
         "replica_count": 1,
         "cpu_request": 0.5,
         "cpu_limit": 1.0,
@@ -250,12 +265,27 @@ def test_force_decommission_fails_when_dependent_is_active(client: TestClient, t
         headers={"X-Project-Id": str(test_project["id"])},
     )
 
+    s3_resp = client.post(
+        "/api/v1/s3_storages",
+        json={
+            "name": "hms-force-s3",
+            "title": "HMS Force S3",
+            "region": "us-east-1",
+            "access_key": "AKIA_TEST",
+            "secret_key": "secret",
+            "project_id": test_project["id"],
+        },
+        headers={"X-Project-Id": str(test_project["id"])},
+    )
+    s3_id = s3_resp.json()["data"]["id"]
+
     # Create and deploy HMS
     hms_data = {
         "name": "hms-force-test",
         "title": "HMS Force Test",
         "project_id": test_project["id"],
         "database_id": pg_id,
+        "s3_storage_id": s3_id,
     }
     resp_hms = client.post(
         "/api/v1/platform/hive-metastore",
@@ -368,10 +398,24 @@ def test_multiselect_relationship_dependency_tracking(client: TestClient, test_p
     pg_id = pg_resp.json()["data"]["id"]
     client.post(f"/api/v1/platform/pgsql/{pg_id}/_deploy", headers={"X-Project-Id": str(test_project["id"])})
 
+    s3_resp = client.post(
+        "/api/v1/s3_storages",
+        json={
+            "name": "hms-multi-s3",
+            "title": "HMS Multi S3",
+            "region": "us-east-1",
+            "access_key": "AKIA_TEST",
+            "secret_key": "secret",
+            "project_id": test_project["id"],
+        },
+        headers={"X-Project-Id": str(test_project["id"])},
+    )
+    s3_id = s3_resp.json()["data"]["id"]
+
     # 2. Create two Hive Metastore instances
     hms1_resp = client.post(
         "/api/v1/platform/hive-metastore",
-        json={"name": "hms-multi-1", "title": "HMS 1", "project_id": test_project["id"], "database_id": pg_id},
+        json={"name": "hms-multi-1", "title": "HMS 1", "project_id": test_project["id"], "database_id": pg_id, "s3_storage_id": s3_id},
         headers={"X-Project-Id": str(test_project["id"])},
     )
     hms1_id = hms1_resp.json()["data"]["id"]
@@ -380,7 +424,7 @@ def test_multiselect_relationship_dependency_tracking(client: TestClient, test_p
 
     hms2_resp = client.post(
         "/api/v1/platform/hive-metastore",
-        json={"name": "hms-multi-2", "title": "HMS 2", "project_id": test_project["id"], "database_id": pg_id},
+        json={"name": "hms-multi-2", "title": "HMS 2", "project_id": test_project["id"], "database_id": pg_id, "s3_storage_id": s3_id},
         headers={"X-Project-Id": str(test_project["id"])},
     )
     hms2_id = hms2_resp.json()["data"]["id"]
