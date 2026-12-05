@@ -74,11 +74,11 @@ const router = createBrowserRouter([
         element: <StacksPage />,
       },
       {
-        path: 'k8s_clusters',
+        path: 'k8s-clusters',
         element: <K8sClustersPage />,
       },
       {
-        path: 'k8s_clusters/:id',
+        path: 'k8s-clusters/:id',
         element: <K8sClustersPage />,
       },
 

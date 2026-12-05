@@ -194,7 +194,7 @@ const GenericDataPlatformOverview = ({
                                     </p>
                                 )}
 
-                                {endpointEntries.length > 0 && (
+                                {endpointEntries.length > 0 ? (
                                     <div className="space-y-2 pt-1">
                                         {endpointEntries.map(([field, val]) => {
                                             const copyId = `${svc.step_key}-${field}`;
@@ -203,7 +203,7 @@ const GenericDataPlatformOverview = ({
                                                     key={copyId}
                                                     className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-100/80 dark:bg-slate-900 text-sm"
                                                 >
-                                                    <div className="min-w-0 truncate">
+                                                    <div className="min-w-0 truncate" title={String(val)}>
                                                         <span className="text-slate-500 mr-2">{field}:</span>
                                                         <code className="font-mono text-slate-800 dark:text-slate-200">
                                                             {String(val)}
@@ -225,6 +225,10 @@ const GenericDataPlatformOverview = ({
                                             );
                                         })}
                                     </div>
+                                ) : (
+                                    <p className="text-xs text-slate-400 dark:text-slate-500 italic pt-1">
+                                        No exposed endpoints
+                                    </p>
                                 )}
                             </div>
 

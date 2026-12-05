@@ -4,19 +4,12 @@
 import React from 'react';
 import { Briefcase, RefreshCcw, Server } from 'lucide-react';
 import { cn } from '../../utils/cn';
-import { getStatusStyle } from '../../utils/statusStyles';
+import StatusBadge from '../StatusBadge';
 
 /**
  * Standardized status badge pill used in service detail headers.
  */
-export const ServiceStatusBadge = ({ status }) => {
-    const { badge } = getStatusStyle(status);
-    return (
-        <span className={cn(badge)}>
-            {(status || 'unknown').toUpperCase()}
-        </span>
-    );
-};
+export const ServiceStatusBadge = ({ status }) => <StatusBadge status={status} />;
 
 /**
  * Shared header banner for service detail views (PlatformServiceView, DataPlatforms, etc.).

@@ -4,7 +4,8 @@ SPDX-License-Identifier: AGPLv3+
 */
 
 import React, { useState } from 'react';
-import { Bell, AlertOctagon, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { Bell, AlertOctagon, AlertTriangle, CheckCircle2, Info } from 'lucide-react';
+import StatusBadge from '../StatusBadge';
 
 /**
  * Displays active firing Alertmanager/Prometheus alerts across the fleet.
@@ -36,10 +37,10 @@ const FleetAlertsPanel = ({ alerts = [], alertmanagerAvailable = false }) => {
                                 key={sev}
                                 type="button"
                                 onClick={() => setSeverityFilter(sev)}
-                                className={`px-2.5 py-1 rounded-lg text-xs font-semibold capitalize transition-colors ${
+                                className={`px-2.5 py-1 rounded-lg text-xs font-semibold capitalize border transition-colors ${
                                     severityFilter === sev
-                                        ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
-                                        : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                                        ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
+                                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700 dark:hover:bg-slate-700'
                                 }`}
                             >
                                 {sev}
@@ -66,33 +67,35 @@ const FleetAlertsPanel = ({ alerts = [], alertmanagerAvailable = false }) => {
             ) : (
                 <div className="dxc-card divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
                     {filteredAlerts.map((alert, idx) => {
-                        const isCrit = alert.severity === 'critical';
+                        const sev = (alert.severity || 'none').toLowerCase();
+                        const isCrit = sev === 'critical';
+                        const isWarn = sev === 'warning';
+                        const iconBoxClass = isCrit
+                            ? 'bg-rose-500/15 text-rose-500'
+                            : isWarn
+                                ? 'bg-amber-500/15 text-amber-500'
+                                : 'bg-slate-500/10 text-slate-400';
+
                         return (
                             <div
                                 key={`${alert.cluster_id}-${alert.name}-${alert.namespace}-${idx}`}
-                                className="p-4 flex items-start gap-3"
+                                className="px-5 py-4 flex items-start gap-3 hover:bg-slate-50/70 dark:hover:bg-slate-900/50 transition-colors"
                             >
-                                <div
-                                    className={`p-1.5 rounded-lg shrink-0 mt-0.5 ${
-                                        isCrit
-                                            ? 'bg-red-500/15 text-red-500'
-                                            : 'bg-amber-500/15 text-amber-500'
-                                    }`}
-                                >
-                                    {isCrit ? <AlertOctagon size={15} /> : <AlertTriangle size={15} />}
+                                <div className={`p-1.5 rounded-lg shrink-0 mt-0.5 ${iconBoxClass}`}>
+                                    {isCrit ? (
+                                        <AlertOctagon size={15} />
+                                    ) : isWarn ? (
+                                        <AlertTriangle size={15} />
+                                    ) : (
+                                        <Info size={15} />
+                                    )}
                                 </div>
                                 <div className="min-w-0 flex-1">
                                     <div className="flex flex-wrap items-center gap-2">
                                         <span className="text-sm font-bold text-slate-900 dark:text-white">
                                             {alert.name}
                                         </span>
-                                        <span
-                                            className={`dxc-badge text-[10px] ${
-                                                isCrit ? 'dxc-badge-danger' : 'dxc-badge-warning'
-                                            }`}
-                                        >
-                                            {alert.severity}
-                                        </span>
+                                        <StatusBadge status={sev} />
                                         {alert.cluster_name && (
                                             <span className="dxc-badge dxc-badge-neutral text-[10px]">
                                                 {alert.cluster_name}

@@ -22,16 +22,10 @@ import {
 import PageLayout from '../../components/PageLayout';
 import Modal from '../../components/Modal';
 import ResourceConfirmModal from '../../components/ResourceConfirmModal';
+import StatusBadge from '../../components/StatusBadge';
 import { cn } from '../../utils/cn';
 import { systemUpdateApi } from '../../services/systemUpdate';
 import { useAuth } from '../../providers/AuthProvider';
-
-const STATUS_BADGE = {
-    running: 'bg-blue-500/10 text-blue-500 border-blue-500/30',
-    pending: 'bg-amber-500/10 text-amber-500 border-amber-500/30',
-    succeeded: 'bg-emerald-500/10 text-emerald-500 border-emerald-500/30',
-    failed: 'bg-rose-500/10 text-rose-500 border-rose-500/30',
-};
 
 const SystemUpdatesPage = () => {
     const { darkMode } = useOutletContext() || { darkMode: true };
@@ -355,37 +349,30 @@ const SystemUpdatesPage = () => {
                                 <p className="text-sm text-slate-400">No in-cluster upgrades have been triggered yet.</p>
                             ) : (
                                 <div className="overflow-x-auto">
-                                    <table className="w-full text-sm text-left">
+                                    <table className="dxc-table text-sm">
                                         <thead>
-                                            <tr className="border-b border-slate-800 text-xs uppercase text-slate-500">
-                                                <th className="py-2 pr-4">From</th>
-                                                <th className="py-2 pr-4">Target</th>
-                                                <th className="py-2 pr-4">Status</th>
-                                                <th className="py-2 pr-4">Triggered By</th>
-                                                <th className="py-2 pr-4">Started</th>
-                                                <th className="py-2 text-right">Logs</th>
+                                            <tr>
+                                                <th className="dxc-table-th">From</th>
+                                                <th className="dxc-table-th">Target</th>
+                                                <th className="dxc-table-th">Status</th>
+                                                <th className="dxc-table-th">Triggered By</th>
+                                                <th className="dxc-table-th">Started</th>
+                                                <th className="dxc-table-th text-right">Logs</th>
                                             </tr>
                                         </thead>
                                         <tbody>
                                             {status.recent_upgrades.map((rec) => (
-                                                <tr key={rec.id} className="border-b border-slate-800/50">
-                                                    <td className="py-2.5 pr-4 font-mono">{rec.from_version}</td>
-                                                    <td className="py-2.5 pr-4 font-mono">{rec.target_version}</td>
-                                                    <td className="py-2.5 pr-4">
-                                                        <span
-                                                            className={cn(
-                                                                'px-2 py-0.5 text-xs font-semibold rounded-full border uppercase',
-                                                                STATUS_BADGE[rec.status] || STATUS_BADGE.pending
-                                                            )}
-                                                        >
-                                                            {rec.status}
-                                                        </span>
+                                                <tr key={rec.id} className="dxc-table-tr">
+                                                    <td className="dxc-table-td font-mono">{rec.from_version}</td>
+                                                    <td className="dxc-table-td font-mono">{rec.target_version}</td>
+                                                    <td className="dxc-table-td">
+                                                        <StatusBadge status={rec.status} />
                                                     </td>
-                                                    <td className="py-2.5 pr-4 text-slate-400">{rec.triggered_by}</td>
-                                                    <td className="py-2.5 pr-4 text-slate-400">
+                                                    <td className="dxc-table-td text-slate-500 dark:text-slate-400">{rec.triggered_by}</td>
+                                                    <td className="dxc-table-td text-slate-500 dark:text-slate-400">
                                                         {rec.started_at ? new Date(rec.started_at).toLocaleString() : '-'}
                                                     </td>
-                                                    <td className="py-2.5 text-right">
+                                                    <td className="dxc-table-td text-right">
                                                         {rec.job_name && (
                                                             <button
                                                                 type="button"

@@ -37,7 +37,7 @@ const ListingView = ({
             entityPath="/trusted_certs"
             createConfig={{
                 title: "Import Trusted Certificate",
-                buttonText: "IMPORT CERTIFICATE",
+                buttonText: "New Certificate",
                 initialData: {},
                 onSuccess: () => {},
             }}

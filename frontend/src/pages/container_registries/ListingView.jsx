@@ -71,7 +71,7 @@ const ListingView = ({
                 entityPath="/container_registries"
                 createConfig={{
                     title: "New Container Registry Connection",
-                    buttonText: "NEW REGISTRY CONNECTION",
+                    buttonText: "New Registry",
                     initialData: {},
                     onClose: () => setTestResult(null),
                     renderExtraActions: (formData) => (

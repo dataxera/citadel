@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: AGPLv3+
 
 import React, { useMemo, useState } from 'react';
-import { useOutletContext } from 'react-router-dom';
 import { Layers, Box, Info, Tag, RefreshCcw, Package, FileCode, Search } from 'lucide-react';
 import { useStacks } from '../../hooks/useResources';
 import { cn } from '../../utils/cn';
+import PageLayout from '../../components/PageLayout';
 
 // Mapping backend component keys to user-friendly titles
 const COMPONENT_TITLES = {
@@ -18,6 +18,7 @@ const COMPONENT_TITLES = {
     hive_metastore: 'Hive Metastore',
     trino: 'Trino',
     doris: 'Apache Doris',
+    custom_app: 'Custom Apps',
     argocd: 'ArgoCD',
     'cert-manager': 'Cert Manager',
     cnpg: 'CloudNativePG Operator',
@@ -66,17 +67,16 @@ const getImages = (comp) => {
 };
 
 const StacksPage = () => {
-    const { darkMode } = useOutletContext();
     const { stacks, loading, error } = useStacks();
     const [selectedStackId, setSelectedStackId] = useState(null);
     const [componentFilter, setComponentFilter] = useState('');
 
-    const cardBg = darkMode ? "bg-slate-900/60 border-slate-800" : "bg-white border-slate-200";
-    const titleColor = darkMode ? "text-white" : "text-slate-900";
-    const descColor = darkMode ? "text-slate-400" : "text-slate-600";
-    const subBg = darkMode ? "bg-slate-950/60" : "bg-slate-50";
-    const rowBorder = darkMode ? "border-slate-800/80" : "border-slate-200";
-    const tableHeaderBg = darkMode ? "bg-slate-900/80 text-slate-400" : "bg-slate-100/80 text-slate-500";
+    const cardBg = "bg-white border-slate-200 dark:bg-slate-900/60 dark:border-slate-800";
+    const titleColor = "text-slate-900 dark:text-white";
+    const descColor = "text-slate-600 dark:text-slate-400";
+    const subBg = "bg-slate-50 dark:bg-slate-950/60";
+    const rowBorder = "border-slate-200 dark:border-slate-800/80";
+    const tableHeaderBg = "bg-slate-100/80 text-slate-500 dark:bg-slate-900/80 dark:text-slate-400";
 
     const selectedStack = stacks.find(s => s.id === selectedStackId) || stacks[0];
 
@@ -103,30 +103,19 @@ const StacksPage = () => {
         return { componentCount: comps.length, imageCount };
     }, [selectedStack]);
 
-    if (loading && stacks.length === 0) {
-        return (
-            <div className="p-12 flex flex-col items-center justify-center space-y-4">
-                <RefreshCcw className="animate-spin text-blue-500" size={32} />
-                <p className="text-slate-500 text-base font-medium">Loading available stacks...</p>
-            </div>
-        );
-    }
-
     return (
-        <div className="p-6 md:p-8 space-y-8 w-full stacks-page">
-            {/* Header */}
-            <div className="flex flex-col gap-2">
-                <div className="flex items-center gap-3">
-                    <div className="w-12 h-12 bg-blue-600/10 rounded-2xl flex items-center justify-center border border-blue-500/20">
-                        <Layers className="text-blue-500" size={24} />
-                    </div>
-                    <div>
-                        <h1 className={cn("text-3xl font-bold tracking-tight", titleColor)}>Stack Registry</h1>
-                        <p className={descColor}>Pre-configured, certified version combinations for platform components.</p>
-                    </div>
-                </div>
-            </div>
-
+        <PageLayout
+            title="Stack Registry"
+            description="Pre-configured, certified version combinations for platform components."
+            isLoading={loading && stacks.length === 0}
+            isEmpty={!error && stacks.length === 0}
+            emptyState={{
+                icon: <Layers size={48} className="text-slate-500" />,
+                title: "No stacks found",
+                description: "There are no certified stacks loaded. Run stack import command in CLI to initialize defaults.",
+            }}
+            className="stacks-page"
+        >
             {error && (
                 <div className="p-4 bg-rose-500/10 border border-rose-500/20 rounded-2xl flex items-center gap-3 text-rose-500">
                     <Info size={20} />
@@ -134,13 +123,7 @@ const StacksPage = () => {
                 </div>
             )}
 
-            {stacks.length === 0 ? (
-                <div className={cn("p-12 text-center rounded-3xl border border-dashed", cardBg)}>
-                    <Layers size={48} className="mx-auto text-slate-500 mb-4" />
-                    <h3 className={cn("text-lg font-bold mb-2", titleColor)}>No stacks found</h3>
-                    <p className={descColor}>There are no certified stacks loaded. Run stack import command in CLI to initialize defaults.</p>
-                </div>
-            ) : (
+            {stacks.length > 0 && (
                 <div className="flex flex-col lg:flex-row gap-8 items-start">
                     {/* Stacks Sidebar */}
                     <div className="space-y-4 w-full lg:w-80 shrink-0 stack-sidebar">
@@ -188,12 +171,7 @@ const StacksPage = () => {
                                         <h2 className={cn("text-2xl font-bold", titleColor)}>
                                             {selectedStack.title || selectedStack.name} Details
                                         </h2>
-                                        <span className={cn(
-                                            "text-xs px-2.5 py-1 rounded-full font-semibold border",
-                                            darkMode
-                                                ? "bg-slate-800 border-slate-700 text-slate-300"
-                                                : "bg-slate-100 border-slate-200 text-slate-700"
-                                        )}>
+                                        <span className="text-xs px-2.5 py-1 rounded-full font-semibold border bg-slate-100 border-slate-200 text-slate-700 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300">
                                             {totalStats.componentCount} components • {totalStats.imageCount} locked images
                                         </span>
                                     </div>
@@ -202,20 +180,15 @@ const StacksPage = () => {
                                     </p>
                                 </div>
 
-                                <div className="relative w-full md:w-64 shrink-0">
-                                    <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                                <div className="dxc-search-box w-full md:w-64 shrink-0">
+                                    <Search size={16} className="text-slate-400 shrink-0" />
                                     <input
                                         type="text"
                                         value={componentFilter}
                                         onChange={(e) => setComponentFilter(e.target.value)}
                                         placeholder="Filter components or images..."
                                         aria-label="Filter components or images"
-                                        className={cn(
-                                            "w-full pl-9 pr-3 py-2 text-sm rounded-xl border outline-none transition-colors stack-component-filter",
-                                            darkMode
-                                                ? "bg-slate-950/70 border-slate-800 text-white placeholder-slate-500 focus:border-blue-500/50"
-                                                : "bg-slate-50 border-slate-200 text-slate-900 placeholder-slate-400 focus:border-blue-500"
-                                        )}
+                                        className="bg-transparent text-sm focus:outline-none w-full stack-component-filter"
                                     />
                                 </div>
                             </div>
@@ -278,12 +251,7 @@ const StacksPage = () => {
                                                             {charts.map((c) => (
                                                                 <div
                                                                     key={c.key}
-                                                                    className={cn(
-                                                                        "px-3 py-2 rounded-xl border flex flex-wrap items-center gap-x-4 gap-y-1 text-xs helm-chart-info",
-                                                                        darkMode
-                                                                            ? "bg-slate-900/80 border-slate-800"
-                                                                            : "bg-white border-slate-200"
-                                                                    )}
+                                                                    className="px-3 py-2 rounded-xl border flex flex-wrap items-center gap-x-4 gap-y-1 text-xs helm-chart-info bg-white border-slate-200 dark:bg-slate-900/80 dark:border-slate-800"
                                                                 >
                                                                     {charts.length > 1 && (
                                                                         <span className={cn("font-semibold uppercase tracking-wider", descColor)}>
@@ -347,9 +315,7 @@ const StacksPage = () => {
                                                                         "text-xs font-mono font-semibold px-2 py-0.5 rounded-md border",
                                                                         img.key === 'main'
                                                                             ? "bg-blue-500/10 text-blue-500 border-blue-500/25"
-                                                                            : darkMode
-                                                                                ? "bg-slate-800/80 text-slate-300 border-slate-700"
-                                                                                : "bg-slate-100 text-slate-700 border-slate-200"
+                                                                            : "bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800/80 dark:text-slate-300 dark:border-slate-700"
                                                                     )}>
                                                                         {img.key}
                                                                     </span>
@@ -378,7 +344,7 @@ const StacksPage = () => {
                     )}
                 </div>
             )}
-        </div>
+        </PageLayout>
     );
 };
 

@@ -65,7 +65,7 @@ const ListingView = ({
                 entityPath="/ssh_keys"
                 createConfig={{
                     title: "Generate New SSH Key",
-                    buttonText: "GENERATE KEY",
+                    buttonText: "New SSH Key",
                     initialData: {
                         algorithm: 'rsa',
                         key_size: 4096

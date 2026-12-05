@@ -15,12 +15,20 @@ const STATUS_BADGE_MAP = {
     running: 'dxc-badge-success',
     online: 'dxc-badge-success',
     connected: 'dxc-badge-success',
+    active: 'dxc-badge-success',
+    succeeded: 'dxc-badge-success',
+    healthy: 'dxc-badge-success',
     warning: 'dxc-badge-warning',
     pending: 'dxc-badge-warning',
+    stale: 'dxc-badge-warning',
+    degraded: 'dxc-badge-warning',
     stopped: 'dxc-badge-neutral',
     offline: 'dxc-badge-neutral',
+    none: 'dxc-badge-neutral',
+    unknown: 'dxc-badge-neutral',
     error: 'dxc-badge-danger',
-    active: 'dxc-badge-info',
+    failed: 'dxc-badge-danger',
+    critical: 'dxc-badge-danger',
 };
 
 /**

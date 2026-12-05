@@ -118,28 +118,28 @@ const LoginPage = () => {
 
             <div className="w-full max-w-md relative z-10">
                 {!connectionError && !showFirstUserSetup && (
-                    <div className="text-center mb-12 animate-in fade-in slide-in-from-bottom-4 duration-700">
+                    <div className="text-center mb-6 sm:mb-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
                         <div 
-                            className="w-32 h-32 bg-blue-600 rounded-[32px] flex items-center justify-center shadow-2xl shadow-blue-600/40 mx-auto mb-6 overflow-hidden"
-                            style={brandBgColor ? { backgroundColor: brandBgColor, boxShadow: `0 25px 50px -12px ${brandBgColor}66` } : {}}
+                            className="w-20 h-20 sm:w-24 sm:h-24 bg-blue-600 rounded-[24px] flex items-center justify-center shadow-2xl shadow-blue-600/40 mx-auto mb-4 overflow-hidden"
+                            style={brandBgColor ? { backgroundColor: brandBgColor, boxShadow: `0 20px 40px -12px ${brandBgColor}66` } : {}}
                         >
                             {brandLogo ? (
                                 <div 
-                                    className="w-24 h-24 text-white flex items-center justify-center svg-container [&>svg]:w-full [&>svg]:h-full [&>svg]:stroke-current" 
+                                    className="w-14 h-14 sm:w-16 sm:h-16 text-white flex items-center justify-center svg-container [&>svg]:w-full [&>svg]:h-full [&>svg]:stroke-current" 
                                     dangerouslySetInnerHTML={{ __html: brandLogo }} 
                                 />
                             ) : (
-                                <Layers className="text-white" size={64} />
+                                <Layers className="text-white" size={44} />
                             )}
                         </div>
 
-                        <h1 className="text-5xl font-bold tracking-tight text-white mb-3">{brandName}</h1>
-                        <p className="text-slate-500 text-base">Deployment and metadata layer for data platforms.</p>
+                        <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-white mb-2">{brandName}</h1>
+                        <p className="text-slate-500 text-sm sm:text-base">Deployment and metadata layer for data platforms.</p>
                     </div>
                 )}
 
 
-                <div className="bg-slate-900/40 border border-slate-800/60 p-10 rounded-[40px] shadow-2xl backdrop-blur-xl animate-in fade-in slide-in-from-bottom-8 duration-1000 delay-150">
+                <div className="bg-slate-900/40 border border-slate-800/60 p-6 sm:p-8 rounded-[32px] shadow-2xl backdrop-blur-xl animate-in fade-in slide-in-from-bottom-8 duration-1000 delay-150">
                     {showFirstUserSetup ? (
                         <div id="first-user-registration-card">
                             <h2 className="text-3xl font-bold text-white mb-2 text-center">Complete Registration</h2>
@@ -233,8 +233,7 @@ const LoginPage = () => {
                         </div>
                     ) : (
                         <>
-                            <h2 className="text-3xl font-bold text-white mb-2 text-center">Welcome back</h2>
-                            <p className="text-slate-500 text-base text-center mb-8 uppercase tracking-widest font-medium">Sign In</p>
+                            <h2 className="text-2xl sm:text-3xl font-bold text-white mb-6 text-center">Welcome back</h2>
 
                             {!hasUsers && (
                                 <div
@@ -340,13 +339,13 @@ const LoginPage = () => {
                                 )
                             )}
 
-                            <div className="mt-8 flex items-center justify-center gap-4">
+                            <div className="mt-6 flex items-center justify-center gap-4">
                                 <div className="h-px flex-1 bg-slate-800" />
-                                <span className="text-sm text-slate-600 font-bold uppercase tracking-widest">Secure session</span>
+                                <span className="text-xs text-slate-600 font-bold uppercase tracking-widest">Secure session</span>
                                 <div className="h-px flex-1 bg-slate-800" />
                             </div>
 
-                            <p className="mt-8 text-sm text-slate-500 text-center leading-relaxed">
+                            <p className="mt-4 text-xs sm:text-sm text-slate-500 text-center leading-relaxed">
                                 By continuing, you agree to our Terms of Service<br />and Privacy Policy.
                             </p>
                         </>

@@ -34,7 +34,7 @@ const ListingView = ({
             entityPath="/platform/pgsql"
             createConfig={{
                 title: "Provision PGSQL Cluster",
-                buttonText: "NEW CLUSTER",
+                buttonText: "New PostgreSQL",
             }}
             searchPlaceholder="Search PostgreSQL clusters..."
             emptyState={{

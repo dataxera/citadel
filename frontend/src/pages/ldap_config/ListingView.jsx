@@ -70,7 +70,7 @@ const ListingView = ({
                 entityPath="/ldap_configs"
                 createConfig={{
                     title: "New LDAP Config",
-                    buttonText: "NEW CONFIG",
+                    buttonText: "New Config",
                     initialData: {
                         verify_ssl: true
                     },

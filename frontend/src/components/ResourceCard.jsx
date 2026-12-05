@@ -2,28 +2,7 @@ import React, { useState } from 'react';
 import { Edit2, Trash2 } from 'lucide-react';
 import { cn } from '../utils/cn';
 import ResourceConfirmModal from './ResourceConfirmModal';
-
-const StatusBadge = ({ status }) => {
-    const styles = {
-        running: 'dxc-badge-success',
-        online: 'dxc-badge-success',
-        connected: 'dxc-badge-success',
-        active: 'dxc-badge-success',
-        warning: 'dxc-badge-warning',
-        pending: 'dxc-badge-warning',
-        stopped: 'dxc-badge-neutral',
-        error: 'dxc-badge-danger',
-        unknown: 'dxc-badge-neutral'
-    };
-
-    const normalizedStatus = (status || 'unknown').toLowerCase();
-
-    return (
-        <span className={cn(styles[normalizedStatus] || 'dxc-badge-neutral')}>
-            {(status || 'unknown').toUpperCase()}
-        </span>
-    );
-};
+import StatusBadge from './StatusBadge';
 
 const ResourceCard = ({
     icon,
@@ -82,7 +61,7 @@ const ResourceCard = ({
                                         e.stopPropagation();
                                         onEdit();
                                     }}
-                                    className="p-1.5 text-slate-400 hover:text-blue-500 hover:bg-blue-500/10 rounded-lg transition-all"
+                                    className="dxc-btn-icon-sm"
                                     title="Edit"
                                 >
                                     <Edit2 size={16} />
@@ -94,7 +73,7 @@ const ResourceCard = ({
                                         e.stopPropagation();
                                         setIsDeleteModalOpen(true);
                                     }}
-                                    className="p-1.5 text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 rounded-lg transition-all"
+                                    className="dxc-btn-icon-sm-danger"
                                     title="Delete"
                                 >
                                     <Trash2 size={16} />

@@ -61,7 +61,7 @@ const SUPERADMIN_ITEMS = [
 ];
 
 const ENVIRONMENT_ITEMS = [
-    { name: 'K8s Clusters', to: '/k8s_clusters', icon: Server },
+    { name: 'K8s Clusters', to: '/k8s-clusters', icon: Server },
     { name: 'Projects', to: '/projects', icon: Briefcase },
 ];
 
@@ -118,8 +118,8 @@ const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, isMobileOpen = false, o
             )}>
                 <div className="flex items-center gap-3 min-w-0">
                     <div 
-                        className="w-12 h-12 bg-blue-600 rounded-xl flex items-center justify-center shrink-0 shadow-lg shadow-blue-600/20 overflow-hidden"
-                        style={brandBgColor ? { backgroundColor: brandBgColor, boxShadow: `0 10px 15px -3px ${brandBgColor}33` } : {}}
+                        className="w-11 h-11 bg-blue-600 rounded-xl border border-slate-200/80 dark:border-white/10 flex items-center justify-center shrink-0 shadow-md shadow-blue-600/15 overflow-hidden"
+                        style={brandBgColor ? { backgroundColor: brandBgColor, boxShadow: `0 6px 14px -3px ${brandBgColor}26` } : {}}
                     >
                         {brandLogo ? (
                             <div 
@@ -156,10 +156,7 @@ const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, isMobileOpen = false, o
             <button
                 onClick={toggleSidebar}
                 aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-                className={cn(
-                    "hidden md:flex absolute -right-4 top-[28px] w-8 h-8 rounded-full border bg-white dark:bg-slate-900 items-center justify-center text-slate-500 hover:text-blue-500 transition-colors z-50 shadow-sm",
-                    darkMode ? "border-slate-700" : "border-slate-200"
-                )}
+                className="hidden md:flex absolute -right-4 top-[28px] w-8 h-8 rounded-full border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 items-center justify-center text-slate-600 dark:text-slate-400 hover:text-blue-500 hover:border-blue-500 transition-colors z-50 shadow-sm"
             >
                 {isCollapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
             </button>

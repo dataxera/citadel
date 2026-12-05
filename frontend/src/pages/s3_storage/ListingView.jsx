@@ -62,7 +62,7 @@ const ListingView = ({
                 entityPath="/s3_storages"
                 createConfig={{
                     title: "New S3 Storage",
-                    buttonText: "NEW STORAGE",
+                    buttonText: "New Storage",
                     initialData: {
                         region: 'us-east-1'
                     },

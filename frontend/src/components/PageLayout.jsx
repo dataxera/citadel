@@ -51,7 +51,7 @@ const PageLayout = ({
                             onClick={() => setIsCreateModalOpen(true)}
                             className="dxc-btn-primary px-4 py-2"
                         >
-                            <CreateIcon size={16} /> {createConfig.buttonText || 'CREATE'}
+                            <CreateIcon size={16} /> {createConfig.buttonText || 'New'}
                         </button>
                     )}
                     {headerActions}

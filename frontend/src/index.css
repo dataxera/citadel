@@ -21,13 +21,16 @@
   /* 24px */
   --font-size-3xl: 1.875rem;
   /* 30px */
+
+  --color-surface-canvas: #08090b;
+  --color-surface-elevated: #0c0e12;
 }
 
 :root {
   font-family: var(--font-sans);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   --spacing: 0.25rem;
-  /* Global baseline 12px */
+  /* Global baseline 13px */
 }
 
 html,
@@ -43,11 +46,11 @@ body {
 
   /* High-Density Cards */
   .dxc-card {
-    @apply border rounded-2xl sm:rounded-[32px] p-4 sm:p-6 transition-all bg-white border-slate-200 shadow-sm dark:bg-slate-900/40 dark:border-slate-800 dark:shadow-none text-base;
+    @apply border rounded-2xl p-4 sm:p-6 transition-all bg-white border-slate-200 shadow-sm dark:bg-slate-900/40 dark:border-slate-800 dark:shadow-none text-base;
   }
 
   .dxc-card-interactive {
-    @apply border rounded-2xl sm:rounded-[32px] p-4 sm:p-6 transition-all bg-white border-slate-200 shadow-sm dark:bg-slate-900/40 dark:border-slate-800 dark:shadow-none cursor-pointer hover:border-blue-500/50 hover:shadow-md dark:hover:bg-slate-900/60 dark:hover:border-blue-500/30 text-base;
+    @apply border rounded-2xl p-4 sm:p-6 transition-all bg-white border-slate-200 shadow-sm dark:bg-slate-900/40 dark:border-slate-800 dark:shadow-none cursor-pointer hover:border-blue-500/50 hover:shadow-md dark:hover:bg-slate-900/60 dark:hover:border-blue-500/30 text-base;
   }
 
   /* Semantic Badges/Pills */
@@ -57,32 +60,32 @@ body {
   }
 
   .dxc-badge-success {
-    @apply px-2 py-0.5 rounded-md font-bold border uppercase inline-flex items-center justify-center tracking-wider bg-emerald-500/10 text-emerald-500 border-emerald-500/20;
+    @apply px-2 py-0.5 rounded-md font-bold border uppercase inline-flex items-center justify-center tracking-wider bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20;
     font-size: var(--font-size-xxs);
   }
 
   .dxc-badge-warning {
-    @apply px-2 py-0.5 rounded-md font-bold border uppercase inline-flex items-center justify-center tracking-wider bg-amber-500/10 text-amber-500 border-amber-500/20;
+    @apply px-2 py-0.5 rounded-md font-bold border uppercase inline-flex items-center justify-center tracking-wider bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/20;
     font-size: var(--font-size-xxs);
   }
 
   .dxc-badge-danger {
-    @apply px-2 py-0.5 rounded-md font-bold border uppercase inline-flex items-center justify-center tracking-wider bg-rose-500/10 text-rose-500 border-rose-500/20;
+    @apply px-2 py-0.5 rounded-md font-bold border uppercase inline-flex items-center justify-center tracking-wider bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/10 dark:text-rose-400 dark:border-rose-500/20;
     font-size: var(--font-size-xxs);
   }
 
   .dxc-badge-info {
-    @apply px-2 py-0.5 rounded-md font-bold border uppercase inline-flex items-center justify-center tracking-wider bg-blue-500/10 text-blue-500 border-blue-500/20;
+    @apply px-2 py-0.5 rounded-md font-bold border uppercase inline-flex items-center justify-center tracking-wider bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-500/10 dark:text-blue-400 dark:border-blue-500/20;
     font-size: var(--font-size-xxs);
   }
 
   .dxc-badge-neutral {
-    @apply px-2 py-0.5 rounded-md font-bold border uppercase inline-flex items-center justify-center tracking-wider bg-slate-500/10 text-slate-400 border-slate-500/20;
+    @apply px-2 py-0.5 rounded-md font-bold border uppercase inline-flex items-center justify-center tracking-wider bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-500/10 dark:text-slate-400 dark:border-slate-500/20;
     font-size: var(--font-size-xxs);
   }
 
   .dxc-list-item {
-    @apply border rounded-2xl sm:rounded-[32px] p-3 sm:p-4 flex items-center justify-between transition-all duration-200 bg-white border-slate-200 shadow-sm dark:bg-slate-900/40 dark:border-slate-800 dark:shadow-none text-base cursor-pointer hover:border-blue-500/50;
+    @apply border rounded-2xl p-3 sm:p-4 flex items-center justify-between transition-all duration-200 bg-white border-slate-200 shadow-sm dark:bg-slate-900/40 dark:border-slate-800 dark:shadow-none text-base cursor-pointer hover:border-blue-500/50;
   }
 
   /* Forms & Inputs */
@@ -208,4 +211,55 @@ body {
   .dxc-range-step-active {
     @apply bg-blue-500/50;
   }
+
+  /* Compact Icon Buttons */
+  .dxc-btn-icon-sm {
+    @apply p-1.5 text-slate-400 hover:text-blue-500 hover:bg-blue-500/10 rounded-lg transition-all;
+  }
+
+  .dxc-btn-icon-sm-danger {
+    @apply p-1.5 text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 rounded-lg transition-all;
+  }
+
+  /* Standardized Data Tables */
+  .dxc-table {
+    @apply w-full text-left border-collapse;
+  }
+
+  .dxc-table-th {
+    @apply px-4 py-3 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-900/60 border-b border-slate-200 dark:border-slate-800;
+  }
+
+  .dxc-table-tr {
+    @apply border-b border-slate-100 dark:border-slate-800/60 hover:bg-slate-50/80 dark:hover:bg-slate-900/40 transition-colors;
+  }
+
+  .dxc-table-td {
+    @apply px-4 py-3 text-sm text-slate-700 dark:text-slate-300;
+  }
+}
+
+/* Custom Dark-Mode Scrollbars */
+.dark {
+  scrollbar-width: thin;
+  scrollbar-color: #334155 #0c0e12;
+}
+
+.dark ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.dark ::-webkit-scrollbar-track {
+  background: #0c0e12;
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: #334155;
+  border-radius: 9999px;
+  border: 2px solid #0c0e12;
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: #475569;
 }

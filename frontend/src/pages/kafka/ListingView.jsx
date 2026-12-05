@@ -47,7 +47,7 @@ const ListingView = ({
             entityPath="/platform/kafka"
             createConfig={{
                 title: "Provision Apache Kafka",
-                buttonText: "NEW KAFKA",
+                buttonText: "New Kafka",
             }}
             searchPlaceholder="Search Apache Kafka clusters..."
             emptyState={{

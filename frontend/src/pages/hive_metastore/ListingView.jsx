@@ -34,7 +34,7 @@ const ListingView = ({
             entityPath="/platform/hive-metastore"
             createConfig={{
                 title: "Provision Hive Metastore",
-                buttonText: "NEW METASTORE",
+                buttonText: "New Metastore",
             }}
             searchPlaceholder="Search metastore clusters..."
             emptyState={{

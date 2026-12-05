@@ -21,7 +21,7 @@ const WORKFLOW_STEPS = [
         step: '1',
         title: 'Register a Kubernetes Cluster',
         desc: 'Add your cluster kubeconfig and sync Core Integrations (ArgoCD, Cert Manager, Envoy Gateway, operators).',
-        route: '/k8s_clusters',
+        route: '/k8s-clusters',
         icon: Server,
     },
     {

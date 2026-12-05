@@ -132,7 +132,7 @@ const GenericListingView = ({
                                                                 e.stopPropagation();
                                                                 onEditItem(item);
                                                             }}
-                                                            className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors text-slate-400 hover:text-blue-500"
+                                                            className="dxc-btn-icon p-2"
                                                             title="Edit"
                                                         >
                                                             <Edit2 size={18} />
@@ -141,7 +141,7 @@ const GenericListingView = ({
                                                     {deleteItem && canDelete && (
                                                         <button
                                                             onClick={(e) => handleDeleteClick(e, item)}
-                                                            className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors text-slate-400 hover:text-red-500"
+                                                            className="dxc-btn-icon-danger p-2"
                                                             title="Delete"
                                                         >
                                                             <Trash2 size={18} />

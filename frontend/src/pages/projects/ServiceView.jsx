@@ -13,21 +13,10 @@ import { useVisibilityPolling } from '../../hooks/useStatePolling';
 import { useResourcePermissions } from '../../hooks/usePermissions';
 import { cn } from '../../utils/cn';
 import { PROJECT_INTEGRATIONS_CONFIG, projectNeedsIntegrationSync } from './projectIntegrations';
+import StatusBadge from '../../components/StatusBadge';
+import ServiceDetailHeader from '../../components/service_tabs/ServiceDetailHeader';
 
-const IntegrationStatusBadge = ({ status }) => {
-    const styles = {
-        online: 'dxc-badge-success',
-        pending: 'dxc-badge-warning',
-        stale: 'dxc-badge-warning',
-        offline: 'dxc-badge-neutral',
-        error: 'dxc-badge-danger',
-    };
-    return (
-        <span className={cn(styles[status] || 'dxc-badge-neutral')}>
-            {(status || 'unknown').toUpperCase()}
-        </span>
-    );
-};
+const IntegrationStatusBadge = ({ status }) => <StatusBadge status={status} />;
 
 const ServiceView = ({
     context,
@@ -378,39 +367,19 @@ const ServiceView = ({
 
     return (
         <div className="space-y-8 animate-in fade-in duration-500">
-            <div className="dxc-page-header">
-                <div className="flex gap-3 sm:gap-4 items-center min-w-0">
-                    <button
-                        onClick={onBack}
-                        className="p-2.5 sm:p-3 text-slate-400 hover:text-slate-900 dark:hover:text-white transition-all bg-slate-100 dark:bg-slate-800 rounded-xl shrink-0"
-                    >
-                        <ArrowLeft size={20} />
-                    </button>
-                    <div className="dxc-icon-box w-12 h-12 sm:w-16 sm:h-16 text-indigo-400 shrink-0">
-                        <Monitor size={28} />
-                    </div>
-                    <div className="min-w-0">
-                        <div className="flex items-center gap-3">
-                            <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold tracking-tight text-slate-900 dark:text-white break-words">{selectedProject.title} Fleet Overview</h2>
-                        </div>
-                        <div className="flex items-center gap-4 mt-1 sm:mt-2">
-                            <span className="flex items-center gap-1.5 text-sm text-slate-400">
-                                Project ID: <span className="text-slate-500 font-mono font-bold uppercase tracking-tight">{selectedProject.id}</span>
-                            </span>
-                        </div>
-                    </div>
-                </div>
-
-                <div className="flex flex-wrap gap-2 sm:gap-3">
-                    <button
-                        id="refresh-project-status"
-                        onClick={handleRefresh}
-                        disabled={isRefreshing}
-                        className="dxc-btn-secondary px-4 py-2 sm:px-6 sm:py-2.5 text-sm sm:text-base flex items-center gap-2"
-                    >
-                        <RefreshCw size={16} className={isRefreshing ? "animate-spin" : ""} />
-                        {isRefreshing ? 'REFRESHING...' : 'REFRESH'}
-                    </button>
+            <ServiceDetailHeader
+                icon={Monitor}
+                iconClassName="text-indigo-400"
+                title={`${selectedProject.title} Fleet Overview`}
+                metaContent={
+                    <span className="flex items-center gap-1.5 text-sm text-slate-400">
+                        Project ID: <span className="text-slate-500 font-mono font-bold uppercase tracking-tight">{selectedProject.id}</span>
+                    </span>
+                }
+                onRefresh={handleRefresh}
+                isRefreshing={isRefreshing}
+                onBack={onBack}
+                extraActions={
                     <button
                         onClick={handleSyncIntegrations}
                         disabled={isSyncInProgress || !selectedProject.k8s_cluster_id}
@@ -425,8 +394,8 @@ const ServiceView = ({
                         <RefreshCw size={16} className={isSyncInProgress ? "animate-spin" : ""} />
                         {isSyncInProgress ? 'SYNCING...' : 'SYNC INTEGRATIONS'}
                     </button>
-                </div>
-            </div>
+                }
+            />
 
             {needsProjectSync && (
                 <div

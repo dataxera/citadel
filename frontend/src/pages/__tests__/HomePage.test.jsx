@@ -132,7 +132,7 @@ describe('HomePage Fleet Overview', () => {
                     category: 'integration_sync',
                     title: "Cluster 'Prod Cluster' integrations require sync",
                     detail: 'Missing Cert Manager',
-                    target_route: '/k8s_clusters/1',
+                    target_route: '/k8s-clusters/1',
                 },
             ],
             alerts: [

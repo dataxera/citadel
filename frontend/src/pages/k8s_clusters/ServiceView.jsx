@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
     Activity, Monitor, RefreshCw, CheckCircle2, AlertCircle, AlertTriangle, Loader2, Clock, Copy, Check,
-    Network, SlidersHorizontal, Cpu, Layers, Table2, GitBranch, ExternalLink, Eye, EyeOff, HardDrive, ChevronDown
+    Network, SlidersHorizontal, Cpu, Layers, Table2, GitBranch, ExternalLink, Eye, EyeOff, HardDrive, ChevronDown,
+    ShieldCheck, Database, BarChart3, Workflow
 } from 'lucide-react';
 import { useNotification } from '../../providers/NotificationProvider';
 import Modal from '../../components/Modal';
@@ -13,19 +14,20 @@ import RackTopologyModal from './RackTopologyModal';
 import TopologyPresetsModal from './TopologyPresetsModal';
 import NodeHierarchyView from './NodeHierarchyView';
 import { CORE_INTEGRATIONS_CONFIG, clusterNeedsIntegrationSync } from './coreIntegrations';
+import StatusBadge from '../../components/StatusBadge';
+import ServiceDetailHeader from '../../components/service_tabs/ServiceDetailHeader';
 
-const IntegrationStatusBadge = ({ status }) => {
-    const styles = {
-        online: 'dxc-badge-success',
-        pending: 'dxc-badge-warning',
-        offline: 'dxc-badge-neutral',
-        error: 'dxc-badge-danger',
-    };
-    return (
-        <span className={cn(styles[status] || 'dxc-badge-neutral')}>
-            {(status || 'unknown').toUpperCase()}
-        </span>
-    );
+const IntegrationStatusBadge = ({ status }) => <StatusBadge status={status} />;
+
+const INTEGRATION_ICONS = {
+    argocd: GitBranch,
+    'cert-manager': ShieldCheck,
+    cnpg: Database,
+    'envoy-gateway': Network,
+    'kafka-operator': Activity,
+    'nifikop-operator': Workflow,
+    'doris-operator': Layers,
+    'kube-prometheus-stack': BarChart3,
 };
 
 const formatNodeAge = (creationTimestamp) => {
@@ -282,24 +284,12 @@ const ServiceView = ({
     if (!clusterState) {
         return (
             <div className="space-y-8 animate-in fade-in duration-500">
-                <div className="dxc-page-header">
-                    <div className="flex gap-3 sm:gap-4 items-center min-w-0">
-                        <div className="dxc-icon-box w-12 h-12 sm:w-16 sm:h-16 text-slate-400 shrink-0">
-                            <Monitor size={28} />
-                        </div>
-                        <div className="min-w-0">
-                            <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold tracking-tight text-slate-900 dark:text-white">Loading Cluster State...</h2>
-                        </div>
-                    </div>
-                    <div className="flex flex-wrap gap-2 sm:gap-3">
-                        <button
-                            onClick={onBack}
-                            className="dxc-btn-secondary px-4 py-2 sm:px-6 sm:py-2.5 text-sm sm:text-base"
-                        >
-                            BACK TO LIST
-                        </button>
-                    </div>
-                </div>
+                <ServiceDetailHeader
+                    icon={Monitor}
+                    iconClassName="text-slate-400"
+                    title="Loading Cluster State..."
+                    onBack={onBack}
+                />
             </div>
         );
     }
@@ -312,31 +302,20 @@ const ServiceView = ({
 
     return (
         <div className="space-y-8 animate-in fade-in duration-500">
-            <div className="dxc-page-header">
-                <div className="flex gap-3 sm:gap-4 items-center min-w-0">
-                    <div className="dxc-icon-box w-12 h-12 sm:w-16 sm:h-16 text-indigo-400 shrink-0">
-                        <Monitor size={28} />
-                    </div>
-                    <div className="min-w-0">
-                        <div className="flex items-center gap-3">
-                            <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold tracking-tight text-slate-900 dark:text-white break-words">{selectedCluster.title} Health</h2>
-                        </div>
-                        <div className="flex items-center gap-4 mt-1 sm:mt-2">
-                            <span className="flex items-center gap-1.5 text-sm text-slate-400">
-                                Cluster ID: <span className="text-slate-500 font-mono font-bold uppercase tracking-tight">{selectedCluster.id}</span>
-                            </span>
-                        </div>
-                    </div>
-                </div>
-                <div className="flex flex-wrap gap-2 sm:gap-3">
-                    <button
-                        onClick={handleRefresh}
-                        disabled={isRefreshing}
-                        className="dxc-btn-secondary px-4 py-2 sm:px-6 sm:py-2.5 text-sm sm:text-base flex items-center gap-2"
-                    >
-                        <RefreshCw size={16} className={isRefreshing ? "animate-spin" : ""} />
-                        {isRefreshing ? 'REFRESHING...' : 'REFRESH'}
-                    </button>
+            <ServiceDetailHeader
+                icon={Monitor}
+                iconClassName="text-indigo-400"
+                title={`${selectedCluster.title} Health`}
+                status={clusterState.status}
+                metaContent={
+                    <span className="flex items-center gap-1.5 text-sm text-slate-400">
+                        Cluster ID: <span className="text-slate-500 font-mono font-bold uppercase tracking-tight">{selectedCluster.id}</span>
+                    </span>
+                }
+                onRefresh={handleRefresh}
+                isRefreshing={isRefreshing}
+                onBack={onBack}
+                extraActions={
                     <button
                         id="sync-core-integrations-btn"
                         onClick={() => handleInstallAction('sync_core_integrations')}
@@ -351,14 +330,8 @@ const ServiceView = ({
                         <RefreshCw size={16} className={isSyncInProgress ? "animate-spin" : ""} />
                         {isSyncInProgress ? 'SYNCING...' : 'SYNC INTEGRATIONS'}
                     </button>
-                    <button
-                        onClick={onBack}
-                        className="dxc-btn-secondary px-4 py-2 sm:px-6 sm:py-2.5 text-sm sm:text-base"
-                    >
-                        BACK TO LIST
-                    </button>
-                </div>
-            </div>
+                }
+            />
 
             {needsIntegrationSync && (
                 <div
@@ -431,7 +404,7 @@ const ServiceView = ({
                     const runningTasks = Object.values(syncTasks).filter(t => t.status === 'running');
 
                     return (
-                        <div id="core-integrations-widget" className="space-y-6 bg-slate-50/50 dark:bg-slate-900/50 p-4 sm:p-6 rounded-2xl border border-slate-200/50 dark:border-slate-800/50">
+                        <div id="core-integrations-widget" className="space-y-5 pt-2">
                             <div className="flex flex-wrap items-center justify-between gap-4">
                                 <div>
                                     <p className="text-xs font-bold uppercase tracking-widest text-slate-400">Core Integrations</p>
@@ -573,6 +546,7 @@ const ServiceView = ({
                                     const isActiveIcon = status === 'online' || status === 'pending' || taskStatus === 'running';
 
                                     const isArgoCard = item.key === 'argocd';
+                                    const IntegrationIcon = INTEGRATION_ICONS[item.key] || Activity;
                                     const argoUrl = info?.url;
                                     const argoLogin = info?.username || (isInstalled ? 'admin' : null);
                                     const argoPassword = info?.initial_admin_password;
@@ -582,7 +556,7 @@ const ServiceView = ({
                                             key={item.key}
                                             id={`core-integration-${item.key}`}
                                             className={cn(
-                                                "flex flex-col justify-between gap-3 p-4 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 min-w-0",
+                                                "flex flex-col justify-between gap-3 p-4 bg-slate-50/80 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700/80 min-w-0",
                                                 isArgoCard && "col-span-full"
                                             )}
                                         >
@@ -595,7 +569,7 @@ const ServiceView = ({
                                                         {status === 'pending' || taskStatus === 'running' ? (
                                                             <Loader2 size={16} className="animate-spin" />
                                                         ) : (
-                                                            <Activity size={16} />
+                                                            <IntegrationIcon size={16} />
                                                         )}
                                                     </div>
                                                     <div className="min-w-0">
@@ -858,31 +832,31 @@ const ServiceView = ({
                                     }}
                                 />
                             ) : (
-                                <div className="overflow-x-auto">
-                                    <table className="w-full text-left border-collapse">
+                                <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+                                    <table className="dxc-table">
                                         <thead>
-                                            <tr className="border-b border-slate-200/70 dark:border-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                                                <th className="py-2.5 pr-4">Hostname</th>
-                                                <th className="py-2.5 px-3">IP</th>
-                                                <th className="py-2.5 px-3">Status</th>
-                                                <th className="py-2.5 px-3">Roles</th>
-                                                <th className="py-2.5 px-3">GPU</th>
-                                                <th className="py-2.5 px-3">Topology</th>
-                                                <th className="py-2.5 px-3">Age</th>
-                                                <th className="py-2.5 px-3">Version</th>
-                                                <th className="py-2.5 px-3">CPU (Req / Total)</th>
-                                                <th className="py-2.5 px-3">RAM (Req / Total)</th>
-                                                <th className="py-2.5 px-3">Ephemeral Storage (Req / Total)</th>
-                                                <th className="py-2.5 pl-3 text-right">Actions</th>
+                                            <tr>
+                                                <th className="dxc-table-th">Hostname</th>
+                                                <th className="dxc-table-th">IP</th>
+                                                <th className="dxc-table-th">Status</th>
+                                                <th className="dxc-table-th">Roles</th>
+                                                <th className="dxc-table-th">GPU</th>
+                                                <th className="dxc-table-th">Topology</th>
+                                                <th className="dxc-table-th">Age</th>
+                                                <th className="dxc-table-th">Version</th>
+                                                <th className="dxc-table-th">CPU (Req / Total)</th>
+                                                <th className="dxc-table-th">RAM (Req / Total)</th>
+                                                <th className="dxc-table-th">Ephemeral Storage (Req / Total)</th>
+                                                <th className="dxc-table-th text-right">Actions</th>
                                             </tr>
                                         </thead>
-                                        <tbody className="divide-y divide-slate-200/50 dark:divide-slate-800/60 text-sm">
+                                        <tbody className="text-sm">
                                             {nodeRows.map((node) => {
                                                 const isReady = node.status === 'Ready';
                                                 return (
                                                     <tr
                                                         key={node.hostname}
-                                                        className="hover:bg-slate-100/50 dark:hover:bg-slate-800/30 transition-colors"
+                                                        className="dxc-table-tr"
                                                     >
                                                         <td className="py-3 pr-4 font-semibold text-slate-900 dark:text-white whitespace-nowrap">
                                                             {node.hostname}

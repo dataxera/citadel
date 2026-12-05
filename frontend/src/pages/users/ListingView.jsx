@@ -160,7 +160,7 @@ const ListingView = ({
                 entityPath="/users"
                 createConfig={{
                     title: "Create Local User",
-                    buttonText: "CREATE USER",
+                    buttonText: "New User",
                     initialData: {
                         is_active: true,
                         is_superadmin: false

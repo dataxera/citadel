@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 SPDX-License-Identifier: AGPLv3+
 */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
 import {
     AlertCircle,
@@ -17,11 +17,13 @@ import {
     Layers,
     Loader2,
     Rocket,
+    Search,
     Server,
     Sparkles,
 } from 'lucide-react';
 import apiClient from '../../services/api';
 import PageLayout from '../../components/PageLayout';
+import WizardStepper from '../../components/WizardStepper';
 import { cn } from '../../utils/cn';
 
 const WIZARD_STEPS = [
@@ -36,12 +38,14 @@ const WIZARD_STEPS = [
  */
 const BlueprintWizardPage = () => {
     const navigate = useNavigate();
-    const { darkMode, selectedProject, projects = [], refreshProjects } = useOutletContext() || {};
+    const { selectedProject, projects = [], refreshProjects } = useOutletContext() || {};
 
     const [currentStep, setCurrentStep] = useState(1);
     const [blueprints, setBlueprints] = useState([]);
     const [loadingBlueprints, setLoadingBlueprints] = useState(true);
     const [fetchError, setFetchError] = useState(null);
+    const [blueprintSearch, setBlueprintSearch] = useState('');
+    const [selectedCategory, setSelectedCategory] = useState('all');
 
     const [selectedBlueprintId, setSelectedBlueprintId] = useState('pgsql-starter');
     const [targetProjectId, setTargetProjectId] = useState(() =>
@@ -95,6 +99,32 @@ const BlueprintWizardPage = () => {
         };
     }, [selectedBlueprintId]);
 
+    const categories = useMemo(() => {
+        const unique = Array.from(
+            new Set(blueprints.map((b) => b.category).filter(Boolean))
+        );
+        return ['all', ...unique];
+    }, [blueprints]);
+
+    const filteredBlueprints = useMemo(() => {
+        const q = blueprintSearch.trim().toLowerCase();
+        return blueprints.filter((bp) => {
+            const matchesCategory =
+                selectedCategory === 'all' || bp.category === selectedCategory;
+            if (!matchesCategory) return false;
+            if (!q) return true;
+            const inSteps = (bp.steps || []).some((s) =>
+                (s.label || '').toLowerCase().includes(q)
+            );
+            return (
+                (bp.title || '').toLowerCase().includes(q) ||
+                (bp.description || '').toLowerCase().includes(q) ||
+                (bp.category || '').toLowerCase().includes(q) ||
+                inSteps
+            );
+        });
+    }, [blueprints, blueprintSearch, selectedCategory]);
+
     const selectedBlueprint = blueprints.find((b) => b.id === selectedBlueprintId) || null;
     const targetProject = projects.find((p) => String(p.id) === String(targetProjectId)) || null;
     const isNameValid = /^[a-z0-9][a-z0-9-]{0,20}$/.test(namePrefix.trim().toLowerCase());
@@ -132,7 +162,7 @@ const BlueprintWizardPage = () => {
             description="Deploy a pre-wired data platform stack in a few guided steps."
             isLoading={loadingBlueprints}
         >
-            <div className="max-w-5xl mx-auto space-y-6">
+            <div className="max-w-6xl mx-auto space-y-6">
                 {fetchError && (
                     <div className="p-4 rounded-2xl bg-red-500/10 border border-red-500/30 text-sm text-red-600 dark:text-red-300">
                         {fetchError}
@@ -140,67 +170,85 @@ const BlueprintWizardPage = () => {
                 )}
 
                 {/* Stepper */}
-                <div className="dxc-card p-4 border border-slate-200 dark:border-slate-800">
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                        {WIZARD_STEPS.map((step) => {
-                            const active = currentStep === step.id;
-                            const completed = currentStep > step.id || Boolean(provisionResult);
-                            return (
-                                <button
-                                    key={step.id}
-                                    type="button"
-                                    disabled={provisioning || Boolean(provisionResult)}
-                                    onClick={() => step.id < currentStep && setCurrentStep(step.id)}
-                                    className={cn(
-                                        'flex items-center gap-2.5 p-2.5 rounded-xl text-left transition-all border',
-                                        active
-                                            ? 'bg-blue-600/10 border-blue-500/40 text-blue-600 dark:text-blue-400'
-                                            : completed
-                                            ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
-                                            : 'border-transparent text-slate-500'
-                                    )}
-                                >
-                                    <span
-                                        className={cn(
-                                            'w-6 h-6 rounded-full text-xs font-bold flex items-center justify-center shrink-0',
-                                            active
-                                                ? 'bg-blue-600 text-white'
-                                                : completed
-                                                ? 'bg-emerald-500 text-white'
-                                                : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
-                                        )}
-                                    >
-                                        {completed && !active ? '✓' : step.id}
-                                    </span>
-                                    <span className="text-sm font-bold truncate">{step.label}</span>
-                                </button>
-                            );
-                        })}
-                    </div>
-                </div>
+                <WizardStepper
+                    steps={WIZARD_STEPS}
+                    currentStep={currentStep}
+                    isCompletedAll={Boolean(provisionResult)}
+                    disabled={provisioning}
+                    onStepClick={(step) => setCurrentStep(step.id)}
+                />
 
                 {/* Step 1: Choose Blueprint */}
                 {currentStep === 1 && (
-                    <div className="space-y-4">
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                            {blueprints.map((bp) => {
-                                const selected = bp.id === selectedBlueprintId;
-                                const est = bp.estimated_resources?.[sizePreset] || bp.estimated_resources?.dev;
-                                return (
-                                    <button
-                                        key={bp.id}
-                                        id={`blueprint-card-${bp.id}`}
-                                        type="button"
-                                        onClick={() => setSelectedBlueprintId(bp.id)}
-                                        className={cn(
-                                            'text-left p-5 rounded-2xl border transition-all flex flex-col justify-between gap-4',
-                                            selected
-                                                ? 'border-blue-500 ring-2 ring-blue-500/20 bg-blue-500/5'
-                                                : darkMode
-                                                ? 'bg-slate-900/50 border-slate-800 hover:border-slate-700'
-                                                : 'bg-white border-slate-200 hover:border-slate-300'
-                                        )}
-                                    >
+                    <div className="space-y-5">
+                        {/* Search & Category Filter Bar */}
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div className="dxc-search-box flex-1 sm:max-w-sm">
+                                <Search size={16} className="text-slate-400 shrink-0" />
+                                <input
+                                    type="text"
+                                    value={blueprintSearch}
+                                    onChange={(e) => setBlueprintSearch(e.target.value)}
+                                    placeholder="Search blueprints or services..."
+                                    aria-label="Search blueprints or services"
+                                    className="bg-transparent text-sm focus:outline-none w-full"
+                                />
+                            </div>
+                            {categories.length > 2 && (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                    {categories.map((cat) => (
+                                        <button
+                                            key={cat}
+                                            type="button"
+                                            onClick={() => setSelectedCategory(cat)}
+                                            className={cn(
+                                                'px-3 py-1.5 rounded-xl text-xs font-semibold capitalize border transition-colors',
+                                                selectedCategory === cat
+                                                    ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
+                                                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 dark:bg-slate-900/60 dark:text-slate-300 dark:border-slate-800 dark:hover:bg-slate-800'
+                                            )}
+                                        >
+                                            {cat === 'all' ? 'All' : cat}
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+
+                        {filteredBlueprints.length === 0 ? (
+                            <div className="dxc-card p-10 text-center space-y-2">
+                                <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">
+                                    No blueprints match your filter.
+                                </p>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setBlueprintSearch('');
+                                        setSelectedCategory('all');
+                                    }}
+                                    className="text-xs font-semibold text-blue-500 hover:text-blue-600"
+                                >
+                                    Reset filters
+                                </button>
+                            </div>
+                        ) : (
+                            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 auto-rows-fr gap-4">
+                                {filteredBlueprints.map((bp) => {
+                                    const selected = bp.id === selectedBlueprintId;
+                                    const est = bp.estimated_resources?.[sizePreset] || bp.estimated_resources?.dev;
+                                    return (
+                                        <button
+                                            key={bp.id}
+                                            id={`blueprint-card-${bp.id}`}
+                                            type="button"
+                                            onClick={() => setSelectedBlueprintId(bp.id)}
+                                            className={cn(
+                                                'h-full text-left p-5 rounded-2xl border transition-all flex flex-col justify-between gap-4',
+                                                selected
+                                                    ? 'border-blue-500 ring-2 ring-blue-500/20 bg-blue-500/5'
+                                                    : 'bg-white border-slate-200 hover:border-slate-300 dark:bg-slate-900/50 dark:border-slate-800 dark:hover:border-slate-700'
+                                            )}
+                                        >
                                         <div className="space-y-2">
                                             <div className="flex items-center justify-between gap-2">
                                                 <span className="dxc-badge dxc-badge-neutral text-xs">
@@ -248,7 +296,8 @@ const BlueprintWizardPage = () => {
                                     </button>
                                 );
                             })}
-                        </div>
+                            </div>
+                        )}
 
                         <div className="flex justify-end">
                             <button
@@ -289,7 +338,7 @@ const BlueprintWizardPage = () => {
                                 <div className="flex flex-wrap gap-2">
                                     <button
                                         type="button"
-                                        onClick={() => navigate('/k8s_clusters')}
+                                        onClick={() => navigate('/k8s-clusters')}
                                         className="dxc-btn-secondary px-3.5 py-2 text-xs font-semibold flex items-center gap-1.5"
                                     >
                                         <Server size={14} />

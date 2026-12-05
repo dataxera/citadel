@@ -109,10 +109,8 @@ const ResourceConfirmModal = ({
                             onChange={(e) => setInputValue(e.target.value)}
                             placeholder="Type resource name..."
                             className={cn(
-                                "w-full px-4 py-3 rounded-xl border text-center font-mono text-lg transition-all focus:outline-none focus:ring-2",
-                                darkMode
-                                    ? cn("bg-slate-950 border-slate-800 text-slate-200", style.inputRing)
-                                    : cn("bg-slate-100 border-slate-200 text-slate-900", style.inputRing)
+                                "dxc-input text-center font-mono text-lg",
+                                style.inputRing
                             )}
                             autoFocus
                         />
@@ -126,12 +124,8 @@ const ResourceConfirmModal = ({
                             className={cn(
                                 "flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition-all",
                                 isForce
-                                    ? (darkMode
-                                        ? "bg-amber-500/10 border-amber-500/30 text-amber-300"
-                                        : "bg-amber-50 border-amber-200 text-amber-900")
-                                    : (darkMode
-                                        ? "bg-slate-900/40 border-slate-800 text-slate-300 hover:border-slate-700"
-                                        : "bg-slate-50 border-slate-200 text-slate-700 hover:border-slate-300")
+                                    ? "bg-amber-50 border-amber-200 text-amber-900 dark:bg-amber-500/10 dark:border-amber-500/30 dark:text-amber-300"
+                                    : "bg-slate-50 border-slate-200 text-slate-700 hover:border-slate-300 dark:bg-slate-900/40 dark:border-slate-800 dark:text-slate-300 dark:hover:border-slate-700"
                             )}
                         >
                             <input
@@ -180,7 +174,7 @@ const ResourceConfirmModal = ({
                     </button>
                     <button
                         onClick={onClose}
-                        className="w-full py-3 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 font-bold uppercase tracking-widest transition-colors"
+                        className="dxc-btn-secondary w-full py-3 uppercase tracking-widest"
                     >
                         Cancel
                     </button>

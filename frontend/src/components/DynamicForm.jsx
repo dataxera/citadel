@@ -712,7 +712,7 @@ const DynamicForm = ({
                 </div>
             )}
 
-            <div className="flex items-center gap-4 pt-4">
+            <div className="sticky bottom-0 z-10 flex items-center gap-4 pt-4 pb-2 mt-4 border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#0c0e12]/95 backdrop-blur-sm">
                 <button
                     type="submit"
                     disabled={saving}

@@ -19,6 +19,7 @@ import {
     AlertTriangle,
     AlertOctagon,
     Rocket,
+    ChevronRight,
 } from 'lucide-react';
 import apiClient from '../services/api';
 import { useVisibilityPolling } from '../hooks/useStatePolling';
@@ -219,46 +220,49 @@ const HomePage = () => {
                                 <div
                                     key={pf.key}
                                     onClick={() => navigate(pf.route)}
-                                    className="fleet-platform-card dxc-card-interactive flex flex-col justify-between gap-3 p-5 border border-slate-200 dark:border-slate-800"
+                                    className="fleet-platform-card dxc-card-interactive group flex items-center justify-between gap-3 p-4 sm:p-5"
                                 >
-                                    <div className="flex items-center justify-between gap-3">
-                                        <div className="flex items-center gap-3.5 min-w-0">
-                                            <div className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${meta.color}`}>
-                                                <IconComponent className="w-5 h-5" />
-                                            </div>
-                                            <div className="min-w-0">
-                                                <h4 className="text-sm font-bold truncate text-slate-900 dark:text-white">
-                                                    {pf.label}
-                                                </h4>
-                                                <span className="text-xs text-blue-500 font-medium">
-                                                    Manage &rarr;
-                                                </span>
+                                    <div className="flex items-center gap-3.5 min-w-0">
+                                        <div className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${meta.color}`}>
+                                            <IconComponent className="w-5 h-5" />
+                                        </div>
+                                        <div className="min-w-0">
+                                            <h4 className="text-sm font-bold truncate text-slate-900 dark:text-white">
+                                                {pf.label}
+                                            </h4>
+                                            <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[11px] font-semibold">
+                                                {pf.total === 0 ? (
+                                                    <span className="text-slate-400 dark:text-slate-500">
+                                                        0 deployed
+                                                    </span>
+                                                ) : (
+                                                    <>
+                                                        {pf.online > 0 && (
+                                                            <span className="text-emerald-600 dark:text-emerald-400">
+                                                                {pf.online} online
+                                                            </span>
+                                                        )}
+                                                        {pf.pending > 0 && (
+                                                            <span className="text-amber-600 dark:text-amber-400">
+                                                                {pf.pending} pending
+                                                            </span>
+                                                        )}
+                                                        {unhealthyCount > 0 && (
+                                                            <span className="text-rose-600 dark:text-rose-400">
+                                                                {unhealthyCount} error/offline
+                                                            </span>
+                                                        )}
+                                                    </>
+                                                )}
                                             </div>
                                         </div>
-                                        <span className={`dxc-badge ${pf.total > 0 ? 'dxc-badge-info' : 'dxc-badge-neutral'}`}>
+                                    </div>
+                                    <div className="flex items-center gap-2 shrink-0">
+                                        <span className={`dxc-badge tabular-nums ${pf.total > 0 ? 'dxc-badge-info' : 'dxc-badge-neutral'}`}>
                                             {pf.total}
                                         </span>
+                                        <ChevronRight size={16} className="text-slate-400 opacity-0 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all" />
                                     </div>
-
-                                    {pf.total > 0 && (
-                                        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80 text-[11px] font-semibold">
-                                            {pf.online > 0 && (
-                                                <span className="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                                                    {pf.online} online
-                                                </span>
-                                            )}
-                                            {pf.pending > 0 && (
-                                                <span className="px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400">
-                                                    {pf.pending} pending
-                                                </span>
-                                            )}
-                                            {unhealthyCount > 0 && (
-                                                <span className="px-2 py-0.5 rounded-md bg-red-500/10 text-red-600 dark:text-red-400">
-                                                    {unhealthyCount} error/offline
-                                                </span>
-                                            )}
-                                        </div>
-                                    )}
                                 </div>
                             );
                         })}

@@ -33,7 +33,7 @@ const ListingView = ({ darkMode, selectedProject, projects = [], onSelectPlatfor
             entityPath="/platform/doris"
             createConfig={{
                 title: "Provision Doris Cluster",
-                buttonText: "NEW CLUSTER",
+                buttonText: "New Doris",
             }}
             searchPlaceholder="Search Doris clusters..."
             emptyState={{

@@ -40,7 +40,7 @@ const ClusterHealthGrid = ({ clusters = [] }) => {
                 </h3>
                 <button
                     type="button"
-                    onClick={() => navigate('/k8s_clusters')}
+                    onClick={() => navigate('/k8s-clusters')}
                     className="text-xs font-semibold text-blue-500 hover:text-blue-600"
                 >
                     Manage Clusters &rarr;
@@ -52,7 +52,7 @@ const ClusterHealthGrid = ({ clusters = [] }) => {
                     No Kubernetes clusters registered yet.
                 </div>
             ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className={`grid gap-4 ${clusters.length === 1 ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2'}`}>
                     {clusters.map((cluster) => {
                         const cpuPct =
                             cluster.cpu_total > 0
@@ -67,7 +67,7 @@ const ClusterHealthGrid = ({ clusters = [] }) => {
                         return (
                             <div
                                 key={cluster.id}
-                                onClick={() => navigate(`/k8s_clusters/${cluster.id}`)}
+                                onClick={() => navigate(`/k8s-clusters/${cluster.id}`)}
                                 className="fleet-cluster-card dxc-card-interactive p-5 space-y-4 border border-slate-200 dark:border-slate-800"
                             >
                                 <div className="flex items-start justify-between gap-3">

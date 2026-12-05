@@ -75,7 +75,7 @@ const ListingView = ({
                 entityPath="/git_repos"
                 createConfig={{
                     title: "New Git Repository Connection",
-                    buttonText: "NEW GIT CONNECTION",
+                    buttonText: "New Git Repo",
                     initialData: {},
                     onClose: () => setTestResult(null),
                     renderExtraActions: (formData) => (

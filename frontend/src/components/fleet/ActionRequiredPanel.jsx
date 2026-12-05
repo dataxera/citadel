@@ -72,7 +72,7 @@ const ActionRequiredPanel = ({ actions = [], hasClusters = true, onLaunchWizard 
                     <button
                         id="onboarding-register-cluster-btn"
                         type="button"
-                        onClick={() => navigate('/k8s_clusters')}
+                        onClick={() => navigate('/k8s-clusters')}
                         className="dxc-btn-secondary px-3.5 py-2 text-sm font-semibold flex items-center gap-1.5"
                     >
                         <Server size={15} />

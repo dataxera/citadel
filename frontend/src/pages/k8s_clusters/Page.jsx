@@ -12,11 +12,11 @@ const K8sClustersPage = () => {
     const clustersHook = useK8sClusters();
 
     const handleSelectCluster = (clusterId) => {
-        navigate(`/k8s_clusters/${clusterId}`);
+        navigate(`/k8s-clusters/${clusterId}`);
     };
 
     const handleBack = () => {
-        navigate('/k8s_clusters');
+        navigate('/k8s-clusters');
     };
 
     if (id) {

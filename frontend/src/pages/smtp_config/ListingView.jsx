@@ -82,7 +82,7 @@ const ListingView = ({
                 entityPath="/smtp_configs"
                 createConfig={{
                     title: 'New SMTP Config',
-                    buttonText: 'NEW CONFIG',
+                    buttonText: 'New Config',
                     initialData: {
                         port: 587,
                         encryption: 'starttls',

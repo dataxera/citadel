@@ -67,7 +67,7 @@ const FleetHealthStrip = ({ summary }) => {
                     </div>
                 </div>
                 <div>
-                    <div className="flex items-baseline gap-1.5">
+                    <div className="flex items-baseline gap-1.5 tabular-nums">
                         <span className="text-2xl font-black text-slate-900 dark:text-white">
                             {clustersOnline}
                         </span>
@@ -100,7 +100,7 @@ const FleetHealthStrip = ({ summary }) => {
                     </div>
                 </div>
                 <div>
-                    <div className="flex items-baseline gap-1.5">
+                    <div className="flex items-baseline gap-1.5 tabular-nums">
                         <span className="text-2xl font-black text-slate-900 dark:text-white">
                             {nodesReady}
                         </span>
@@ -219,7 +219,7 @@ const FleetHealthStrip = ({ summary }) => {
                     </div>
                 </div>
                 <div>
-                    <div className="flex items-baseline gap-1.5">
+                    <div className="flex items-baseline gap-1.5 tabular-nums">
                         <span className="text-2xl font-black text-slate-900 dark:text-white">
                             {servicesOnline}
                         </span>
