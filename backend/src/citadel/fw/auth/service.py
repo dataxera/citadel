@@ -50,19 +50,12 @@ async def get_oidc_config(client: httpx.AsyncClient) -> dict:
 async def get_current_user(request: Request, session: AsyncSession) -> User:
     """Retrieve the current authenticated user from session/token or fallback if auth disabled."""
     if not settings.enable_auth:
-        # If auth is disabled, we try to return the first available user,
-        # preferring the default admin if it exists.
+        # If auth is disabled, return the first superadmin (or any available user).
         # This is mainly for testing purposes.
-        statement = select(User)
-        if settings.default_admin_username:
-            statement = statement.where(User.name == settings.default_admin_username)
-        result = await session.exec(statement)
+        result = await session.exec(
+            select(User).order_by(User.is_superadmin.desc(), User.id)
+        )
         user = result.first()
-        if not user:
-            # Try any user
-            result = await session.exec(select(User))
-            user = result.first()
-
         if user:
             return user
 

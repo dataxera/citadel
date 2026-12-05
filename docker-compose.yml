@@ -42,8 +42,6 @@ services:
       CITADEL_DB_USER: postgres
       CITADEL_DB_PASS: password
       CITADEL_DB_NAME: citadel
-      CITADEL_DEFAULT_ADMIN_USERNAME: "admin"
-      CITADEL_DEFAULT_ADMIN_PASSWORD: "password"
     volumes:
       - ./backend/src:/app/src
       - ./backend/migration:/app/migration
@@ -71,8 +69,6 @@ services:
       CITADEL_BRAND_NAME: "Citadel"
       CITADEL_BRAND_LOGO: "citadel.svg"
       CITADEL_BRAND_BGCOLOR: "#fff"
-      CITADEL_DEFAULT_ADMIN_USERNAME: "admin"
-      CITADEL_DEFAULT_ADMIN_PASSWORD: "password"
     volumes:
       - ./backend/src:/app/src
       - ./backend/migration:/app/migration
@@ -108,8 +104,6 @@ services:
       CITADEL_CELERY_BROKER_URL: redis://redis:6379/0
       CITADEL_CELERY_RESULT_BACKEND: redis://redis:6379/0
       CITADEL_EMBEDDED_WORKER: "false"
-      CITADEL_DEFAULT_ADMIN_USERNAME: "admin"
-      CITADEL_DEFAULT_ADMIN_PASSWORD: "password"
     volumes:
       - ./backend/src:/app/src
       - ./backend/migration:/app/migration
@@ -138,8 +132,6 @@ services:
       CITADEL_CELERY_BROKER_URL: redis://redis:6379/0
       CITADEL_CELERY_RESULT_BACKEND: redis://redis:6379/0
       CITADEL_EMBEDDED_WORKER: "false"
-      CITADEL_DEFAULT_ADMIN_USERNAME: "admin"
-      CITADEL_DEFAULT_ADMIN_PASSWORD: "password"
     volumes:
       - ./backend/src:/app/src
       - ./backend/migration:/app/migration

@@ -9,16 +9,10 @@ from citadel.fw.auth import get_password_hash
 
 @pytest.fixture(autouse=True)
 def setup_settings():
-    """Configure admin credentials and enable auth for all tests."""
-    old_admin_user = settings.default_admin_username
-    old_admin_pass = settings.default_admin_password
+    """Enable auth for all tests."""
     old_enable_auth = settings.enable_auth
-    settings.default_admin_username = "admin"
-    settings.default_admin_password = "password123"
     settings.enable_auth = True
     yield
-    settings.default_admin_username = old_admin_user
-    settings.default_admin_password = old_admin_pass
     settings.enable_auth = old_enable_auth
 
 
@@ -49,6 +43,7 @@ def test_local_login_success(client: TestClient):
 def test_local_login_failure(client: TestClient):
     """Verify login with wrong password returns 401."""
     with client as c:
+        _get_superadmin_headers(c)
         response = c.post(
             "/api/v1/auth/login",
             json={"username": "admin", "password": "wrongpassword"},
@@ -97,67 +92,51 @@ def test_feature_flags_oidc_enabled(client: TestClient):
 
 def test_first_local_login_creates_superadmin_when_no_users(client: TestClient):
     """First local login on an empty database should create that user as superadmin."""
-    old_user = settings.default_admin_username
-    old_pass = settings.default_admin_password
-    settings.default_admin_username = None
-    settings.default_admin_password = None
-    try:
-        with client as c:
-            flags_resp = c.get("/feature-flags")
-            assert flags_resp.status_code == 200
-            assert flags_resp.json()["has_users"] is False
+    with client as c:
+        flags_resp = c.get("/feature-flags")
+        assert flags_resp.status_code == 200
+        assert flags_resp.json()["has_users"] is False
 
-            # Any username/password creates the first superadmin user
-            login_resp = c.post(
-                "/api/v1/auth/login",
-                json={"username": "firstadmin", "password": "anypassword"},
-            )
-            assert login_resp.status_code == 200
-            token = login_resp.json()["access_token"]
-            headers = {"Authorization": f"Bearer {token}"}
+        # Any username/password creates the first superadmin user
+        login_resp = c.post(
+            "/api/v1/auth/login",
+            json={"username": "firstadmin", "password": "anypassword"},
+        )
+        assert login_resp.status_code == 200
+        token = login_resp.json()["access_token"]
+        headers = {"Authorization": f"Bearer {token}"}
 
-            me_resp = c.get("/api/v1/auth/me", headers=headers)
-            assert me_resp.status_code == 200
-            assert me_resp.json()["name"] == "firstadmin"
-            assert me_resp.json()["is_superadmin"] is True
+        me_resp = c.get("/api/v1/auth/me", headers=headers)
+        assert me_resp.status_code == 200
+        assert me_resp.json()["name"] == "firstadmin"
+        assert me_resp.json()["is_superadmin"] is True
 
-            # Feature flags should now report has_users=True
-            flags_after = c.get("/feature-flags")
-            assert flags_after.status_code == 200
-            assert flags_after.json()["has_users"] is True
+        # Feature flags should now report has_users=True
+        flags_after = c.get("/feature-flags")
+        assert flags_after.status_code == 200
+        assert flags_after.json()["has_users"] is True
 
-            # Subsequent login with a non-existent user must fail with 401
-            fail_resp = c.post(
-                "/api/v1/auth/login",
-                json={"username": "seconduser", "password": "anypassword"},
-            )
-            assert fail_resp.status_code == 401
-    finally:
-        settings.default_admin_username = old_user
-        settings.default_admin_password = old_pass
+        # Subsequent login with a non-existent user must fail with 401
+        fail_resp = c.post(
+            "/api/v1/auth/login",
+            json={"username": "seconduser", "password": "anypassword"},
+        )
+        assert fail_resp.status_code == 401
 
 
 def test_first_local_login_rejects_empty_credentials(client: TestClient):
     """Empty username or password on an empty DB must fail with 400 and not create a user."""
-    old_user = settings.default_admin_username
-    old_pass = settings.default_admin_password
-    settings.default_admin_username = None
-    settings.default_admin_password = None
-    try:
-        with client as c:
-            for payload in [
-                {"username": "   ", "password": "password123"},
-                {"username": "admin", "password": ""},
-            ]:
-                resp = c.post("/api/v1/auth/login", json=payload)
-                assert resp.status_code == 400
+    with client as c:
+        for payload in [
+            {"username": "   ", "password": "password123"},
+            {"username": "admin", "password": ""},
+        ]:
+            resp = c.post("/api/v1/auth/login", json=payload)
+            assert resp.status_code == 400
 
-            flags_resp = c.get("/feature-flags")
-            assert flags_resp.status_code == 200
-            assert flags_resp.json()["has_users"] is False
-    finally:
-        settings.default_admin_username = old_user
-        settings.default_admin_password = old_pass
+        flags_resp = c.get("/feature-flags")
+        assert flags_resp.status_code == 200
+        assert flags_resp.json()["has_users"] is False
 
 
 def test_user_management_crud(client: TestClient):

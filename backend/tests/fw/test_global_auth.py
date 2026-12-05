@@ -18,19 +18,13 @@ def manage_auth_setting():
     old_oidc_client_id = settings.oidc_client_id
     old_oidc_client_secret = settings.oidc_client_secret
     old_jwt_secret = settings.jwt_secret
-    old_admin_user = settings.default_admin_username
-    old_admin_pass = settings.default_admin_password
     settings.jwt_secret = "a_very_long_secret_key_for_testing_purposes_only_32_bytes"
-    settings.default_admin_username = "admin"
-    settings.default_admin_password = "password123"
     yield
     settings.enable_auth = old_enable_auth
     settings.oidc_issuer = old_oidc_issuer
     settings.oidc_client_id = old_oidc_client_id
     settings.oidc_client_secret = old_oidc_client_secret
     settings.jwt_secret = old_jwt_secret
-    settings.default_admin_username = old_admin_user
-    settings.default_admin_password = old_admin_pass
 
 
 def _get_superadmin_headers(c: TestClient) -> dict:

@@ -19,7 +19,6 @@ from .fw.auth import (
     router as auth_router,
     verify_token,
     User,
-    get_password_hash,
 )
 from .platform_service.pgsql import router as pgsql_router
 from .platform_service.hive_metastore import router as hms_router
@@ -43,8 +42,7 @@ import asyncio
 from .crypto import _get_fernet_instance
 from .tasks.name_tracker import scan_and_clean_names
 from .tasks.k8s_cluster_status import recover_stuck_sync_tasks
-from .fw.model import AsyncSession, get_engine
-from sqlmodel.ext.asyncio.session import AsyncSession as SQLModelAsyncSession
+from .fw.model import AsyncSession
 from sqlmodel import select
 
 from fastapi.middleware.cors import CORSMiddleware
@@ -67,25 +65,6 @@ async def lifespan(app: fastapi.FastAPI):
         recover_stuck_sync_tasks.delay(stale_seconds=0)
     except Exception as e:
         logger.warning(f"Failed to enqueue startup sync recovery task: {e}")
-
-    if settings.default_admin_username and settings.default_admin_password:
-        async with SQLModelAsyncSession(get_engine()) as session:
-            statement = select(User).where(User.name == settings.default_admin_username)
-            result = await session.exec(statement)
-            user = result.first()
-            if not user:
-                user = User(
-                    name=settings.default_admin_username,
-                    title="Administrator",
-                    email=f"{settings.default_admin_username}@local",
-                    password=get_password_hash(settings.default_admin_password),
-                    display_name="Administrator",
-                    is_superadmin=True,
-                )
-                session.add(user)
-                await session.commit()
-                await session.refresh(user)
-                logger.info(f"Created default admin user: {user.name}")
     yield
 
 
