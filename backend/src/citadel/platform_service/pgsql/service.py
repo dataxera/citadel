@@ -5,6 +5,7 @@ from citadel.platform_service.base import (
     PlatformBase,
     PlatformService,
 )
+from citadel.platform_service.overview import ServiceOverviewSpec
 from citadel.fw.service import VALIDATION_MODE
 from sqlmodel import Field
 from typing import Any, Optional, Literal
@@ -209,6 +210,28 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
             return {"status": "success", "restarted": restarted}
 
         return await asyncio.to_thread(_restart)
+
+    async def overview_spec(self, model: PgSqlPlatform) -> ServiceOverviewSpec:
+        """Return CNPG and PgBouncer Kubernetes selectors for PostgreSQL overview."""
+        service_names = [
+            f"{model.name}-rw",
+            f"{model.name}-ro",
+            f"{model.name}-r",
+            f"{model.name}-pooler-rw",
+        ]
+        if model.enable_loadbalancer:
+            service_names.append(f"{model.name}-pgbouncer-lb")
+
+        return ServiceOverviewSpec(
+            pod_label_selectors=[
+                f"cnpg.io/cluster={model.name}",
+                f"cnpg.io/poolerName={model.name}-pooler-rw",
+            ],
+            service_names=service_names,
+            pvc_label_selectors=[f"cnpg.io/cluster={model.name}"],
+            discover_from_argocd=True,
+            alert_match_names=[model.name, f"{model.name}-pooler-rw"],
+        )
 
 
 

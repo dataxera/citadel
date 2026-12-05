@@ -1038,6 +1038,9 @@ class InstallKubePrometheusStackAction(InstallArgoCDAction):
         certgen_img, certgen_tag = await self.resolve_integration_image(
             "kube-prometheus-stack", "webhook_certgen", "ghcr.io/jkroepke/kube-webhook-certgen", "1.11.1"
         )
+        am_img, am_tag = await self.resolve_integration_image(
+            "kube-prometheus-stack", "alertmanager", "quay.io/prometheus/alertmanager", "v0.31.1"
+        )
 
         main_reg, main_repo = _split_registry_repository(main_img)
         op_reg, op_repo = _split_registry_repository(op_img)
@@ -1045,6 +1048,7 @@ class InstallKubePrometheusStackAction(InstallArgoCDAction):
         ksm_reg, ksm_repo = _split_registry_repository(ksm_img)
         ne_reg, ne_repo = _split_registry_repository(ne_img)
         certgen_reg, certgen_repo = _split_registry_repository(certgen_img)
+        am_reg, am_repo = _split_registry_repository(am_img)
 
         await self._apply_template(
             "kube-prometheus-stack.yml.j2",
@@ -1069,5 +1073,8 @@ class InstallKubePrometheusStackAction(InstallArgoCDAction):
             webhook_certgen_registry=certgen_reg,
             webhook_certgen_repository=certgen_repo,
             webhook_certgen_tag=certgen_tag,
+            alertmanager_registry=am_reg,
+            alertmanager_repository=am_repo,
+            alertmanager_tag=am_tag,
         )
 

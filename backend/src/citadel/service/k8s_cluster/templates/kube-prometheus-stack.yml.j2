@@ -27,7 +27,12 @@ spec:
         grafana:
           enabled: false
         alertmanager:
-          enabled: false
+          enabled: true
+          alertmanagerSpec:
+            image:
+              registry: {{ alertmanager_registry }}
+              repository: {{ alertmanager_repository }}
+              tag: "{{ alertmanager_tag }}"
         kubeControllerManager:
           enabled: false
         kubeScheduler:

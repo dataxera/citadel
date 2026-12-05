@@ -9,6 +9,7 @@ import Drawer from './Drawer';
 import Modal from './Modal';
 import {
     ServiceViewTabs,
+    ServiceOverviewTab,
     ConnectionTab,
     ConfigurationTab,
     AdministrativeTab,
@@ -230,6 +231,22 @@ const PlatformServiceView = ({
                 initialTab={initialTab}
                 defaultTab="connect"
                 tabs={[
+                    ...(entityPath && platformId ? [{
+                        id: 'overview',
+                        label: 'Overview',
+                        render: () => (
+                            <ServiceOverviewTab
+                                entityPath={entityPath}
+                                platformId={platformId}
+                                isActive={Boolean(platformState?.active)}
+                                onDeploy={onToggleActive}
+                                canDeploy={canExecute}
+                                notDeployedTitle={notDeployedTitle}
+                                notDeployedDescription={notDeployedDescription}
+                                deployButtonText={deployButtonText}
+                            />
+                        ),
+                    }] : []),
                     {
                         id: 'connect',
                         label: 'Connection & Access',

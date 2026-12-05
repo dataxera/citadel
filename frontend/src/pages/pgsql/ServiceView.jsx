@@ -10,7 +10,7 @@ const ServiceView = ({
     selectedPlatformId,
     selectedPlatform,
     onBack,
-    initialTab = 'connect',
+    initialTab = 'overview',
     pgsql
 }) => {
     const { getPlatformState, refreshPlatformState, updatePlatformState, fetchPlatforms, fetchActions, executeAction, deletePlatform } = pgsql;

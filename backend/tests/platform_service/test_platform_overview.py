@@ -1,0 +1,299 @@
+# SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
+# SPDX-License-Identifier: AGPLv3+
+
+from datetime import datetime, timezone
+import json
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
+
+from fastapi import Request
+import pytest
+from sqlmodel import Session
+
+from citadel.platform_service.overview import (
+    ServiceOverviewSpec,
+    collect_platform_overview,
+)
+from citadel.platform_service.pgsql import PgSqlPlatform, PgSqlPlatformService, PgSqlPlatformState
+from citadel.service.k8s_cluster.model import K8sCluster, K8sClusterType
+from citadel.service.project.probe_client import ProbeClientError
+
+
+def _make_pod(name: str, phase: str = "Running", ready: bool = True, restarts: int = 0):
+    """Build a mock Kubernetes Pod object."""
+    return SimpleNamespace(
+        metadata=SimpleNamespace(
+            name=name,
+            creation_timestamp=datetime(2026, 12, 1, 10, 0, 0, tzinfo=timezone.utc),
+        ),
+        spec=SimpleNamespace(
+            node_name="worker-1",
+            containers=[
+                SimpleNamespace(
+                    resources=SimpleNamespace(
+                        requests={"cpu": "500m", "memory": "1Gi"},
+                        limits={"cpu": "1", "memory": "2Gi"},
+                    )
+                )
+            ],
+        ),
+        status=SimpleNamespace(
+            phase=phase,
+            pod_ip="10.42.0.15",
+            container_statuses=[
+                SimpleNamespace(
+                    ready=ready,
+                    restart_count=restarts,
+                    state=SimpleNamespace(waiting=None, terminated=None),
+                )
+            ],
+        ),
+    )
+
+
+def _make_service(name: str, svc_type: str = "ClusterIP", port: int = 5432):
+    """Build a mock Kubernetes Service object."""
+    return SimpleNamespace(
+        metadata=SimpleNamespace(name=name),
+        spec=SimpleNamespace(
+            type=svc_type,
+            cluster_ip="10.43.0.10",
+            external_i_ps=[],
+            ports=[
+                SimpleNamespace(
+                    name="pg",
+                    port=port,
+                    target_port=port,
+                    protocol="TCP",
+                )
+            ],
+        ),
+        status=SimpleNamespace(load_balancer=SimpleNamespace(ingress=[])),
+    )
+
+
+def _make_pvc(name: str, capacity: str = "10Gi"):
+    """Build a mock Kubernetes PersistentVolumeClaim object."""
+    return SimpleNamespace(
+        metadata=SimpleNamespace(name=name),
+        spec=SimpleNamespace(
+            resources=SimpleNamespace(requests={"storage": capacity}),
+        ),
+        status=SimpleNamespace(
+            phase="Bound",
+            capacity={"storage": capacity},
+        ),
+    )
+
+
+@pytest.mark.asyncio
+async def test_pgsql_overview_spec():
+    """Verify PgSqlPlatformService.overview_spec returns CNPG and PgBouncer selectors."""
+    svc = PgSqlPlatformService(MagicMock(spec=Request), MagicMock(spec=Session))
+    model = PgSqlPlatform(name="pg-prod", project_id=1, enable_loadbalancer=False)
+    spec = await svc.overview_spec(model)
+    assert "cnpg.io/cluster=pg-prod" in spec.pod_label_selectors
+    assert "cnpg.io/poolerName=pg-prod-pooler-rw" in spec.pod_label_selectors
+    assert "pg-prod-rw" in spec.service_names
+    assert "pg-prod-pooler-rw" in spec.service_names
+    assert "pg-prod-pgbouncer-lb" not in spec.service_names
+
+    model_lb = PgSqlPlatform(name="pg-prod", project_id=1, enable_loadbalancer=True)
+    spec_lb = await svc.overview_spec(model_lb)
+    assert "pg-prod-pgbouncer-lb" in spec_lb.service_names
+
+
+@pytest.mark.asyncio
+async def test_get_overview_inactive_returns_empty():
+    """Verify get_overview returns inactive empty payload when service is decommissioned."""
+    svc = PgSqlPlatformService(MagicMock(spec=Request), MagicMock(spec=Session))
+    model = PgSqlPlatform(id=1, name="pg-idle", project_id=1)
+    svc.platform_state = AsyncMock(
+        return_value=PgSqlPlatformState(platform_id=1, active=False, status="offline")
+    )
+
+    result = await svc.get_overview(model)
+    assert result["active"] is False
+    assert result["pods"] == []
+    assert result["services"] == []
+    assert result["alerts"] == []
+
+
+@pytest.mark.asyncio
+async def test_collect_platform_overview_with_probe_prometheus_and_alertmanager():
+    """Verify collect_platform_overview gathers pods, probe status, Prometheus metrics, and Alertmanager alerts."""
+    cluster = K8sCluster(
+        id=99, name="c1", title="C1", type=K8sClusterType.IN_CLUSTER
+    )
+    spec = ServiceOverviewSpec(
+        pod_label_selectors=["cnpg.io/cluster=pg1"],
+        service_names=["pg1-rw"],
+        pvc_label_selectors=["cnpg.io/cluster=pg1"],
+        discover_from_argocd=True,
+        alert_match_names=["pg1"],
+    )
+
+    mock_api_client = MagicMock()
+    mock_core_v1 = MagicMock()
+    mock_custom_api = MagicMock()
+
+    mock_custom_api.get_namespaced_custom_object.return_value = {
+        "status": {
+            "resources": [
+                {"kind": "Service", "name": "pg1-ro", "namespace": "proj-ns"},
+                {"kind": "PersistentVolumeClaim", "name": "pg1-1", "namespace": "proj-ns"},
+            ]
+        }
+    }
+    mock_core_v1.list_namespaced_pod.return_value = SimpleNamespace(
+        items=[_make_pod("pg1-1", phase="Running", ready=True, restarts=1)]
+    )
+    mock_core_v1.read_namespaced_service.side_effect = lambda name, namespace: _make_service(name)
+    mock_core_v1.list_namespaced_persistent_volume_claim.return_value = SimpleNamespace(
+        items=[_make_pvc("pg1-1", "10Gi")]
+    )
+
+    # Alertmanager + Prometheus service discovery
+    def _list_svcs(label_selector=""):
+        if "alertmanager" in label_selector:
+            return SimpleNamespace(
+                items=[
+                    SimpleNamespace(
+                        metadata=SimpleNamespace(namespace="monitoring", name="am-svc"),
+                        spec=SimpleNamespace(
+                            ports=[SimpleNamespace(name="http-web", port=9093)]
+                        ),
+                    )
+                ]
+            )
+        if "prometheus" in label_selector:
+            return SimpleNamespace(
+                items=[
+                    SimpleNamespace(
+                        metadata=SimpleNamespace(namespace="monitoring", name="prom-svc"),
+                        spec=SimpleNamespace(
+                            ports=[SimpleNamespace(name="http-web", port=9090)]
+                        ),
+                    )
+                ]
+            )
+        return SimpleNamespace(items=[])
+
+    mock_core_v1.list_service_for_all_namespaces.side_effect = _list_svcs
+
+    def _call_api(path, method, query_params=None, **_kwargs):
+        if "am-svc" in path:
+            return json.dumps(
+                [
+                    {
+                        "labels": {
+                            "alertname": "PostgreSQLHighConnections",
+                            "severity": "warning",
+                            "namespace": "proj-ns",
+                            "pod": "pg1-1",
+                        },
+                        "annotations": {"summary": "Connections above 80%"},
+                        "status": {"state": "active"},
+                        "startsAt": "2026-12-05T10:00:00Z",
+                    },
+                    {
+                        "labels": {
+                            "alertname": "OtherNamespaceAlert",
+                            "severity": "critical",
+                            "namespace": "other-ns",
+                            "pod": "pg1-1",
+                        },
+                        "annotations": {"summary": "Should be filtered out"},
+                        "status": {"state": "active"},
+                    },
+                ]
+            )
+        q = dict(query_params or []).get("query", "")
+        if "container_cpu_usage_seconds_total" in q:
+            return json.dumps(
+                {
+                    "data": {
+                        "result": [
+                            {"metric": {"pod": "pg1-1"}, "value": [1700000000, "0.25"]}
+                        ]
+                    }
+                }
+            )
+        if "container_memory_working_set_bytes" in q:
+            return json.dumps(
+                {
+                    "data": {
+                        "result": [
+                            {
+                                "metric": {"pod": "pg1-1"},
+                                "value": [1700000000, str(512 * 1024 * 1024)],
+                            }
+                        ]
+                    }
+                }
+            )
+        if "kubelet_volume_stats_used_bytes" in q:
+            return json.dumps(
+                {
+                    "data": {
+                        "result": [
+                            {
+                                "metric": {"persistentvolumeclaim": "pg1-1"},
+                                "value": [1700000000, str(2 * 1024**3)],
+                            }
+                        ]
+                    }
+                }
+            )
+        return json.dumps({"data": {"result": []}})
+
+    mock_api_client.call_api.side_effect = _call_api
+
+    async def _mock_probe_tcp(_cluster, _ns, payload):
+        if payload["host"].startswith("pg1-rw."):
+            return {"status": "ok", "latency_ms": 4, "message": "TCP connection succeeded"}
+        raise ProbeClientError("probe unreachable")
+
+    with (
+        patch("citadel.platform_service.overview._build_k8s_client", return_value=mock_api_client),
+        patch("citadel.platform_service.overview.client.CoreV1Api", return_value=mock_core_v1),
+        patch("citadel.platform_service.overview.client.CustomObjectsApi", return_value=mock_custom_api),
+        patch("citadel.platform_service.overview.probe_tcp", side_effect=_mock_probe_tcp),
+    ):
+        result = await collect_platform_overview(
+            cluster=cluster,
+            namespace="proj-ns",
+            service_name="pg1",
+            spec=spec,
+            refresh=True,
+        )
+
+    assert result["active"] is True
+    assert len(result["pods"]) == 1
+    assert result["pods"][0]["name"] == "pg1-1"
+    assert result["pods"][0]["cpu_used_cores"] == 0.25
+    assert result["pods"][0]["memory_used_gib"] == 0.5
+
+    svc_map = {s["name"]: s for s in result["services"]}
+    assert svc_map["pg1-rw"]["ports"][0]["probe"]["status"] == "online"
+    assert svc_map["pg1-rw"]["ports"][0]["probe"]["latency_ms"] == 4
+    assert svc_map["pg1-ro"]["ports"][0]["probe"]["status"] == "unknown"
+
+    assert result["resources"]["cpu"]["used_cores"] == 0.25
+    assert result["resources"]["cpu"]["requested_cores"] == 0.5
+    assert result["resources"]["memory"]["used_gib"] == 0.5
+    assert result["resources"]["storage"]["used_gib"] == 2.0
+    assert result["resources"]["storage"]["capacity_gib"] == 10.0
+
+    assert result["alertmanager_available"] is True
+    assert result["prometheus_available"] is True
+    assert len(result["alerts"]) == 1
+    assert result["alerts"][0]["name"] == "PostgreSQLHighConnections"
+    assert result["alerts"][0]["source"] == "alertmanager"
+
+
+def test_pgsql_overview_route_registered():
+    """Verify GET /platform/pgsql/{id}/_overview route is registered on the router."""
+    router = PgSqlPlatformService.router()
+    paths = [route.path for route in router.routes]
+    assert "/platform/pgsql/{id}/_overview" in paths

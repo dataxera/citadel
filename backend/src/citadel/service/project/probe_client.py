@@ -105,6 +105,7 @@ def _call_probe_sync(
         headers["Content-Type"] = "application/json"
     if token:
         headers["Authorization"] = f"Bearer {token}"
+        headers["X-Probe-Token"] = token
 
     try:
         resp = api_client.call_api(
@@ -112,7 +113,7 @@ def _call_probe_sync(
             method,
             header_params=headers,
             body=body,
-            response_type="str",
+            response_type="object",
             _return_http_data_only=True,
             _request_timeout=timeout_secs,
         )
