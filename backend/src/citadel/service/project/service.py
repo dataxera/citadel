@@ -4,7 +4,11 @@
 import logging
 from typing import Any
 
+from sqlmodel import select
+from citadel.fw.exc import FieldValidationError
 from citadel.service import Service, after_create, before_create, before_update
+from citadel.service.container_registry.model import ContainerRegistry
+from citadel.service.trusted_certs.model import TrustedCert
 from citadel.tasks.poll_coordinator import schedule_k8s_cluster_poll
 
 from .model import Project
@@ -56,6 +60,44 @@ class ProjectService(Service[Project]):
         if hasattr(data, "k8s_namespace") and not data.k8s_namespace:
             data.k8s_namespace = model.name
 
+    async def _validate_id_list(
+        self, model_cls: type[Any], ids: list[int] | None, field_name: str, label: str
+    ) -> None:
+        """Validate that all referenced IDs exist in the target table."""
+        if not ids:
+            return
+        stmt = select(model_cls.id).where(model_cls.id.in_(ids))
+        res = await self.session.exec(stmt)
+        existing_ids = set(res.all())
+        missing = [item_id for item_id in ids if item_id not in existing_ids]
+        if missing:
+            raise FieldValidationError(
+                field_location=[field_name],
+                message=f"{label} ID(s) not found: {missing}",
+            )
+
+    @before_create
+    async def _validate_registries_on_create(self, model: Project):
+        """Validate container_registry_ids and trusted_cert_ids before creating a project."""
+        await self._validate_id_list(
+            ContainerRegistry, model.container_registry_ids, "container_registry_ids", "Container registry"
+        )
+        await self._validate_id_list(
+            TrustedCert, model.trusted_cert_ids, "trusted_cert_ids", "Trusted certificate"
+        )
+
+    @before_update
+    async def _validate_registries_on_update(self, model: Project, data: Project):
+        """Validate container_registry_ids and trusted_cert_ids before updating a project."""
+        if hasattr(data, "container_registry_ids") and data.container_registry_ids is not None:
+            await self._validate_id_list(
+                ContainerRegistry, data.container_registry_ids, "container_registry_ids", "Container registry"
+            )
+        if hasattr(data, "trusted_cert_ids") and data.trusted_cert_ids is not None:
+            await self._validate_id_list(
+                TrustedCert, data.trusted_cert_ids, "trusted_cert_ids", "Trusted certificate"
+            )
+
     @classmethod
     def widgets(cls) -> dict[str, Any]:
 
@@ -91,6 +133,22 @@ class ProjectService(Service[Project]):
                 "type": "relationship",
                 "endpoint": "/api/v1/stacks",
                 "field": "id",
+            },
+            "container_registry_ids": {
+                "order": 14,
+                "label": "Container Registries",
+                "type": "relationship",
+                "endpoint": "/api/v1/container_registries",
+                "field": "id",
+                "multiselect": True,
+            },
+            "trusted_cert_ids": {
+                "order": 15,
+                "label": "Trusted Certificates",
+                "type": "relationship",
+                "endpoint": "/api/v1/trusted_certs",
+                "field": "id",
+                "multiselect": True,
             },
         }
 

@@ -5,12 +5,12 @@ from typing import Any
 from fastapi import HTTPException
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL
-from citadel.service.base import ProjectScopedService
+from citadel.fw.service import Service
 from ..base import DataSourceServiceBase
 from .model import DatabaseSource
 
 
-class DatabaseSourceService(DataSourceServiceBase, ProjectScopedService[DatabaseSource]):
+class DatabaseSourceService(DataSourceServiceBase, Service[DatabaseSource]):
     @classmethod
     def model_class(cls) -> type[DatabaseSource]:
         return DatabaseSource

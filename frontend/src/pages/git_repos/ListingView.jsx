@@ -104,9 +104,7 @@ const ListingView = ({
                 searchPlaceholder="Search Git repositories..."
                 emptyState={{
                     title: "No Git Repository connections found",
-                    description: selectedProject
-                        ? `No Git repository connections configured in ${selectedProject.name}.`
-                        : 'Create your first Git repository connection to get started.',
+                    description: 'Create your first Git repository connection to get started.',
                     icon: <GitBranch size={48} className="text-slate-700" />
                 }}
                 renderSubtitle={renderSubtitle}

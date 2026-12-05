@@ -6,34 +6,30 @@ from fastapi.testclient import TestClient
 from unittest.mock import AsyncMock, patch
 
 
-def test_git_repo_crud(client: TestClient, test_project):
+def test_git_repo_crud(client: TestClient):
     """
-    Test standard CRUD operations for GitRepo model without auth_type.
+    Test standard CRUD operations for global GitRepo model without auth_type.
     """
-    # Create
+    # Create without project_id or X-Project-ID
     payload = {
         "name": "my-repo",
         "title": "My Repo",
         "url": "https://github.com/my-org/my-repo.git",
         "username": "my-user",
         "password": "my-password",
-        "project_id": test_project["id"],
     }
     resp = client.post(
         "/api/v1/git_repos",
         json=payload,
-        headers={"X-Project-ID": str(test_project["id"])}
     )
     assert resp.status_code == 200, resp.text
     data = resp.json()["data"]
     assert data["name"] == "my-repo"
     assert data["password"] == "__REDACTED__"
+    assert "project_id" not in data
 
     # Read/List
-    resp = client.get(
-        "/api/v1/git_repos",
-        headers={"X-Project-ID": str(test_project["id"])}
-    )
+    resp = client.get("/api/v1/git_repos")
     assert resp.status_code == 200
     records = resp.json()["data"]
     assert len(records) > 0
@@ -46,7 +42,6 @@ def test_git_repo_crud(client: TestClient, test_project):
     resp = client.put(
         f"/api/v1/git_repos/{data['id']}",
         json=update_payload,
-        headers={"X-Project-ID": str(test_project["id"])}
     )
     assert resp.status_code == 200
     updated_data = resp.json()["data"]

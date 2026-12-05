@@ -5,19 +5,17 @@ import pytest
 from fastapi.testclient import TestClient
 
 
-def test_ssh_key_generation_rsa_default(client: TestClient, test_project):
+def test_ssh_key_generation_rsa_default(client: TestClient):
     """
-    Test creating an SSHKey with default settings (RSA 4096).
+    Test creating a global SSHKey with default settings (RSA 4096).
     """
     payload = {
         "name": "rsa-default",
         "title": "RSA Default Key",
-        "project_id": test_project["id"],
     }
     resp = client.post(
         "/api/v1/ssh_keys",
         json=payload,
-        headers={"X-Project-ID": str(test_project["id"])}
     )
     assert resp.status_code == 200, resp.text
     data = resp.json()["data"]
@@ -27,6 +25,7 @@ def test_ssh_key_generation_rsa_default(client: TestClient, test_project):
     assert "ssh-rsa" in data["public_key"]
     assert data["algorithm"] == "rsa"
     assert data["key_size"] == 4096
+    assert "project_id" not in data
 
 
 def test_ssh_key_generation_rsa_2048(client: TestClient, test_project):

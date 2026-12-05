@@ -572,9 +572,12 @@ async def _sync_trusted_certs_secret_task(project_id: int):
 
             namespace = project.k8s_namespace or project.name
 
-            stmt_certs = select(TrustedCert).where(TrustedCert.project_id == project_id)
-            res_certs = await session.exec(stmt_certs)
-            certs = res_certs.all()
+            cert_ids = project.trusted_cert_ids or []
+            certs = []
+            if cert_ids:
+                stmt_certs = select(TrustedCert).where(TrustedCert.id.in_(cert_ids))
+                res_certs = await session.exec(stmt_certs)
+                certs = res_certs.all()
 
             trusted_certs = [
                 {

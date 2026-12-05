@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 # SPDX-License-Identifier: AGPLv3+
 
-from citadel.service.base import ProjectScopedNamedBase
+from citadel.service import NamedBase
 from sqlmodel import Field
 from typing import Optional
 from pydantic import BaseModel, field_validator
@@ -29,7 +29,7 @@ class ContainerRegistryConfig(BaseModel):
         return v.strip()
 
 
-class ContainerRegistry(ProjectScopedNamedBase, table=True):
+class ContainerRegistry(NamedBase, table=True):
     __tablename__ = "dxc_container_registry"
 
     url: str

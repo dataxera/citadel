@@ -5,12 +5,11 @@ from fastapi.testclient import TestClient
 import pytest
 
 
-def test_database_source_crud(client: TestClient, test_project):
-    """Test CRUD for DatabaseSource."""
-    # Create
+def test_database_source_crud(client: TestClient):
+    """Test CRUD for global DatabaseSource."""
+    # Create without project_id or X-Project-Id
     resp = client.post(
         "/api/v1/database-sources",
-        headers={"X-Project-Id": str(test_project["id"])},
         json={
             "name": "test-db",
             "title": "Test DB",
@@ -20,7 +19,6 @@ def test_database_source_crud(client: TestClient, test_project):
             "database": "testdb",
             "login": "user",
             "password": "pass",
-            "project_id": test_project["id"],
         },
     )
     resp.raise_for_status()
@@ -28,34 +26,26 @@ def test_database_source_crud(client: TestClient, test_project):
     assert data["name"] == "test-db"
     assert data["engine"] == "postgresql"
     assert data["password"] == "__REDACTED__"
+    assert "project_id" not in data
     source_id = data["id"]
 
     # Read
-    resp = client.get(
-        f"/api/v1/database-sources/{source_id}",
-        headers={"X-Project-Id": str(test_project["id"])},
-    )
+    resp = client.get(f"/api/v1/database-sources/{source_id}")
     assert resp.status_code == 200
     assert resp.json()["data"]["name"] == "test-db"
 
     # Update
     resp = client.put(
         f"/api/v1/database-sources/{source_id}",
-        headers={"X-Project-Id": str(test_project["id"])},
         json={"title": "Updated DB Title"},
     )
-    if resp.status_code == 422:
-        print(resp.json())
     assert resp.status_code == 200
     assert resp.json()["data"]["title"] == "Updated DB Title"
 
     # Delete
     resp = client.delete(
         f"/api/v1/database-sources/{source_id}",
-        headers={
-            "X-Project-Id": str(test_project["id"]),
-            "X-RESOURCE-NAME": "test-db"
-        },
+        headers={"X-RESOURCE-NAME": "test-db"},
     )
     assert resp.status_code == 200
 

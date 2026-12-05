@@ -6,6 +6,7 @@ import base64
 import contextvars
 import functools
 import jinja2 as j2
+import json
 import logging
 import os
 import tempfile
@@ -24,6 +25,7 @@ from citadel.service.stack.model import Stack
 from citadel.service.project_user.model import ProjectLocalUser
 from citadel.service.ldap_config.service import LdapConfigService
 from citadel.service.trusted_certs.model import TrustedCert
+from citadel.service.container_registry.model import ContainerRegistry
 from citadel.crypto import decrypt_password
 from citadel.fw.util import sanitize_label_value
 
@@ -37,6 +39,7 @@ PROJECT_INTEGRATIONS = [
     ("argocd_project", "ArgoCD Project"),
     ("self_signed_issuer", "Self-Signed Issuer"),
     ("trusted_certs", "Trusted Certs"),
+    ("container_registries", "Container Registries"),
     ("envoy_gateway", "Envoy Gateway"),
     ("wildcard_certificate", "Wildcard Certificate"),
     ("citadel_project_integrations", "Project Integrations"),
@@ -86,7 +89,7 @@ def _render_gateway_manifests(model, namespace: str) -> str:
     templates = sorted(env.list_templates())
     rendered = []
     for template_name in templates:
-        if not template_name.endswith((".yaml", ".yml", ".yml.j2", ".yaml.j2")) or "03-trusted-certs" in template_name:
+        if not template_name.endswith((".yaml", ".yml", ".yml.j2", ".yaml.j2")) or "03-trusted-certs" in template_name or "04-container-registries" in template_name:
             continue
         template = env.get_template(template_name)
         rendered.append(template.render(**vars))
@@ -277,9 +280,12 @@ class SyncProjectIntegrationsAction(BaseAction):
             )
 
         if integration_key == "trusted_certs":
-            stmt_certs = select(TrustedCert).where(TrustedCert.project_id == self.model.id)
-            res_certs = await self.session.exec(stmt_certs)
-            certs = res_certs.all()
+            cert_ids = self.model.trusted_cert_ids or []
+            certs = []
+            if cert_ids:
+                stmt_certs = select(TrustedCert).where(TrustedCert.id.in_(cert_ids))
+                res_certs = await self.session.exec(stmt_certs)
+                certs = res_certs.all()
             trusted_certs = [
                 {
                     "name": c.name,
@@ -293,6 +299,43 @@ class SyncProjectIntegrationsAction(BaseAction):
                     name=self.model.name,
                     namespace=namespace,
                     trusted_certs=trusted_certs,
+                ),
+                None,
+            )
+
+        if integration_key == "container_registries":
+            auths: dict[str, dict[str, str]] = {}
+            registry_ids = self.model.container_registry_ids or []
+            if registry_ids:
+                stmt_regs = select(ContainerRegistry).where(
+                    ContainerRegistry.id.in_(registry_ids)
+                )
+                res_regs = await self.session.exec(stmt_regs)
+                for reg in res_regs.all():
+                    raw_password = ""
+                    if reg.password:
+                        try:
+                            raw_password = decrypt_password(reg.password)
+                        except Exception:
+                            raw_password = reg.password
+                    auth_token = base64.b64encode(
+                        f"{reg.username}:{raw_password}".encode("utf-8")
+                    ).decode("utf-8")
+                    auths[reg.url] = {
+                        "username": reg.username,
+                        "password": raw_password,
+                        "auth": auth_token,
+                    }
+
+            dockerconfig_json = json.dumps({"auths": auths})
+            dockerconfigjson_b64 = base64.b64encode(
+                dockerconfig_json.encode("utf-8")
+            ).decode("utf-8")
+            return (
+                env.get_template("04-container-registries.yml.j2").render(
+                    name=self.model.name,
+                    namespace=namespace,
+                    dockerconfigjson_b64=dockerconfigjson_b64,
                 ),
                 None,
             )

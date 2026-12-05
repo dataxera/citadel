@@ -206,7 +206,7 @@ def test_project_sync_action_initializes_sync_state(client: TestClient):
     assert state_resp.status_code == 200
     sync_state = state_resp.json()["sync_state"]
     assert sync_state["status"] == "in_progress"
-    assert sync_state["total"] == 7
+    assert sync_state["total"] == 8
     assert sync_state["completed"] == 0
     for key in (
         "namespace",
@@ -250,7 +250,7 @@ async def test_project_sync_action_run_completes_all_steps(client: TestClient):
     assert state_resp.status_code == 200
     sync_state = state_resp.json()["sync_state"]
     assert sync_state["status"] == "completed"
-    assert sync_state["completed"] == 7
+    assert sync_state["completed"] == 8
     for key in (
         "namespace",
         "argocd_project",
@@ -417,6 +417,7 @@ async def test_project_sync_orchestrator_and_subtasks_flow(client: TestClient):
             "argocd_project",
             "self_signed_issuer",
             "trusted_certs",
+            "container_registries",
             "envoy_gateway",
             "wildcard_certificate",
             "citadel_project_integrations",
@@ -432,7 +433,7 @@ async def test_project_sync_orchestrator_and_subtasks_flow(client: TestClient):
 
     final_state = client.get(f"/api/v1/projects/{pid}/_state").json()["sync_state"]
     assert final_state["status"] == "completed"
-    assert final_state["completed"] == 7
+    assert final_state["completed"] == 8
     for key in ("namespace", *dispatched_keys):
         assert final_state["tasks"][key]["status"] == "completed"
         assert "configured" in (final_state["tasks"][key]["logs"] or "")

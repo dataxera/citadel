@@ -1,8 +1,7 @@
 # SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 # SPDX-License-Identifier: AGPLv3+
 
-from citadel.service.base import ProjectScopedService
-from citadel.fw.service import before_create, before_update, redefine_model
+from citadel.fw.service import Service, before_create, before_update, redefine_model
 from citadel.fw.exc import FieldValidationError
 from typing import Any
 from cryptography.hazmat.primitives.asymmetric import rsa, ed25519
@@ -13,7 +12,7 @@ from .model import SSHKey, SSHKeyConfig
 from . import permission
 
 
-class SSHKeyService(ProjectScopedService[SSHKey]):
+class SSHKeyService(Service[SSHKey]):
     """Service for managing SSH Key pairs."""
 
     permissions = permission

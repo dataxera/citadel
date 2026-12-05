@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 # SPDX-License-Identifier: AGPLv3+
 
-from citadel.service.base import ProjectScopedNamedBase
+from citadel.service import NamedBase
 from sqlmodel import Field
 from pydantic import BaseModel, field_validator
 
@@ -21,8 +21,8 @@ class TrustedCertConfig(BaseModel):
         return cert
 
 
-class TrustedCert(ProjectScopedNamedBase, table=True):
-    """Database model representing a trusted certificate in a project."""
+class TrustedCert(NamedBase, table=True):
+    """Database model representing a global trusted certificate."""
     __tablename__ = "dxc_trusted_cert"
 
     certificate: str = Field(nullable=False)

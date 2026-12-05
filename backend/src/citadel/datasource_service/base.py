@@ -7,11 +7,11 @@ from sqlalchemy import String, Text, Boolean
 from sqlalchemy_utils import JSONType
 from sqlmodel import Field
 from fastapi import Depends
-from citadel.service.base import ProjectScopedNamedBase, ProjectScopedService
+from citadel.service import NamedBase
 from citadel.crypto import decrypt_password, EncryptionError
 
 
-class DataSourceBase(ProjectScopedNamedBase):
+class DataSourceBase(NamedBase):
     """Base class for all data sources."""
     description: Optional[str] = Field(default=None, sa_type=Text)
     login: Optional[str] = Field(

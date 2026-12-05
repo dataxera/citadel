@@ -1,17 +1,19 @@
 # SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 # SPDX-License-Identifier: AGPLv3+
 
-from citadel.service.base import ProjectScopedService
+from citadel.fw.service import Service, after_update, after_delete
 from citadel.fw.exc import FieldValidationError
-from citadel.fw.service import after_create, after_update, after_delete
+from citadel.service.project.model import Project
 from pydantic import ValidationError
+from sqlalchemy.orm.attributes import flag_modified
+from sqlmodel import select
 from typing import Any
 
 from .model import TrustedCert, TrustedCertConfig
 from . import permission
 
 
-class TrustedCertService(ProjectScopedService[TrustedCert]):
+class TrustedCertService(Service[TrustedCert]):
     """Service for managing trusted certificates."""
 
     permissions = permission
@@ -56,23 +58,30 @@ class TrustedCertService(ProjectScopedService[TrustedCert]):
             )
         return await super().update(model_id, data)
 
-    @after_create()
-    async def sync_certs_on_create(self, model: TrustedCert):
-        """Sync trusted-certs secret immediately upon creation."""
+    async def _sync_affected_projects(self, cert_id: int, *, remove_from_projects: bool = False) -> None:
+        """Trigger trusted-certs secret sync for all projects referencing this certificate."""
         from citadel.tasks.project_tasks import sync_trusted_certs_secret_task
-        sync_trusted_certs_secret_task.delay(model.project_id)
+
+        res = await self.session.exec(select(Project))
+        for project in res.all():
+            cert_ids = list(project.trusted_cert_ids or [])
+            if cert_id in cert_ids:
+                if remove_from_projects:
+                    project.trusted_cert_ids = [cid for cid in cert_ids if cid != cert_id]
+                    flag_modified(project, "trusted_cert_ids")
+                sync_trusted_certs_secret_task.delay(project.id)
+        if remove_from_projects:
+            await self.session.flush()
 
     @after_update()
     async def sync_certs_on_update(self, model: TrustedCert):
-        """Sync trusted-certs secret immediately upon update."""
-        from citadel.tasks.project_tasks import sync_trusted_certs_secret_task
-        sync_trusted_certs_secret_task.delay(model.project_id)
+        """Sync trusted-certs secret for projects trusting this certificate upon update."""
+        await self._sync_affected_projects(model.id)
 
     @after_delete()
     async def sync_certs_on_delete(self, model: TrustedCert):
-        """Sync trusted-certs secret immediately upon deletion."""
-        from citadel.tasks.project_tasks import sync_trusted_certs_secret_task
-        sync_trusted_certs_secret_task.delay(model.project_id)
+        """Remove deleted certificate from projects and sync their trusted-certs secret."""
+        await self._sync_affected_projects(model.id, remove_from_projects=True)
 
     @classmethod
     def widgets(cls) -> dict[str, Any]:

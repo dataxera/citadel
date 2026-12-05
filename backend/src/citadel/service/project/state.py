@@ -143,6 +143,18 @@ def _check_project_integrations(
             "message": "Secret 'trusted-certs' not found",
         }
 
+    # 5. Container Registries Secret
+    if "container-registries" in secret_names:
+        integrations["container_registries"] = {
+            "status": "online",
+            "message": "Secret 'container-registries' present",
+        }
+    else:
+        integrations["container_registries"] = {
+            "status": "offline",
+            "message": "Secret 'container-registries' not found",
+        }
+
     # 5. Envoy Gateway & 6. Wildcard Certificate (require ingress_domain)
     if not ingress_domain:
         integrations["envoy_gateway"] = {

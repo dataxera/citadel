@@ -1,8 +1,7 @@
 # SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 # SPDX-License-Identifier: AGPLv3+
 
-from citadel.service import NamedBase, Base
-from citadel.service.base import ProjectScopedNamedBase, ProjectScopedService
+from citadel.fw.service import Service
 from citadel.config import settings
 from sqlmodel import Field
 from typing import Any, Optional
@@ -16,7 +15,7 @@ from .model import S3Storage, S3Config
 from . import permission
 
 
-class S3StorageService(ProjectScopedService[S3Storage]):
+class S3StorageService(Service[S3Storage]):
     permissions = permission
 
     @classmethod

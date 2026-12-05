@@ -171,11 +171,10 @@ def test_airflow_platform_git_repo_validation(client: TestClient, test_project):
     resp.raise_for_status()
     pgsql_id = resp.json()["data"]["id"]
 
-    # 2. Setup GitRepo in project 2 (cross-project)
+    # 2. Setup global GitRepo
     git_data = {
-        "name": "dags-repo-cross",
-        "title": "DAGs Repo Cross",
-        "project_id": project_2["id"],
+        "name": "dags-repo-global",
+        "title": "DAGs Repo Global",
         "url": "https://github.com/myorg/dags.git",
         "username": "user",
         "password": "pwd",
@@ -183,27 +182,26 @@ def test_airflow_platform_git_repo_validation(client: TestClient, test_project):
     resp = client.post(
         "/api/v1/git_repos",
         json=git_data,
-        headers={"X-Project-Id": str(project_2["id"])},
     )
     resp.raise_for_status()
-    cross_git_repo_id = resp.json()["data"]["id"]
+    global_git_repo_id = resp.json()["data"]["id"]
 
-    # 3. Try to create Airflow in project 1 referencing GitRepo from project 2
+    # 3. Create Airflow in project 1 referencing global GitRepo
     airflow_data = {
-        "name": "my-airflow-cross",
-        "title": "My Airflow Cross",
+        "name": "my-airflow-global-git",
+        "title": "My Airflow Global Git",
         "project_id": test_project["id"],
         "platform_pgsql_id": pgsql_id,
         "dags_git_sync_enabled": True,
-        "git_repo_id": cross_git_repo_id,
+        "git_repo_id": global_git_repo_id,
     }
     resp = client.post(
         "/api/v1/platform/airflow",
         json=airflow_data,
         headers={"X-Project-Id": str(test_project["id"])},
     )
-    assert resp.status_code == 422
-    assert "belongs to another project" in resp.json()["detail"][0]["msg"]
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["data"]["git_repo_id"] == global_git_repo_id
 
 
 @pytest.mark.asyncio

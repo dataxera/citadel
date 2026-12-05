@@ -106,59 +106,53 @@ def test_project_scoping(client: TestClient, test_cluster: dict):
         json={"name": "p2", "title": "P2", "k8s_cluster_id": test_cluster["id"]},
     ).json()["data"]
 
-    # Create a data source in P1
+    # Create a project-scoped PgSQL platform in P1
     headers_p1 = {"X-Project-ID": str(p1["id"])}
     resp1 = client.post(
-        "/api/v1/database-sources",
+        "/api/v1/platform/pgsql",
         json={
             "project_id": p1["id"],
-            "name": "ds1",
-            "title": "DS1",
-            "engine": "postgresql",
-            "host": "localhost",
-            "port": 5432,
-            "database": "db1",
-            "login": "user",
-            "password": "pass",
+            "name": "pg1",
+            "title": "PG1",
+            "version": "14",
+            "storage_class": "standard",
+            "storage_size": "10Gi",
         },
         headers=headers_p1,
     )
     assert resp1.status_code == 200, resp1.json()
 
-    # Create a data source in P2
+    # Create a project-scoped PgSQL platform in P2
     headers_p2 = {"X-Project-ID": str(p2["id"])}
     resp2 = client.post(
-        "/api/v1/database-sources",
+        "/api/v1/platform/pgsql",
         json={
             "project_id": p2["id"],
-            "name": "ds2",
-            "title": "DS2",
-            "engine": "postgresql",
-            "host": "localhost",
-            "port": 5432,
-            "database": "db2",
-            "login": "user",
-            "password": "pass",
+            "name": "pg2",
+            "title": "PG2",
+            "version": "14",
+            "storage_class": "standard",
+            "storage_size": "10Gi",
         },
         headers=headers_p2,
     )
     assert resp2.status_code == 200, resp2.json()
 
-    # List data sources in P1
-    resp_p1 = client.get("/api/v1/database-sources", headers=headers_p1)
+    # List PgSQL platforms in P1
+    resp_p1 = client.get("/api/v1/platform/pgsql", headers=headers_p1)
     assert resp_p1.status_code == 200
     recs_p1 = resp_p1.json()["data"]
     assert len(recs_p1) == 1
-    assert recs_p1[0]["name"] == "ds1"
+    assert recs_p1[0]["name"] == "pg1"
 
-    # List data sources in P2
-    resp_p2 = client.get("/api/v1/database-sources", headers=headers_p2)
+    # List PgSQL platforms in P2
+    resp_p2 = client.get("/api/v1/platform/pgsql", headers=headers_p2)
     assert resp_p2.status_code == 200
     recs_p2 = resp_p2.json()["data"]
     assert len(recs_p2) == 1
-    assert recs_p2[0]["name"] == "ds2"
+    assert recs_p2[0]["name"] == "pg2"
 
-    resp_all = client.get("/api/v1/database-sources")
+    resp_all = client.get("/api/v1/platform/pgsql")
     assert resp_all.status_code == 200
     recs_all = resp_all.json()["data"]
 

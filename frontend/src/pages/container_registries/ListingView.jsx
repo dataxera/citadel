@@ -100,9 +100,7 @@ const ListingView = ({
                 searchPlaceholder="Search container registries..."
                 emptyState={{
                     title: "No Container Registry connections found",
-                    description: selectedProject
-                        ? `No Container Registry connections configured in ${selectedProject.name}.`
-                        : 'Create your first Container Registry connection to get started.',
+                    description: 'Create your first Container Registry connection to get started.',
                     icon: <Layers size={48} className="text-slate-700" />
                 }}
                 renderSubtitle={renderSubtitle}

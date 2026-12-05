@@ -75,9 +75,7 @@ const ListingView = ({
                 searchPlaceholder="Search SSH Keys..."
                 emptyState={{
                     title: "No SSH Keys found",
-                    description: selectedProject
-                        ? `No SSH Keys configured in ${selectedProject.name}.`
-                        : 'Generate your first SSH Key connection to get started.',
+                    description: 'Generate your first SSH Key connection to get started.',
                     icon: <Key size={48} className="text-slate-700" />
                 }}
                 renderSubtitle={renderSubtitle}

@@ -93,9 +93,7 @@ const ListingView = ({
                 searchPlaceholder="Search storages..."
                 emptyState={{
                     title: "No storage buckets found",
-                    description: selectedProject
-                        ? `No S3 storages configured in ${selectedProject.name}.`
-                        : 'Create your first S3 storage connection to get started.',
+                    description: 'Create your first S3 storage connection to get started.',
                     icon: <HardDrive size={48} className="text-slate-700" />
                 }}
                 renderSubtitle={renderSubtitle}

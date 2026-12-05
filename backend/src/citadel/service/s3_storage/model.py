@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 # SPDX-License-Identifier: AGPLv3+
 
-from citadel.service.base import ProjectScopedNamedBase
+from citadel.service import NamedBase
 from sqlmodel import Field
 from typing import Optional
 from pydantic import BaseModel, field_validator
@@ -43,7 +43,7 @@ class S3Config(BaseModel):
 
 
 # Database model
-class S3Storage(ProjectScopedNamedBase, table=True):
+class S3Storage(NamedBase, table=True):
     __tablename__ = "dxc_s3_storage"
     region: str
     access_key: str

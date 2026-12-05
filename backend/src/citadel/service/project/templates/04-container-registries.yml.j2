@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
+# SPDX-License-Identifier: AGPLv3+
+
+apiVersion: v1
+kind: Secret
+metadata:
+  name: container-registries
+  namespace: {{ namespace }}
+  labels:
+    project: "{{ name }}"
+    manager: citadel
+type: kubernetes.io/dockerconfigjson
+data:
+  .dockerconfigjson: {{ dockerconfigjson_b64 }}

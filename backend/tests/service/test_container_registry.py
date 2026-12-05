@@ -6,32 +6,28 @@ from fastapi.testclient import TestClient
 from unittest.mock import AsyncMock, patch, MagicMock
 
 
-def test_container_registry_crud(client: TestClient, test_project):
-    """Test standard CRUD operations for ContainerRegistry model."""
-    # Create
+def test_container_registry_crud(client: TestClient):
+    """Test standard CRUD operations for global ContainerRegistry model."""
+    # Create without project_id or X-Project-ID header
     payload = {
         "name": "my-registry",
         "title": "My Registry",
         "url": "https://ghcr.io",
         "username": "my-user",
         "password": "my-password",
-        "project_id": test_project["id"],
     }
     resp = client.post(
         "/api/v1/container_registries",
         json=payload,
-        headers={"X-Project-ID": str(test_project["id"])}
     )
     assert resp.status_code == 200, resp.text
     data = resp.json()["data"]
     assert data["name"] == "my-registry"
     assert data["password"] == "__REDACTED__"
+    assert "project_id" not in data
 
     # Read/List
-    resp = client.get(
-        "/api/v1/container_registries",
-        headers={"X-Project-ID": str(test_project["id"])}
-    )
+    resp = client.get("/api/v1/container_registries")
     assert resp.status_code == 200
     records = resp.json()["data"]
     assert len(records) > 0
@@ -44,7 +40,6 @@ def test_container_registry_crud(client: TestClient, test_project):
     resp = client.put(
         f"/api/v1/container_registries/{data['id']}",
         json=update_payload,
-        headers={"X-Project-ID": str(test_project["id"])}
     )
     assert resp.status_code == 200
     updated_data = resp.json()["data"]

@@ -208,9 +208,13 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
         return vars
 
     async def _fetch_trusted_certs(self, model: T) -> list[dict[str, Any]]:
-        """Fetch trusted certificates for the model's project."""
+        """Fetch trusted certificates selected by the model's project."""
         try:
-            stmt = select(TrustedCert).where(TrustedCert.project_id == model.project_id)
+            project = await self.project(model)
+            cert_ids = (getattr(project, "trusted_cert_ids", None) or []) if project else []
+            if not cert_ids:
+                return []
+            stmt = select(TrustedCert).where(TrustedCert.id.in_(cert_ids))
             res = await self.session.exec(stmt)
             if res is not None and hasattr(res, "all"):
                 certs = res.all()

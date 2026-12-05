@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 # SPDX-License-Identifier: AGPLv3+
 
-from citadel.service.base import ProjectScopedService
+from citadel.fw.service import Service
 from citadel.fw.exc import FieldValidationError
 from pydantic import ValidationError
 from typing import Any
@@ -11,7 +11,7 @@ from .model import GitRepo, GitRepoConfig
 from . import permission
 
 
-class GitRepoService(ProjectScopedService[GitRepo]):
+class GitRepoService(Service[GitRepo]):
     """Service for managing external Git repository connections."""
 
     permissions = permission

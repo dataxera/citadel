@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPLv3+
 
 from typing import Any, Optional
+from pydantic import field_validator
 from sqlmodel import Field
 from sqlalchemy import String
 from sqlalchemy_utils import JSONType
@@ -27,6 +28,20 @@ class Project(NamedBase, table=True):
     stack_id: Optional[int] = Field(
         default=None, foreign_key="dxc_stack.id", index=True
     )
+    container_registry_ids: list[int] = Field(
+        default_factory=list, sa_type=JSONType()
+    )
+    trusted_cert_ids: list[int] = Field(
+        default_factory=list, sa_type=JSONType()
+    )
     sync_state: dict[str, Any] = Field(default_factory=dict, sa_type=JSONType())
+
+    @field_validator("container_registry_ids", "trusted_cert_ids", mode="before")
+    @classmethod
+    def validate_id_lists(cls, v: Any) -> list[int]:
+        """Ensure None is coerced to an empty list."""
+        if v is None:
+            return []
+        return v
 
 

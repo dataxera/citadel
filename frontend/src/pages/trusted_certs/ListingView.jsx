@@ -44,9 +44,7 @@ const ListingView = ({
             searchPlaceholder="Search certificates..."
             emptyState={{
                 title: "No Trusted Certificates found",
-                description: selectedProject
-                    ? `No trusted certificates configured in ${selectedProject.name}.`
-                    : 'Import your first trusted certificate to get started.',
+                description: 'Import your first trusted certificate to get started.',
                 icon: <ShieldCheck size={48} className="text-slate-700" />
             }}
             renderSubtitle={renderSubtitle}

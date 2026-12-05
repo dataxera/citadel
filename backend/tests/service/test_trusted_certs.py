@@ -48,34 +48,30 @@ def generate_valid_cert_pem():
 VALID_CERT = generate_valid_cert_pem()
 
 
-def test_trusted_cert_crud(client: TestClient, test_project):
+def test_trusted_cert_crud(client: TestClient):
     """
-    Test creating, reading, updating, and deleting a TrustedCert.
+    Test creating, reading, updating, and deleting a global TrustedCert.
     """
-    # Create valid cert
+    # Create valid cert without project_id or X-Project-ID
     payload = {
         "name": "test-ca-cert",
         "title": "Test CA Certificate",
         "certificate": VALID_CERT,
-        "project_id": test_project["id"],
     }
     resp = client.post(
         "/api/v1/trusted_certs",
         json=payload,
-        headers={"X-Project-ID": str(test_project["id"])}
     )
     assert resp.status_code == 200, resp.text
     data = resp.json()["data"]
     assert data["name"] == "test-ca-cert"
     assert data["certificate"] == VALID_CERT
+    assert "project_id" not in data
 
     cert_id = data["id"]
 
     # Get list
-    resp = client.get(
-        "/api/v1/trusted_certs",
-        headers={"X-Project-ID": str(test_project["id"])}
-    )
+    resp = client.get("/api/v1/trusted_certs")
     assert resp.status_code == 200
     items = resp.json()["data"]
     assert len(items) >= 1
@@ -84,12 +80,10 @@ def test_trusted_cert_crud(client: TestClient, test_project):
     # Update cert
     update_payload = {
         "title": "Updated Test CA Certificate",
-        "project_id": test_project["id"],
     }
     resp = client.put(
         f"/api/v1/trusted_certs/{cert_id}",
         json=update_payload,
-        headers={"X-Project-ID": str(test_project["id"])}
     )
     assert resp.status_code == 200, resp.text
     assert resp.json()["data"]["title"] == "Updated Test CA Certificate"
@@ -98,7 +92,6 @@ def test_trusted_cert_crud(client: TestClient, test_project):
     resp = client.delete(
         f"/api/v1/trusted_certs/{cert_id}",
         headers={
-            "X-Project-ID": str(test_project["id"]),
             "X-RESOURCE-NAME": "test-ca-cert",
         }
     )
@@ -128,21 +121,32 @@ def test_trusted_cert_invalid_format(client: TestClient, test_project):
 @pytest.mark.anyio
 async def test_trusted_certs_integration_template_vars(client: TestClient, test_project):
     """
-    Test that platform service template_vars correctly retrieves trusted certs.
+    Test that platform service template_vars retrieves trusted certs selected by the project.
     """
-    # 1. Create trusted cert via API
+    # 1. Create global trusted cert via API
     payload = {
         "name": "test-integration-cert",
         "title": "Integration Cert",
         "certificate": VALID_CERT,
-        "project_id": test_project["id"],
     }
     resp = client.post(
         "/api/v1/trusted_certs",
         json=payload,
-        headers={"X-Project-ID": str(test_project["id"])}
     )
     assert resp.status_code == 200, resp.text
+    cert_id = resp.json()["data"]["id"]
+
+    # Assign trusted cert to the project
+    p_resp = client.put(
+        f"/api/v1/projects/{test_project['id']}",
+        json={
+            "name": test_project["name"],
+            "title": test_project["title"],
+            "k8s_cluster_id": test_project["k8s_cluster_id"],
+            "trusted_cert_ids": [cert_id],
+        },
+    )
+    assert p_resp.status_code == 200, p_resp.text
 
     # 2. Fetch via TrinoPlatformService
     from citadel.fw.model import get_engine
@@ -205,61 +209,64 @@ def test_trusted_certs_decode(client: TestClient, test_project):
 
 def test_trusted_cert_hooks_trigger_sync(client: TestClient, test_project):
     """
-    Test that creating, updating, and deleting a TrustedCert triggers the Celery task.
+    Test that updating or deleting a TrustedCert triggers the Celery task for projects trusting it.
     """
     from unittest.mock import patch
 
     # Mock the Celery task delay method
     with patch("citadel.tasks.project_tasks.sync_trusted_certs_secret_task.delay") as mock_delay:
-        # 1. Create a certificate
+        # 1. Create a global certificate (not yet assigned to any project)
         payload = {
             "name": "hook-test-ca",
             "title": "Hook Test CA",
             "certificate": VALID_CERT,
-            "project_id": test_project["id"],
         }
         resp = client.post(
             "/api/v1/trusted_certs",
             json=payload,
-            headers={"X-Project-ID": str(test_project["id"])}
         )
         assert resp.status_code == 200, resp.text
         cert_id = resp.json()["data"]["id"]
-        
-        # Verify delay was called with the project ID
-        assert mock_delay.call_count == 1
-        mock_delay.assert_called_with(test_project["id"])
-        
+        assert mock_delay.call_count == 0
+
+        # Assign cert to test_project
+        p_resp = client.put(
+            f"/api/v1/projects/{test_project['id']}",
+            json={
+                "name": test_project["name"],
+                "title": test_project["title"],
+                "k8s_cluster_id": test_project["k8s_cluster_id"],
+                "trusted_cert_ids": [cert_id],
+            },
+        )
+        assert p_resp.status_code == 200, p_resp.text
         mock_delay.reset_mock()
 
         # 2. Update the certificate
         update_payload = {
             "title": "Hook Test CA Updated",
-            "project_id": test_project["id"],
         }
         resp = client.put(
             f"/api/v1/trusted_certs/{cert_id}",
             json=update_payload,
-            headers={"X-Project-ID": str(test_project["id"])}
         )
         assert resp.status_code == 200
-        
-        # Verify delay was called again
+
+        # Verify delay was called for the project that trusts this cert
         assert mock_delay.call_count == 1
         mock_delay.assert_called_with(test_project["id"])
-        
+
         mock_delay.reset_mock()
 
         # 3. Delete the certificate
         resp = client.delete(
             f"/api/v1/trusted_certs/{cert_id}",
             headers={
-                "X-Project-ID": str(test_project["id"]),
                 "X-RESOURCE-NAME": "hook-test-ca",
             }
         )
         assert resp.status_code == 200
-        
+
         # Verify delay was called for deletion
         assert mock_delay.call_count == 1
         mock_delay.assert_called_with(test_project["id"])

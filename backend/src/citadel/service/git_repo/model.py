@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 # SPDX-License-Identifier: AGPLv3+
 
-from citadel.service.base import ProjectScopedNamedBase
+from citadel.service import NamedBase
 from sqlmodel import Field
 from typing import Optional
 from pydantic import BaseModel, field_validator
@@ -32,7 +32,7 @@ class GitRepoConfig(BaseModel):
         return v_stripped
 
 
-class GitRepo(ProjectScopedNamedBase, table=True):
+class GitRepo(NamedBase, table=True):
     __tablename__ = "dxc_git_repo"
 
     url: str
