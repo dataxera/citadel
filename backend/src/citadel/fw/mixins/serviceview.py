@@ -173,6 +173,7 @@ class ServiceViewMixin:
                     "widgets": cls.get_widgets(),
                     "immutable_fields": cls.immutable_fields(),
                     "internal_fields": cls.internal_fields(),
+                    "fieldsets": cls.get_fieldsets(),
                 }
             }
 
@@ -191,6 +192,7 @@ class ServiceViewMixin:
                         "widgets": cls.get_widgets(),
                         "immutable_fields": cls.immutable_fields(),
                         "internal_fields": cls.internal_fields(),
+                        "fieldsets": cls.get_fieldsets(),
                     }
                 }
 

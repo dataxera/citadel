@@ -36,11 +36,22 @@ class Result(BaseResult, Generic[T]):
     data: T
 
 
+class FormFieldset(BaseModel):
+    """Represents a logical group/tab of fields in a dynamic form."""
+
+    id: str
+    label: str
+    description: str | None = None
+    order: int = 0
+    fields: list[str] = Field(default_factory=list)
+
+
 class FormSchema(BaseModel):
     jsonschema: dict[str, Any]
     widgets: dict[str, Any]
     immutable_fields: list[str]
     internal_fields: list[str]
+    fieldsets: list[FormFieldset] = Field(default_factory=list)
 
 
 class FormResult(BaseResult):

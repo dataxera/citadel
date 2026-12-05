@@ -26,7 +26,8 @@ const DynamicForm = ({
     onSuccess,
     onCancel,
     darkMode,
-    renderExtraActions
+    renderExtraActions,
+    fieldsetLayout = 'tabs',
 }) => {
     // Note: initialData is used as the basis for initial state, but shouldn't trigger
     // a re-fetch of the schema itself. The schema is determined by entityPath and mode.
@@ -38,6 +39,7 @@ const DynamicForm = ({
     const [error, setError] = useState(null);
     const [relationshipOptions, setRelationshipOptions] = useState({});
     const [selectEndpointOptions, setSelectEndpointOptions] = useState({});
+    const [activeFieldset, setActiveFieldset] = useState(null);
     const inputBg = darkMode ? "bg-slate-950 border-slate-800 text-slate-200" : "bg-slate-100 border-slate-200 text-slate-900";
     const disabledBg = darkMode ? "bg-slate-900 border-slate-800 text-slate-500" : "bg-slate-200 border-slate-300 text-slate-400";
 
@@ -255,6 +257,14 @@ const DynamicForm = ({
                 if (Object.keys(errors).length > 0) {
                     setFieldErrors(errors);
                     setError('Please fix the errors below.');
+                    if (groupedFieldsets.length > 0) {
+                        const firstErrorFs = groupedFieldsets.find(fs =>
+                            fs.properties.some(([fieldName]) => errors[fieldName])
+                        );
+                        if (firstErrorFs) {
+                            setActiveFieldset(firstErrorFs.id);
+                        }
+                    }
                 } else {
                     setError(err.response?.data?.detail?.msg || err.message || 'Submission failed');
                 }
@@ -287,6 +297,43 @@ const DynamicForm = ({
                 return orderA - orderB;
             });
     }, [schema]);
+
+    // Group properties into fieldsets when schema.fieldsets is provided
+    const groupedFieldsets = useMemo(() => {
+        if (!schema?.fieldsets || schema.fieldsets.length === 0) {
+            return [];
+        }
+        const sorted = [...schema.fieldsets].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+        const buckets = sorted.map(fs => ({
+            ...fs,
+            properties: [],
+        }));
+        const byId = Object.fromEntries(buckets.map(b => [b.id, b]));
+        const fallbackBucket = byId.general || buckets[0];
+
+        properties.forEach(([name, prop]) => {
+            let target = buckets.find(b => Array.isArray(b.fields) && b.fields.includes(name));
+            if (!target) {
+                const widgetFs = schema.widgets?.[name]?.fieldset;
+                if (widgetFs && byId[widgetFs]) {
+                    target = byId[widgetFs];
+                }
+            }
+            (target || fallbackBucket).properties.push([name, prop]);
+        });
+
+        return buckets.filter(b => b.properties.length > 0);
+    }, [schema, properties]);
+
+    useEffect(() => {
+        if (groupedFieldsets.length > 0) {
+            setActiveFieldset(prev =>
+                groupedFieldsets.some(fs => fs.id === prev) ? prev : groupedFieldsets[0].id
+            );
+        } else {
+            setActiveFieldset(null);
+        }
+    }, [groupedFieldsets]);
 
     if (loading) {
         return (
@@ -530,6 +577,44 @@ const DynamicForm = ({
         );
     };
 
+    const renderPropertyGrid = (propsList) => (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {propsList.map(([name, prop]) => {
+                const widget = schema.widgets?.[name] || DEFAULT_WIDGET;
+                const colSpan = widget.column_span ?? 2;
+                const isFullWidth = colSpan === 2;
+
+                const label = widget.label || prop.title || name.charAt(0).toUpperCase() + name.slice(1).replace(/_/g, ' ');
+                const hasError = !!fieldErrors[name];
+
+                return (
+                    <div key={name} className={cn(
+                        "space-y-2",
+                        isFullWidth ? "md:col-span-2" : "md:col-span-1"
+                    )}>
+                        <label className={cn(
+                            "dxc-label",
+                            hasError ? "text-rose-500" : ""
+                        )}>
+                            {label} {prop.required ? '*' : ''}
+                        </label>
+
+                        {renderField(name, prop, widget)}
+
+                        {hasError && (
+                            <p className="text-sm text-rose-500 px-1 font-medium">{fieldErrors[name]}</p>
+                        )}
+                        {prop.description && (
+                            <p className="text-sm text-slate-500 px-1 italic">{prop.description}</p>
+                        )}
+                    </div>
+                );
+            })}
+        </div>
+    );
+
+    const currentFieldsetId = activeFieldset || groupedFieldsets[0]?.id;
+
     return (
         <form onSubmit={handleSubmit} className="space-y-6">
             {error && (
@@ -539,45 +624,82 @@ const DynamicForm = ({
                 </div>
             )}
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {properties.map(([name, prop]) => {
-                    const widget = schema.widgets?.[name] || DEFAULT_WIDGET;
-                    // Use column_span from metadata, default to 1 (unless implicit rules exist)
-                    // Flutter default is 2 (full width) unless specified? 
-                    // Let's stick to explicit span or 2 (full) for major fields, 1 for small?
-                    // Actually Flutter implementation defaults to span 2 (full width) if null.
-                    // Wait, line 145 of usage: final span = field.metadata?.columnSpan ?? 2;
-                    // So default is FULL WIDTH in Flutter.
-                    const colSpan = widget.column_span ?? 2;
-                    const isFullWidth = colSpan === 2;
-
-                    const label = widget.label || prop.title || name.charAt(0).toUpperCase() + name.slice(1).replace(/_/g, ' ');
-                    const hasError = !!fieldErrors[name];
-
-                    return (
-                        <div key={name} className={cn(
-                            "space-y-2",
-                            isFullWidth ? "md:col-span-2" : "md:col-span-1"
-                        )}>
-                            <label className={cn(
-                                "dxc-label",
-                                hasError ? "text-rose-500" : ""
-                            )}>
-                                {label} {prop.required ? '*' : ''}
-                            </label>
-
-                            {renderField(name, prop, widget)}
-
-                            {hasError && (
-                                <p className="text-sm text-rose-500 px-1 font-medium">{fieldErrors[name]}</p>
+            {groupedFieldsets.length === 0 ? (
+                renderPropertyGrid(properties)
+            ) : fieldsetLayout === 'sections' ? (
+                <div className="dxc-form-sections space-y-6">
+                    {groupedFieldsets.map(fs => (
+                        <fieldset
+                            key={fs.id}
+                            className={cn(
+                                "dxc-form-fieldset rounded-2xl border p-5 space-y-4",
+                                darkMode ? "border-slate-800 bg-slate-950/30" : "border-slate-200 bg-slate-50/60"
                             )}
-                            {prop.description && (
-                                <p className="text-sm text-slate-500 px-1 italic">{prop.description}</p>
+                        >
+                            <legend className="px-2 text-sm font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                                {fs.label}
+                            </legend>
+                            {fs.description && (
+                                <p className="text-sm text-slate-500 -mt-2">{fs.description}</p>
                             )}
-                        </div>
-                    );
-                })}
-            </div>
+                            {renderPropertyGrid(fs.properties)}
+                        </fieldset>
+                    ))}
+                </div>
+            ) : (
+                <div className="dxc-form-tabs space-y-6">
+                    <div
+                        className={cn(
+                            "dxc-form-tab-bar flex items-center gap-2 border-b overflow-x-auto",
+                            darkMode ? "border-slate-800" : "border-slate-200"
+                        )}
+                        role="tablist"
+                    >
+                        {groupedFieldsets.map(fs => {
+                            const isActive = currentFieldsetId === fs.id;
+                            const fsErrorCount = fs.properties.filter(([fieldName]) => fieldErrors[fieldName]).length;
+                            return (
+                                <button
+                                    key={fs.id}
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={isActive}
+                                    onClick={() => setActiveFieldset(fs.id)}
+                                    className={cn(
+                                        "dxc-form-tab-btn px-4 py-2.5 text-xs font-bold uppercase tracking-wider transition-all border-b-2 whitespace-nowrap flex items-center gap-2",
+                                        isActive
+                                            ? "border-blue-500 text-blue-500"
+                                            : "border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"
+                                    )}
+                                >
+                                    <span>{fs.label}</span>
+                                    {fsErrorCount > 0 && (
+                                        <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold bg-rose-500 text-white">
+                                            {fsErrorCount}
+                                        </span>
+                                    )}
+                                </button>
+                            );
+                        })}
+                    </div>
+
+                    {groupedFieldsets.map(fs => {
+                        const isActive = currentFieldsetId === fs.id;
+                        return (
+                            <div
+                                key={fs.id}
+                                role="tabpanel"
+                                className={isActive ? "dxc-form-tab-panel space-y-4" : "hidden"}
+                            >
+                                {fs.description && (
+                                    <p className="text-sm text-slate-500">{fs.description}</p>
+                                )}
+                                {renderPropertyGrid(fs.properties)}
+                            </div>
+                        );
+                    })}
+                </div>
+            )}
 
             <div className="flex items-center gap-4 pt-4">
                 <button

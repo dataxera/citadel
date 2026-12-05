@@ -50,17 +50,62 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
         ]
 
     @classmethod
+    def fieldsets(cls) -> list[dict[str, Any]]:
+        """Return logical form fieldsets/tabs for PostgreSQL cluster configuration."""
+        return [
+            {
+                "id": "general",
+                "label": "General",
+                "description": "Cluster identity, project assignment, and description.",
+                "order": 0,
+                "fields": ["project_id", "name", "title", "description"],
+            },
+            {
+                "id": "resources",
+                "label": "Resources & Scaling",
+                "description": "Replica count, CPU/memory allocations, and Kubernetes placement.",
+                "order": 1,
+                "fields": ["cluster_role", "deployment_method"],
+            },
+            {
+                "id": "storage",
+                "label": "Storage",
+                "description": "Persistent volume size for PostgreSQL data.",
+                "order": 2,
+            },
+            {
+                "id": "backup",
+                "label": "Backup",
+                "description": "Scheduled Barman Cloud object store backups.",
+                "order": 3,
+            },
+            {
+                "id": "networking",
+                "label": "Networking & Pooling",
+                "description": "PgBouncer connection pooling and external LoadBalancer exposure.",
+                "order": 4,
+            },
+        ]
+
+    @classmethod
     def widgets(cls) -> dict[str, Any]:
         return {
             **super().widgets(),
-            "instances": {"order": 10, "type": "range", "min": 1, "max": 9, "step": 2},
-
+            "instances": {
+                "order": 10,
+                "type": "range",
+                "min": 1,
+                "max": 9,
+                "step": 2,
+                "fieldset": "resources",
+            },
             "cpu_request": {
                 "order": 11,
                 "type": "range",
                 "min": 0.5,
                 "max": 16,
                 "step": 0.5,
+                "fieldset": "resources",
             },
             "cpu_limit": {
                 "order": 12,
@@ -68,6 +113,7 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
                 "min": 0.5,
                 "max": 16,
                 "step": 0.5,
+                "fieldset": "resources",
             },
             "mem_request": {
                 "order": 13,
@@ -76,6 +122,7 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
                 "max": 64,
                 "step": 1,
                 "label": "Memory Request (Gi)",
+                "fieldset": "resources",
             },
             "mem_limit": {
                 "order": 14,
@@ -84,13 +131,18 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
                 "max": 64,
                 "step": 1,
                 "label": "Memory Limit (Gi)",
+                "fieldset": "resources",
             },
-            "storage_size": {"order": 15},
-            "enable_backup": {"order": 16, "type": "boolean"},
-            "backup_schedule": {"order": 17, "label": "Backup Schedule (Cron)"},
-            "backup_destination": {"order": 18},
-            "backup_retention_policy": {"order": 19},
-            "s3_storage_id": {"order": 20},
+            "storage_size": {"order": 15, "fieldset": "storage"},
+            "enable_backup": {"order": 16, "type": "boolean", "fieldset": "backup"},
+            "backup_schedule": {
+                "order": 17,
+                "label": "Backup Schedule (Cron)",
+                "fieldset": "backup",
+            },
+            "backup_destination": {"order": 18, "fieldset": "backup"},
+            "backup_retention_policy": {"order": 19, "fieldset": "backup"},
+            "s3_storage_id": {"order": 20, "fieldset": "backup"},
             "pgbouncer_pool_mode": {
                 "order": 25,
                 "label": "PgBouncer Pool Mode",
@@ -100,6 +152,7 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
                     {"label": "Session", "value": "session"},
                     {"label": "Statement", "value": "statement"},
                 ],
+                "fieldset": "networking",
             },
             "pgbouncer_pool_size": {
                 "order": 26,
@@ -108,11 +161,13 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
                 "min": 10,
                 "max": 500,
                 "step": 10,
+                "fieldset": "networking",
             },
             "enable_loadbalancer": {
                 "order": 27,
                 "type": "boolean",
                 "label": "Enable Load Balancer",
+                "fieldset": "networking",
             },
         }
 
