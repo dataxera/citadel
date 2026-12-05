@@ -14,6 +14,7 @@ app = Celery(
         "citadel.tasks.project_tasks",
         "citadel.tasks.name_tracker",
         "citadel.tasks.platform_version",
+        "citadel.tasks.system_update",
     ],
 )
 
@@ -42,6 +43,10 @@ app.conf.update(
         "recover-stuck-project-sync-tasks": {
             "task": "citadel.tasks.project_tasks.recover_stuck_project_sync_tasks",
             "schedule": 60.0,
+        },
+        "check-for-citadel-updates": {
+            "task": "citadel.tasks.system_update.check_for_updates_task",
+            "schedule": 21600.0,
         },
     },
 )

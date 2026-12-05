@@ -37,6 +37,7 @@ from .service.container_registry import router as container_registry_router
 from .service.stack import router as stack_router
 from .service.trusted_certs import router as trusted_certs_router
 from .service.fleet import fleet_router
+from .service.system_update import router as system_update_router
 
 
 import asyncio
@@ -246,6 +247,7 @@ app.include_router(container_registry_router, prefix="/api/v1")
 app.include_router(stack_router, prefix="/api/v1")
 app.include_router(trusted_certs_router, prefix="/api/v1")
 app.include_router(fleet_router, prefix="/api/v1")
+app.include_router(system_update_router, prefix="/api/v1")
 
 
 app.include_router(db_router, prefix="/api/v1/database-sources")

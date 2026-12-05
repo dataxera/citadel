@@ -30,6 +30,7 @@ import {
     Users,
     Mail,
     X,
+    ArrowUpCircle,
 } from 'lucide-react';
 import { cn } from '../utils/cn';
 import { useAuth } from '../providers/AuthProvider';
@@ -42,6 +43,7 @@ const NAV_ITEMS = [
 
 const ADMIN_ITEMS = [
     { name: 'Users', to: '/users', icon: Users },
+    { name: 'System Updates', to: '/system/updates', icon: ArrowUpCircle },
 ];
 
 const ENVIRONMENT_ITEMS = [
