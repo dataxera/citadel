@@ -28,6 +28,7 @@ const MainLayout = () => {
     });
 
     const [refreshKey, setRefreshKey] = useState(0);
+    const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
     useEffect(() => {
         localStorage.setItem('citadel-dark-mode', JSON.stringify(darkMode));
@@ -67,12 +68,14 @@ const MainLayout = () => {
                     darkMode={darkMode}
                     isCollapsed={isSidebarCollapsed}
                     toggleSidebar={toggleSidebar}
+                    isMobileOpen={isMobileSidebarOpen}
+                    onCloseMobile={() => setIsMobileSidebarOpen(false)}
                     onNavItemClick={triggerRefresh}
                 />
 
                 <div className={cn(
-                    "flex-1 flex flex-col transition-all duration-300 ease-in-out",
-                    isSidebarCollapsed ? "ml-20" : "ml-[266px]"
+                    "flex-1 min-w-0 w-full flex flex-col transition-all duration-300 ease-in-out ml-0",
+                    isSidebarCollapsed ? "md:ml-20" : "md:ml-[266px]"
                 )}>
                     <Header
                         darkMode={darkMode}
@@ -80,25 +83,26 @@ const MainLayout = () => {
                         selectedProject={selectedProject}
                         setSelectedProject={handleProjectChange}
                         projects={projects}
+                        onOpenMobileMenu={() => setIsMobileSidebarOpen(true)}
                     />
 
-                    <main className="flex-1 p-8 overflow-y-auto">
+                    <main className="flex-1 min-w-0 p-4 sm:p-6 md:p-8 overflow-y-auto">
                         <Outlet key={`${selectedProject?.id || 'all'}-${refreshKey}`} context={{ darkMode, selectedProject, projects, refreshProjects: fetchProjects }} />
                     </main>
 
                     <footer className={cn(
-                        "h-10 border-t flex items-center justify-between px-8 z-40 transition-colors",
+                        "min-h-10 py-2 sm:py-0 border-t flex flex-wrap items-center justify-between gap-2 px-4 sm:px-8 z-40 transition-colors",
                         darkMode ? 'bg-[#0c0e12] border-slate-800' : 'bg-white border-slate-200'
                     )}>
-                        <div className="flex gap-6 items-center">
+                        <div className="flex gap-4 sm:gap-6 items-center">
                             <div className="flex items-center gap-2">
-                                <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                                <span className="text-sm text-slate-500 font-bold uppercase tracking-widest">
+                                <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                                <span className="text-xs sm:text-sm text-slate-500 font-bold uppercase tracking-widest">
                                     Orchestrator: Operational
                                 </span>
                             </div>
                         </div>
-                        <div className="text-sm font-mono text-slate-500 flex gap-4">
+                        <div className="text-xs sm:text-sm font-mono text-slate-500 flex gap-3 sm:gap-4">
                             <span>Nodes: 8</span>
                             <span className={darkMode ? 'border-slate-800' : 'border-slate-200'}>|</span>
                             <span>{darkMode ? 'Dark' : 'Light'} Mode Active</span>

@@ -29,6 +29,7 @@ import {
     Network,
     Users,
     Mail,
+    X,
 } from 'lucide-react';
 import { cn } from '../utils/cn';
 import { useAuth } from '../providers/AuthProvider';
@@ -76,58 +77,82 @@ const INFRA_ITEMS = [
     { name: 'Custom Apps', to: '/platform/custom-app', icon: Box },
 ];
 
-const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, onNavItemClick }) => {
+const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, isMobileOpen = false, onCloseMobile, onNavItemClick }) => {
     const { user, brandName, brandLogo, brandBgColor } = useAuth();
     const location = useLocation();
     const sidebarBg = darkMode ? "bg-[#0c0e12]" : "bg-white";
     const borderCol = darkMode ? "border-slate-800" : "border-slate-200";
+    const effectiveCollapsed = isCollapsed && !isMobileOpen;
 
     const handleClick = (to) => {
         if (location.pathname === to) {
             onNavItemClick?.();
         }
+        onCloseMobile?.();
     };
 
     return (
-        <aside className={cn(
-            "border-r flex flex-col fixed h-full z-[70] transition-all duration-300 ease-in-out",
-            isCollapsed ? "w-20" : "w-[266px]",
-            sidebarBg,
-            borderCol
-        )}>
+        <>
+            {isMobileOpen && (
+                <div
+                    className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[65] md:hidden"
+                    onClick={onCloseMobile}
+                    aria-hidden="true"
+                />
+            )}
+            <aside className={cn(
+                "border-r flex flex-col fixed h-full z-[70] transition-all duration-300 ease-in-out",
+                isMobileOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0",
+                effectiveCollapsed ? "w-[266px] md:w-20" : "w-[266px]",
+                sidebarBg,
+                borderCol
+            )}>
             <div className={cn("h-[81px] border-b flex items-center transition-all duration-300",
                 borderCol,
-                isCollapsed ? "justify-center px-0" : "px-6 gap-3"
+                effectiveCollapsed ? "justify-between px-6 md:justify-center md:px-0" : "px-6 gap-3 justify-between"
             )}>
-                <div 
-                    className="w-12 h-12 bg-blue-600 rounded-xl flex items-center justify-center shrink-0 shadow-lg shadow-blue-600/20 overflow-hidden"
-                    style={brandBgColor ? { backgroundColor: brandBgColor, boxShadow: `0 10px 15px -3px ${brandBgColor}33` } : {}}
-                >
-                    {brandLogo ? (
-                        <div 
-                            className="w-9 h-9 text-white flex items-center justify-center svg-container [&>svg]:w-full [&>svg]:h-full [&>svg]:stroke-current" 
-                            dangerouslySetInnerHTML={{ __html: brandLogo }} 
-                        />
-                    ) : (
-                        <Layers className="text-white" size={28} />
+                <div className="flex items-center gap-3 min-w-0">
+                    <div 
+                        className="w-12 h-12 bg-blue-600 rounded-xl flex items-center justify-center shrink-0 shadow-lg shadow-blue-600/20 overflow-hidden"
+                        style={brandBgColor ? { backgroundColor: brandBgColor, boxShadow: `0 10px 15px -3px ${brandBgColor}33` } : {}}
+                    >
+                        {brandLogo ? (
+                            <div 
+                                className="w-9 h-9 text-white flex items-center justify-center svg-container [&>svg]:w-full [&>svg]:h-full [&>svg]:stroke-current" 
+                                dangerouslySetInnerHTML={{ __html: brandLogo }} 
+                            />
+                        ) : (
+                            <Layers className="text-white" size={28} />
+                        )}
+                    </div>
+                    {!effectiveCollapsed && (
+                        <h1 className={cn(
+                            "text-[1.65rem] font-bold tracking-tight whitespace-nowrap overflow-hidden transition-opacity duration-300",
+                            darkMode ? 'text-white' : 'text-slate-900'
+                        )}>
+                            {brandName}
+                        </h1>
                     )}
                 </div>
-                {!isCollapsed && (
-                    <h1 className={cn(
-                        "text-[1.65rem] font-bold tracking-tight whitespace-nowrap overflow-hidden transition-opacity duration-300",
-                        darkMode ? 'text-white' : 'text-slate-900'
-                    )}>
-                        {brandName}
-                    </h1>
+                {onCloseMobile && (
+                    <button
+                        type="button"
+                        onClick={onCloseMobile}
+                        aria-label="Close navigation menu"
+                        className="p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 md:hidden shrink-0"
+                    >
+                        <X size={20} />
+                    </button>
                 )}
             </div>
 
 
-            {/* Toggle Button */}
+            {/* Desktop Toggle Button */}
             <button
                 onClick={toggleSidebar}
+                aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
                 className={cn(
-                    "absolute -right-4 top-[28px] w-8 h-8 rounded-full border bg-white dark:bg-slate-900 flex items-center justify-center text-slate-500 hover:text-blue-500 transition-colors z-50 shadow-sm",
+                    "hidden md:flex absolute -right-4 top-[28px] w-8 h-8 rounded-full border bg-white dark:bg-slate-900 items-center justify-center text-slate-500 hover:text-blue-500 transition-colors z-50 shadow-sm",
                     darkMode ? "border-slate-700" : "border-slate-200"
                 )}
             >
@@ -302,9 +327,10 @@ const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, onNavItemClick }) => {
             <UserProfilePanel
                 user={user}
                 darkMode={darkMode}
-                isCollapsed={isCollapsed}
+                isCollapsed={effectiveCollapsed}
             />
         </aside>
+        </>
     );
 };
 

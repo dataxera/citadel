@@ -7,12 +7,13 @@ import {
     Moon,
     Briefcase,
     ChevronDown,
-    LayoutGrid
+    LayoutGrid,
+    Menu
 } from 'lucide-react';
 import { cn } from '../utils/cn';
 import { useAuth } from '../providers/AuthProvider';
 
-const Header = ({ darkMode, setDarkMode, selectedProject, setSelectedProject, projects = [] }) => {
+const Header = ({ darkMode, setDarkMode, selectedProject, setSelectedProject, projects = [], onOpenMobileMenu }) => {
     const [showProjectDropdown, setShowProjectDropdown] = useState(false);
     const { user } = useAuth();
 
@@ -20,36 +21,49 @@ const Header = ({ darkMode, setDarkMode, selectedProject, setSelectedProject, pr
 
     return (
         <header className={cn(
-            "h-16 border-b backdrop-blur-md sticky top-0 z-[60] flex items-center justify-between px-8 transition-colors duration-300",
+            "h-16 border-b backdrop-blur-md sticky top-0 z-[60] flex items-center justify-between gap-2 sm:gap-4 px-4 sm:px-6 md:px-8 transition-colors duration-300",
             headerBg
         )}>
-            <div className="flex items-center gap-6">
+            <div className="flex items-center gap-2 sm:gap-4 min-w-0 flex-1">
+                {onOpenMobileMenu && (
+                    <button
+                        type="button"
+                        onClick={onOpenMobileMenu}
+                        aria-label="Open navigation menu"
+                        className={cn(
+                            "p-2 rounded-lg border transition-all md:hidden shrink-0",
+                            darkMode ? 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50 shadow-sm'
+                        )}
+                    >
+                        <Menu size={18} />
+                    </button>
+                )}
                 <Drawer
                     isOpen={showProjectDropdown}
                     onOpenChange={setShowProjectDropdown}
                     placement="bottom"
                     darkMode={darkMode}
                     activeBg={darkMode ? "bg-[#08090b]" : "bg-white"}
-                    className="w-64"
+                    className="w-full max-w-[210px] sm:max-w-[260px] min-w-0"
                     trigger={
-                        <div className="dxc-search-box flex items-center w-full">
+                        <div className="dxc-search-box flex items-center w-full min-w-0 px-2.5 sm:px-4">
                             <div className={cn(
-                                "p-1 rounded mr-2",
+                                "p-1 rounded mr-1.5 sm:mr-2 shrink-0",
                                 !selectedProject ? 'bg-blue-500/20 text-blue-400' : 'bg-indigo-500/20 text-indigo-400'
                             )}>
                                 <Briefcase size={14} />
                             </div>
-                            <div className="flex-1 text-left">
+                            <div className="flex-1 text-left min-w-0">
                                 <p className={cn(
-                                    "text-lg font-bold truncate",
+                                    "text-sm sm:text-lg font-bold truncate",
                                     darkMode ? 'text-white' : 'text-slate-900'
                                 )}>
-                                    <span className="text-slate-500 font-normal mr-2">Context:</span>
+                                    <span className="hidden sm:inline text-slate-500 font-normal mr-2">Context:</span>
                                     {selectedProject?.title || 'All Projects'}
                                 </p>
                             </div>
                             <ChevronDown size={14} className={cn(
-                                "text-slate-500 transition-transform duration-200 ml-2",
+                                "text-slate-500 transition-transform duration-200 ml-1 sm:ml-2 shrink-0",
                                 showProjectDropdown ? "rotate-180" : ""
                             )} />
                         </div>
@@ -86,12 +100,12 @@ const Header = ({ darkMode, setDarkMode, selectedProject, setSelectedProject, pr
                 </Drawer>
             </div>
 
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-2 sm:gap-4 shrink-0">
                 {user && (
                     <div
                         id="user-role-indicator"
                         className={cn(
-                            "dxc-role-indicator flex items-center gap-2 px-3 py-1.5 rounded-lg border text-sm font-bold tracking-wide",
+                            "dxc-role-indicator flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-1.5 rounded-lg border text-xs sm:text-sm font-bold tracking-wide",
                             user.is_superadmin
                                 ? (darkMode
                                     ? "bg-rose-500/10 border-rose-500/30 text-rose-400"
@@ -103,7 +117,7 @@ const Header = ({ darkMode, setDarkMode, selectedProject, setSelectedProject, pr
                         title={user.is_superadmin ? "Role Level: Superadmin (Full administrative access)" : "Role Level: Standard User"}
                     >
                         {user.is_superadmin ? <ShieldAlert size={15} /> : <Shield size={15} />}
-                        <span>{user.is_superadmin ? 'Superadmin' : 'Standard User'}</span>
+                        <span className="hidden sm:inline">{user.is_superadmin ? 'Superadmin' : 'Standard User'}</span>
                     </div>
                 )}
                 <button

@@ -30,9 +30,11 @@
   /* Global baseline 12px */
 }
 
+html,
 body {
   margin: 0;
   padding: 0;
+  overflow-x: clip;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -41,11 +43,11 @@ body {
 
   /* High-Density Cards */
   .dxc-card {
-    @apply border rounded-[32px] p-6 transition-all bg-white border-slate-200 shadow-sm dark:bg-slate-900/40 dark:border-slate-800 dark:shadow-none text-base;
+    @apply border rounded-2xl sm:rounded-[32px] p-4 sm:p-6 transition-all bg-white border-slate-200 shadow-sm dark:bg-slate-900/40 dark:border-slate-800 dark:shadow-none text-base;
   }
 
   .dxc-card-interactive {
-    @apply border rounded-[32px] p-6 transition-all bg-white border-slate-200 shadow-sm dark:bg-slate-900/40 dark:border-slate-800 dark:shadow-none cursor-pointer hover:border-blue-500/50 hover:shadow-md dark:hover:bg-slate-900/60 dark:hover:border-blue-500/30 text-base;
+    @apply border rounded-2xl sm:rounded-[32px] p-4 sm:p-6 transition-all bg-white border-slate-200 shadow-sm dark:bg-slate-900/40 dark:border-slate-800 dark:shadow-none cursor-pointer hover:border-blue-500/50 hover:shadow-md dark:hover:bg-slate-900/60 dark:hover:border-blue-500/30 text-base;
   }
 
   /* Semantic Badges/Pills */
@@ -80,7 +82,7 @@ body {
   }
 
   .dxc-list-item {
-    @apply border rounded-[32px] p-4 flex items-center justify-between transition-all duration-200 bg-white border-slate-200 shadow-sm dark:bg-slate-900/40 dark:border-slate-800 dark:shadow-none text-base cursor-pointer hover:border-blue-500/50;
+    @apply border rounded-2xl sm:rounded-[32px] p-3 sm:p-4 flex items-center justify-between transition-all duration-200 bg-white border-slate-200 shadow-sm dark:bg-slate-900/40 dark:border-slate-800 dark:shadow-none text-base cursor-pointer hover:border-blue-500/50;
   }
 
   /* Forms & Inputs */
@@ -119,7 +121,7 @@ body {
 
   /* Page Structure */
   .dxc-page-header {
-    @apply flex items-end justify-between border-b pb-6 border-slate-200 dark:border-slate-800/50 gap-4;
+    @apply flex flex-col sm:flex-row sm:items-end justify-between border-b pb-4 sm:pb-6 border-slate-200 dark:border-slate-800/50 gap-4;
   }
 
   .dxc-search-box {
@@ -151,7 +153,7 @@ body {
   }
 
   .dxc-layout-root {
-    @apply min-h-screen flex transition-colors duration-300 bg-slate-50 text-slate-900 dark:bg-[#08090b] dark:text-slate-200;
+    @apply min-h-screen w-full min-w-0 flex transition-colors duration-300 bg-slate-50 text-slate-900 dark:bg-[#08090b] dark:text-slate-200;
   }
 
   .dxc-btn-success {

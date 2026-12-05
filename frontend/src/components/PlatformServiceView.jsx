@@ -131,12 +131,12 @@ const PlatformServiceView = ({
         <div className="space-y-8 animate-in fade-in duration-500">
             <div className="dxc-page-header">
                 <div className="flex gap-4 items-center min-w-0">
-                    <div className={cn("dxc-icon-box w-16 h-16 shrink-0", iconClassName)}>
-                        {Icon && <Icon size={32} />}
+                    <div className={cn("dxc-icon-box w-12 h-12 sm:w-16 sm:h-16 shrink-0", iconClassName)}>
+                        {Icon && <Icon size={28} />}
                     </div>
                     <div className="min-w-0">
-                        <div className="flex items-center gap-3">
-                            <h2 className="text-4xl font-bold tracking-tight text-slate-900 dark:text-white">{selectedPlatform.title}</h2>
+                        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+                            <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold tracking-tight text-slate-900 dark:text-white break-words">{selectedPlatform.title}</h2>
                             <StatusBadge status={platformState?.status || (platformState?.active ? 'active' : 'stopped')} />
                         </div>
                         <div className="flex flex-wrap items-center gap-3 mt-2">
@@ -177,13 +177,13 @@ const PlatformServiceView = ({
                         </div>
                     </div>
                 </div>
-                <div className="flex gap-3 shrink-0">
+                <div className="flex flex-wrap gap-2 sm:gap-3 shrink-0">
                     {canExecute && availableActions.length > 0 && (
                         <Drawer
                             darkMode={darkMode}
                             trigger={({ isOpen }) => (
                                 <button className={cn(
-                                    "dxc-btn-secondary px-6 py-2.5 flex items-center gap-2 min-w-[140px]",
+                                    "dxc-btn-secondary px-4 py-2 sm:px-6 sm:py-2.5 text-sm sm:text-base flex items-center gap-2",
                                     isOpen && "bg-slate-100 dark:bg-slate-800"
                                 )}>
                                     <Zap size={16} className="text-blue-500" />
@@ -213,14 +213,14 @@ const PlatformServiceView = ({
                     <button
                         onClick={onRefresh}
                         disabled={isRefreshing}
-                        className="dxc-btn-secondary px-6 py-2.5 flex items-center gap-2"
+                        className="dxc-btn-secondary px-4 py-2 sm:px-6 sm:py-2.5 text-sm sm:text-base flex items-center gap-2"
                     >
                         <RefreshCcw size={16} className={isRefreshing ? 'animate-spin' : ''} />
                         {isRefreshing ? 'REFRESHING...' : 'REFRESH'}
                     </button>
                     <button
                         onClick={onBack}
-                        className="dxc-btn-secondary px-6 py-2.5"
+                        className="dxc-btn-secondary px-4 py-2 sm:px-6 sm:py-2.5 text-sm sm:text-base"
                     >
                         BACK TO LIST
                     </button>

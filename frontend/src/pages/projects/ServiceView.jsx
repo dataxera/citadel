@@ -378,22 +378,22 @@ const ServiceView = ({
 
     return (
         <div className="space-y-8 animate-in fade-in duration-500">
-            <div className="dxc-page-header flex items-center justify-between">
-                <div className="flex gap-4 items-center">
+            <div className="dxc-page-header">
+                <div className="flex gap-3 sm:gap-4 items-center min-w-0">
                     <button
                         onClick={onBack}
-                        className="p-3 text-slate-400 hover:text-slate-900 dark:hover:text-white transition-all bg-slate-100 dark:bg-slate-800 rounded-xl"
+                        className="p-2.5 sm:p-3 text-slate-400 hover:text-slate-900 dark:hover:text-white transition-all bg-slate-100 dark:bg-slate-800 rounded-xl shrink-0"
                     >
-                        <ArrowLeft size={24} />
+                        <ArrowLeft size={20} />
                     </button>
-                    <div className="dxc-icon-box w-16 h-16 text-indigo-400">
-                        <Monitor size={32} />
+                    <div className="dxc-icon-box w-12 h-12 sm:w-16 sm:h-16 text-indigo-400 shrink-0">
+                        <Monitor size={28} />
                     </div>
-                    <div>
+                    <div className="min-w-0">
                         <div className="flex items-center gap-3">
-                            <h2 className="text-4xl font-bold tracking-tight text-slate-900 dark:text-white">{selectedProject.title} Fleet Overview</h2>
+                            <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold tracking-tight text-slate-900 dark:text-white break-words">{selectedProject.title} Fleet Overview</h2>
                         </div>
-                        <div className="flex items-center gap-4 mt-2">
+                        <div className="flex items-center gap-4 mt-1 sm:mt-2">
                             <span className="flex items-center gap-1.5 text-sm text-slate-400">
                                 Project ID: <span className="text-slate-500 font-mono font-bold uppercase tracking-tight">{selectedProject.id}</span>
                             </span>
@@ -401,12 +401,12 @@ const ServiceView = ({
                     </div>
                 </div>
 
-                <div className="flex gap-3">
+                <div className="flex flex-wrap gap-2 sm:gap-3">
                     <button
                         id="refresh-project-status"
                         onClick={handleRefresh}
                         disabled={isRefreshing}
-                        className="dxc-btn-secondary px-6 py-2.5 flex items-center gap-2"
+                        className="dxc-btn-secondary px-4 py-2 sm:px-6 sm:py-2.5 text-sm sm:text-base flex items-center gap-2"
                     >
                         <RefreshCw size={16} className={isRefreshing ? "animate-spin" : ""} />
                         {isRefreshing ? 'REFRESHING...' : 'REFRESH'}
@@ -415,7 +415,7 @@ const ServiceView = ({
                         onClick={handleSyncIntegrations}
                         disabled={isSyncInProgress || !selectedProject.k8s_cluster_id}
                         className={cn(
-                            "px-6 py-2.5 flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed",
+                            "px-4 py-2 sm:px-6 sm:py-2.5 text-sm sm:text-base flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed",
                             needsProjectSync
                                 ? "bg-amber-500 hover:bg-amber-600 text-white font-bold rounded-xl shadow-lg shadow-amber-500/25 transition-all"
                                 : "dxc-btn-secondary"
