@@ -37,7 +37,7 @@ export const ServiceBlock = ({ darkMode, icon, iconColorClass = "text-emerald-50
                     </div>
                 )}
             </div>
-            <div className="p-6">
+            <div className="p-4 sm:p-6">
                 {children}
             </div>
         </div>
@@ -45,7 +45,7 @@ export const ServiceBlock = ({ darkMode, icon, iconColorClass = "text-emerald-50
 };
 
 export const EndpointCard = ({ title, subtitle, code, description, copyValue, codeClassName = "text-emerald-600 dark:text-emerald-400" }) => (
-    <div className="p-5 border rounded-2xl bg-slate-50 border-slate-200 dark:bg-slate-950/50 dark:border-slate-800 flex flex-col group/item relative h-full">
+    <div className="p-4 sm:p-5 border rounded-2xl bg-slate-50 border-slate-200 dark:bg-slate-950/50 dark:border-slate-800 flex flex-col group/item relative h-full min-w-0">
         <div className="flex items-center justify-between mb-2">
             <div>
                 {subtitle && <p className="text-xs text-slate-500 font-bold uppercase tracking-widest leading-none mb-1">{subtitle}</p>}

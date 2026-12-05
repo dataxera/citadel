@@ -16,7 +16,7 @@ const ServiceView = ({
     selectedPlatformId,
     selectedPlatform,
     onBack,
-    initialTab = 'connect',
+    initialTab,
     nifi
 }) => {
     const { getPlatformState, refreshPlatformState, updatePlatformState, fetchPlatforms, fetchActions, executeAction, deletePlatform } = nifi;

@@ -1,0 +1,293 @@
+# SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
+# SPDX-License-Identifier: AGPLv3+
+
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from citadel.config import settings
+from citadel.fw.auth.model import User
+
+
+def test_semver_parsing_and_ordering():
+    """SemVer 2.0.0 parser orders alpha < beta < patch < rc < stable and numeric pre-releases."""
+    from citadel.service.system_update.semver import parse_semver
+
+    v_alpha = parse_semver("v0.2.1-alpha.20261205120000")
+    v_beta = parse_semver("0.2.1-beta.1")
+    v_rc2 = parse_semver("0.2.1-rc.2")
+    v_rc10 = parse_semver("0.2.1-rc.10")
+    v_patch = parse_semver("0.2.1-patch.1")
+    v_ga = parse_semver("0.2.1")
+    v_next = parse_semver("0.2.2")
+
+    assert v_alpha < v_beta < v_patch < v_rc2 < v_rc10 < v_ga < v_next
+
+
+def test_channel_filtering_with_intermediate_patches():
+    """Tiered channels filter pre-releases and suffixed intermediate non-GA patches."""
+    from citadel.service.system_update.semver import is_version_eligible_for_channel
+
+    # GA release
+    assert is_version_eligible_for_channel("0.2.1", "stable")
+    assert is_version_eligible_for_channel("0.2.1", "rc")
+    assert is_version_eligible_for_channel("0.2.1", "beta")
+    assert is_version_eligible_for_channel("0.2.1", "alpha")
+
+    # RC build
+    assert not is_version_eligible_for_channel("0.2.1-rc.1", "stable")
+    assert is_version_eligible_for_channel("0.2.1-rc.1", "rc")
+    assert is_version_eligible_for_channel("0.2.1-rc.1", "beta")
+    assert is_version_eligible_for_channel("0.2.1-rc.1", "alpha")
+
+    # Beta build
+    assert not is_version_eligible_for_channel("0.2.1-beta.1", "stable")
+    assert not is_version_eligible_for_channel("0.2.1-beta.1", "rc")
+    assert is_version_eligible_for_channel("0.2.1-beta.1", "beta")
+    assert is_version_eligible_for_channel("0.2.1-beta.1", "alpha")
+
+    # Alpha / intermediate patch / hotfix suffixed builds
+    assert not is_version_eligible_for_channel("0.2.1-alpha.123", "beta")
+    assert is_version_eligible_for_channel("0.2.1-alpha.123", "alpha")
+    assert not is_version_eligible_for_channel("0.2.1-patch.1", "stable")
+    assert is_version_eligible_for_channel("0.2.1-patch.1", "alpha")
+
+
+@pytest.mark.asyncio
+async def test_checker_disabled_makes_no_network_calls():
+    """Airgapped mode with update_check_enabled=False performs zero HTTP requests."""
+    from citadel.service.system_update.checker import check_latest_release
+
+    with (
+        patch.object(settings, "update_check_enabled", False),
+        patch("citadel.service.system_update.checker.httpx.AsyncClient") as mock_client,
+    ):
+        result = await check_latest_release(current_version="0.2.0", channel="stable", force=True)
+
+    mock_client.assert_not_called()
+    assert result["check_status"] == "disabled"
+    assert result["update_available"] is False
+
+
+@pytest.mark.asyncio
+async def test_checker_oci_finds_newer_stable_release():
+    """OCI checker lists tags from GHCR, filters by channel, and picks highest SemVer."""
+    from citadel.service.system_update.checker import check_latest_release
+
+    async def fake_get(url, **kwargs):
+        resp = MagicMock()
+        resp.status_code = 200
+        resp.raise_for_status = MagicMock()
+        if "ghcr.io/token" in url:
+            resp.json.return_value = {"token": "anon-token"}
+        elif "/tags/list" in url:
+            resp.json.return_value = {
+                "tags": [
+                    "0.2.0",
+                    "0.2.1",
+                    "0.2.2-alpha.20261205",
+                    "0.2.2-rc.1",
+                    "latest",
+                ]
+            }
+        return resp
+
+    mock_http = AsyncMock()
+    mock_http.__aenter__.return_value = mock_http
+    mock_http.__aexit__.return_value = False
+    mock_http.get.side_effect = fake_get
+
+    with (
+        patch.object(settings, "update_check_enabled", True),
+        patch.object(settings, "update_chart_oci", "oci://ghcr.io/dataxera/citadel/charts/citadel"),
+        patch("citadel.service.system_update.checker._get_cached_check", AsyncMock(return_value=None)),
+        patch("citadel.service.system_update.checker._set_cached_check", AsyncMock()),
+        patch("citadel.service.system_update.checker.httpx.AsyncClient", return_value=mock_http),
+    ):
+        result = await check_latest_release(current_version="0.2.0", channel="stable", force=True)
+
+    assert result["check_status"] == "ok"
+    assert result["update_available"] is True
+    assert result["latest_release"]["version"] == "0.2.1"
+    assert result["latest_release"]["channel"] == "stable"
+
+
+@pytest.mark.asyncio
+async def test_checker_oci_internal_airgapped_mirror():
+    """OCI checker works against internal airgapped OCI mirrors (e.g., Harbor)."""
+    from citadel.service.system_update.checker import check_latest_release
+
+    async def fake_get(url, **kwargs):
+        assert "harbor.internal" in url
+        resp = MagicMock()
+        resp.status_code = 200
+        resp.raise_for_status = MagicMock()
+        resp.json.return_value = {"tags": ["0.2.0", "0.2.1-rc.1", "0.2.1"]}
+        return resp
+
+    mock_http = AsyncMock()
+    mock_http.__aenter__.return_value = mock_http
+    mock_http.__aexit__.return_value = False
+    mock_http.get.side_effect = fake_get
+
+    with (
+        patch.object(settings, "update_check_enabled", True),
+        patch.object(settings, "update_chart_oci", "oci://harbor.internal/citadel/charts/citadel"),
+        patch("citadel.service.system_update.checker._get_cached_check", AsyncMock(return_value=None)),
+        patch("citadel.service.system_update.checker._set_cached_check", AsyncMock()),
+        patch("citadel.service.system_update.checker.httpx.AsyncClient", return_value=mock_http),
+    ):
+        result = await check_latest_release(current_version="0.2.0", channel="rc", force=True)
+
+    assert result["check_status"] == "ok"
+    assert result["update_available"] is True
+    assert result["latest_release"]["version"] == "0.2.1"
+
+
+@pytest.mark.asyncio
+async def test_checker_network_error_returns_offline_gracefully():
+    """Network errors/timeouts return check_status='offline' without raising."""
+    from citadel.service.system_update.checker import check_latest_release
+
+    mock_http = AsyncMock()
+    mock_http.__aenter__.return_value = mock_http
+    mock_http.__aexit__.return_value = False
+    mock_http.get.side_effect = httpx.ConnectError("DNS resolution failed")
+
+    with (
+        patch.object(settings, "update_check_enabled", True),
+        patch("citadel.service.system_update.checker._get_cached_check", AsyncMock(return_value=None)),
+        patch("citadel.service.system_update.checker._set_cached_check", AsyncMock()),
+        patch("citadel.service.system_update.checker.httpx.AsyncClient", return_value=mock_http),
+    ):
+        result = await check_latest_release(current_version="0.2.0", channel="stable", force=True)
+
+    assert result["check_status"] == "offline"
+    assert result["update_available"] is False
+    assert "DNS" in (result.get("error") or "")
+
+
+def test_api_status_and_settings(client: TestClient):
+    """GET /status returns version metadata and PUT /settings updates release channel."""
+    with patch(
+        "citadel.service.system_update.router.check_latest_release",
+        AsyncMock(
+            return_value={
+                "check_status": "ok",
+                "update_available": False,
+                "latest_release": None,
+                "available_releases": [],
+                "checked_at": "2026-12-05T15:00:00Z",
+                "error": None,
+            }
+        ),
+    ):
+        resp = client.get("/api/v1/system/updates/status")
+        assert resp.status_code == 200, resp.text
+        data = resp.json()["data"]
+        assert data["current_version"]
+        assert data["deployment_mode"] in ("helm", "standalone")
+        assert data["config"]["channel"] == "stable"
+
+        # Update channel to rc
+        put_resp = client.put("/api/v1/system/updates/settings", json={"channel": "rc"})
+        assert put_resp.status_code == 200, put_resp.text
+        assert put_resp.json()["data"]["channel"] == "rc"
+
+        # Invalid channel rejected
+        bad_resp = client.put("/api/v1/system/updates/settings", json={"channel": "nightly"})
+        assert bad_resp.status_code in (400, 422)
+
+
+def test_api_superadmin_required_when_auth_enabled(client: TestClient):
+    """Non-superadmin users get 403 on mutating/admin update endpoints."""
+    from citadel.app import app as fastapi_app
+    from citadel.fw.auth import verify_token
+
+    non_admin = User(id=99, name="viewer", title="Viewer", email="v@example.com", is_superadmin=False)
+    super_admin = User(id=1, name="admin", title="Admin", email="a@example.com", is_superadmin=True)
+
+    async def _allow_token():
+        return None
+
+    fastapi_app.dependency_overrides[verify_token] = _allow_token
+    try:
+        with (
+            patch.object(settings, "enable_auth", True),
+            patch("citadel.service.system_update.router.get_current_user", AsyncMock(return_value=non_admin)),
+        ):
+            for method, path, body in [
+                ("POST", "/api/v1/system/updates/_check", None),
+                ("PUT", "/api/v1/system/updates/settings", {"channel": "beta"}),
+                ("POST", "/api/v1/system/updates/_upgrade", {"target_version": "0.2.1"}),
+                ("GET", "/api/v1/system/updates/jobs/citadel-upgrade-1/logs", None),
+            ]:
+                resp = client.request(method, path, json=body)
+                assert resp.status_code == 403, f"{method} {path} returned {resp.status_code}"
+
+        with (
+            patch.object(settings, "enable_auth", True),
+            patch("citadel.service.system_update.router.get_current_user", AsyncMock(return_value=super_admin)),
+        ):
+            resp = client.put("/api/v1/system/updates/settings", json={"channel": "beta"})
+            assert resp.status_code == 200, resp.text
+            assert resp.json()["data"]["channel"] == "beta"
+    finally:
+        fastapi_app.dependency_overrides.pop(verify_token, None)
+
+
+def test_upgrade_standalone_rejected_and_helm_spawns_job(client: TestClient):
+    """Standalone mode rejects in-cluster upgrade; Helm mode creates detached batch/v1 Job."""
+    with (
+        patch.object(settings, "helm_release_name", None),
+        patch.object(settings, "helm_namespace", None),
+    ):
+        resp = client.post("/api/v1/system/updates/_upgrade", json={"target_version": "0.2.1"})
+        assert resp.status_code == 400
+
+    mock_batch_api = MagicMock()
+    mock_batch_api.list_namespaced_job.return_value = SimpleNamespace(items=[])
+    mock_batch_api.create_namespaced_job.return_value = SimpleNamespace(
+        metadata=SimpleNamespace(name="citadel-upgrade-0-2-1-12345")
+    )
+
+    with (
+        patch.object(settings, "helm_release_name", "citadel"),
+        patch.object(settings, "helm_namespace", "citadel-ns"),
+        patch.object(settings, "service_account", "citadel-sa"),
+        patch("citadel.service.system_update.upgrader.k8s_config.load_incluster_config"),
+        patch("citadel.service.system_update.upgrader.k8s_client.BatchV1Api", return_value=mock_batch_api),
+        patch("citadel.service.system_update.upgrader._acquire_upgrade_lock", AsyncMock(return_value=True)),
+        patch("citadel.service.system_update.upgrader._release_upgrade_lock", AsyncMock()),
+        patch("citadel.service.system_update.router.is_chart_version_available", AsyncMock(return_value=True)),
+    ):
+        resp = client.post("/api/v1/system/updates/_upgrade", json={"target_version": "0.2.1"})
+        assert resp.status_code == 200, resp.text
+        record = resp.json()["data"]
+        assert record["target_version"] == "0.2.1"
+        assert record["status"] == "running"
+        assert record["job_name"].startswith("citadel-upgrade-")
+        mock_batch_api.create_namespaced_job.assert_called_once()
+        created_job = mock_batch_api.create_namespaced_job.call_args.kwargs["body"]
+        container_cmd = " ".join(created_job.spec.template.spec.containers[0].args)
+        assert "helm upgrade" in container_cmd
+        assert "--reuse-values" in container_cmd
+        assert "0.2.1" in container_cmd
+
+
+@pytest.mark.asyncio
+async def test_celery_task_checks_only_never_auto_upgrades(client: TestClient):
+    """Scheduled Celery task only checks versions and reconciles jobs; never launches upgrades."""
+    from citadel.tasks.system_update import run_check_for_updates
+
+    with (
+        patch("citadel.tasks.system_update.check_latest_release", AsyncMock(return_value={"check_status": "ok", "update_available": True})) as mock_check,
+        patch("citadel.tasks.system_update.reconcile_running_upgrades", AsyncMock()) as mock_reconcile,
+    ):
+        await run_check_for_updates()
+
+    mock_check.assert_awaited_once()
+    mock_reconcile.assert_awaited_once()

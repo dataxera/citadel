@@ -168,13 +168,7 @@ def test_build_nodes_details_extracts_labels_topology_and_gpus():
 @pytest.fixture(autouse=True)
 def setup_settings():
     """Ensure default admin credentials are consistent before client fixture initializes."""
-    old_user = settings.default_admin_username
-    old_pass = settings.default_admin_password
-    settings.default_admin_username = "admin"
-    settings.default_admin_password = "password123"
     yield
-    settings.default_admin_username = old_user
-    settings.default_admin_password = old_pass
 
 
 @pytest.fixture

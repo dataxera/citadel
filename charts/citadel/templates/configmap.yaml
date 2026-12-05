@@ -8,6 +8,18 @@ data:
   CITADEL_TIMEZONE: {{ .Values.config.timezone | quote }}
   CITADEL_ENABLE_AUTH: {{ .Values.config.enableAuth | quote }}
   CITADEL_EMBEDDED_WORKER: "false"
+  CITADEL_APP_VERSION: {{ .Chart.AppVersion | quote }}
+  CITADEL_CHART_VERSION: {{ .Chart.Version | quote }}
+  CITADEL_HELM_RELEASE_NAME: {{ .Release.Name | quote }}
+  CITADEL_HELM_NAMESPACE: {{ .Release.Namespace | quote }}
+  CITADEL_SERVICE_ACCOUNT: {{ include "citadel.serviceAccountName" . | quote }}
+  CITADEL_IMAGE_REPOSITORY: {{ .Values.image.repository | quote }}
+  {{- if .Values.config.updateCheck }}
+  CITADEL_UPDATE_CHECK_ENABLED: {{ .Values.config.updateCheck.enabled | quote }}
+  CITADEL_UPDATE_CHART_OCI: {{ .Values.config.updateCheck.chartOci | default "oci://ghcr.io/dataxera/citadel/charts/citadel" | quote }}
+  CITADEL_UPDATE_CHANNEL: {{ .Values.config.updateCheck.channel | default "stable" | quote }}
+  CITADEL_UPDATE_OCI_INSECURE: {{ .Values.config.updateCheck.ociInsecure | default false | quote }}
+  {{- end }}
   {{- if .Values.valkey.enabled }}
   CITADEL_CELERY_BROKER_URL: {{ printf "redis://%s-valkey:6379/0" (include "citadel.releasename" .) | quote }}
   CITADEL_CELERY_RESULT_BACKEND: {{ printf "redis://%s-valkey:6379/0" (include "citadel.releasename" .) | quote }}

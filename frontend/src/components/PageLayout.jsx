@@ -35,17 +35,17 @@ const PageLayout = ({
     return (
         <div className={cn("space-y-8 animate-in fade-in slide-in-from-bottom-2 duration-300", className)}>
             <div className="dxc-page-header">
-                <div>
-                    <h2 className="text-4xl font-bold tracking-tight text-slate-900 dark:text-white">
+                <div className="min-w-0">
+                    <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold tracking-tight text-slate-900 dark:text-white break-words">
                         {title}
                     </h2>
                     {description && (
-                        <p className="text-slate-500 mt-1 text-base">
+                        <p className="text-slate-500 mt-1 text-sm sm:text-base">
                             {description}
                         </p>
                     )}
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
                     {createConfig && effectiveCanCreate && (
                         <button
                             onClick={() => setIsCreateModalOpen(true)}

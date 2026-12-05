@@ -6,6 +6,7 @@ SPDX-License-Identifier: AGPLv3+
 import React from 'react';
 import { useOutletContext, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { ResourceLoading, ResourceNotFound } from './ResourceRouteState';
+import { DEFAULT_SERVICE_TAB } from './service_tabs';
 
 /**
  * Shared route controller for platform service pages that separates the listing view
@@ -27,8 +28,8 @@ const PlatformResourcePage = (props) => {
     const [searchParams] = useSearchParams();
     const resource = useResourceHook();
 
-    const handleSelectPlatform = (platformId, tab = 'connect') => {
-        const suffix = tab && tab !== 'connect' ? `?tab=${encodeURIComponent(tab)}` : '';
+    const handleSelectPlatform = (platformId, tab = DEFAULT_SERVICE_TAB) => {
+        const suffix = tab && tab !== DEFAULT_SERVICE_TAB ? `?tab=${encodeURIComponent(tab)}` : '';
         navigate(`${basePath}/${platformId}${suffix}`);
     };
 
@@ -58,7 +59,7 @@ const PlatformResourcePage = (props) => {
             selectedPlatform,
             projects,
             onBack: handleBack,
-            initialTab: searchParams.get('tab') || 'connect',
+            initialTab: searchParams.get('tab') || DEFAULT_SERVICE_TAB,
             [resourcePropName]: resource,
         };
 

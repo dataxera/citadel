@@ -19,7 +19,6 @@ from .fw.auth import (
     router as auth_router,
     verify_token,
     User,
-    get_password_hash,
 )
 from .platform_service.pgsql import router as pgsql_router
 from .platform_service.hive_metastore import router as hms_router
@@ -37,14 +36,15 @@ from .service.git_repo import router as git_repo_router
 from .service.container_registry import router as container_registry_router
 from .service.stack import router as stack_router
 from .service.trusted_certs import router as trusted_certs_router
+from .service.fleet import fleet_router
+from .service.system_update import router as system_update_router
 
 
 import asyncio
 from .crypto import _get_fernet_instance
 from .tasks.name_tracker import scan_and_clean_names
 from .tasks.k8s_cluster_status import recover_stuck_sync_tasks
-from .fw.model import get_engine
-from sqlmodel.ext.asyncio.session import AsyncSession as SQLModelAsyncSession
+from .fw.model import AsyncSession
 from sqlmodel import select
 
 from fastapi.middleware.cors import CORSMiddleware
@@ -67,25 +67,6 @@ async def lifespan(app: fastapi.FastAPI):
         recover_stuck_sync_tasks.delay(stale_seconds=0)
     except Exception as e:
         logger.warning(f"Failed to enqueue startup sync recovery task: {e}")
-
-    if settings.default_admin_username and settings.default_admin_password:
-        async with SQLModelAsyncSession(get_engine()) as session:
-            statement = select(User).where(User.name == settings.default_admin_username)
-            result = await session.exec(statement)
-            user = result.first()
-            if not user:
-                user = User(
-                    name=settings.default_admin_username,
-                    title="Administrator",
-                    email=f"{settings.default_admin_username}@local",
-                    password=get_password_hash(settings.default_admin_password),
-                    display_name="Administrator",
-                    is_superadmin=True,
-                )
-                session.add(user)
-                await session.commit()
-                await session.refresh(user)
-                logger.info(f"Created default admin user: {user.name}")
     yield
 
 
@@ -200,10 +181,14 @@ async def health():
 
 
 @app.get("/feature-flags")
-async def feature_flags():
+async def feature_flags(session: AsyncSession):
+    """Return application feature flags and initial setup status."""
+    result = await session.exec(select(User.id).limit(1))
+    has_users = result.first() is not None
     return {
         "oidc_enabled": settings.oidc_issuer is not None,
         "enable_dex": settings.enable_dex,
+        "has_users": has_users,
     }
 
 
@@ -261,6 +246,8 @@ app.include_router(git_repo_router, prefix="/api/v1")
 app.include_router(container_registry_router, prefix="/api/v1")
 app.include_router(stack_router, prefix="/api/v1")
 app.include_router(trusted_certs_router, prefix="/api/v1")
+app.include_router(fleet_router, prefix="/api/v1")
+app.include_router(system_update_router, prefix="/api/v1")
 
 
 app.include_router(db_router, prefix="/api/v1/database-sources")

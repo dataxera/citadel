@@ -38,6 +38,46 @@ class HiveMetastorePlatformService(PlatformService[HiveMetastorePlatform]):
 
 
     @classmethod
+    def fieldsets(cls) -> list[dict[str, Any]]:
+        """Return logical form fieldsets/tabs for Hive Metastore configuration."""
+        return [
+            {
+                "id": "general",
+                "label": "General",
+                "description": "Service identity and project assignment.",
+                "order": 0,
+                "fields": ["project_id", "name", "title"],
+            },
+            {
+                "id": "resources",
+                "label": "Resources & Scaling",
+                "description": "Replica count, CPU/memory allocations, and Kubernetes placement.",
+                "order": 1,
+                "fields": [
+                    "cluster_role",
+                    "deployment_method",
+                    "replica_count",
+                    "cpu_request",
+                    "cpu_limit",
+                    "mem_request",
+                    "mem_limit",
+                ],
+            },
+            {
+                "id": "integrations",
+                "label": "Storage & Integrations",
+                "description": "Backing PostgreSQL database, S3 warehouse, and Iceberg REST settings.",
+                "order": 2,
+                "fields": [
+                    "database_id",
+                    "s3_storage_id",
+                    "warehouse_dir",
+                    "iceberg_enabled",
+                ],
+            },
+        ]
+
+    @classmethod
     def widgets(cls) -> dict[str, Any]:
         return {
             **super().widgets(),

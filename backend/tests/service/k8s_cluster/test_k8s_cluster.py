@@ -1959,7 +1959,8 @@ async def test_install_kube_prometheus_stack():
     assert "targetRevision: 93.3.0" in manifest
     assert "ServerSideApply=true" in manifest
     assert "grafana:\n          enabled: false" in manifest
-    assert "alertmanager:\n          enabled: false" in manifest
+    assert "alertmanager:\n          enabled: true" in manifest
+    assert "repository: prometheus/alertmanager" in manifest
     assert "kubeControllerManager:\n          enabled: false" in manifest
     assert "kubeScheduler:\n          enabled: false" in manifest
     assert "kubeEtcd:\n          enabled: false" in manifest

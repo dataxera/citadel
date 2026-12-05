@@ -8,6 +8,7 @@ import Modal from '../../components/Modal';
 import DynamicForm from '../../components/DynamicForm';
 import GenericListingView from '../../components/GenericListingView';
 import apiClient from '../../services/api';
+import { useAuth } from '../../providers/AuthProvider';
 import { useNotification } from '../../providers/NotificationProvider';
 
 const ListingView = ({
@@ -15,6 +16,7 @@ const ListingView = ({
     usersHook
 }) => {
     const { items: users, loading, deleteItem: deleteUser, fetchItems: fetchUsers } = usersHook;
+    const { user: currentUser, logout } = useAuth();
     const { showSuccess, showError } = useNotification();
     
     const [editItem, setEditItem] = useState(null);
@@ -78,6 +80,28 @@ const ListingView = ({
         }
     };
 
+    const handleDeleteUser = async (id, confirmName) => {
+        /**
+         * Delete a user, surfacing errors and immediately logging out if deleting self.
+         */
+        try {
+            if (currentUser && currentUser.id === id) {
+                await apiClient.delete(`/users/${id}`, {
+                    headers: { 'X-RESOURCE-NAME': confirmName }
+                });
+                logout();
+                window.location.href = '/login';
+                return;
+            }
+            await deleteUser(id, confirmName);
+        } catch (err) {
+            const detail = err?.response?.data?.detail;
+            const message = typeof detail === 'string' ? detail : err?.message || 'Failed to delete user.';
+            showError(message);
+            throw err;
+        }
+    };
+
     const renderActions = (item, state, { onEdit, onDelete, canUpdate }) => {
         return (
             <div className="flex items-center gap-2">
@@ -129,7 +153,7 @@ const ListingView = ({
                 items={users}
                 loading={loading}
                 fetchItems={fetchUsers}
-                deleteItem={deleteUser}
+                deleteItem={handleDeleteUser}
                 onSelectItem={(usr) => setEditItem(usr)}
                 onEditItem={(usr) => setEditItem(usr)}
                 icon={Users}

@@ -22,12 +22,14 @@ const ResourceConfirmModal = ({
     const [inputValue, setInputValue] = useState('');
     const [isBusy, setIsBusy] = useState(false);
     const [isForce, setIsForce] = useState(false);
+    const [error, setError] = useState(null);
 
     useEffect(() => {
         if (isOpen) {
             setInputValue('');
             setIsBusy(false);
             setIsForce(false);
+            setError(null);
         }
     }, [isOpen]);
 
@@ -36,9 +38,13 @@ const ResourceConfirmModal = ({
     const handleConfirm = async () => {
         if (isMatch && !isBusy) {
             setIsBusy(true);
+            setError(null);
             try {
                 await onConfirm(inputValue, { force: isForce });
                 onClose();
+            } catch (err) {
+                const detail = err?.response?.data?.detail;
+                setError(typeof detail === 'string' ? detail : err?.message || 'Action failed.');
             } finally {
                 setIsBusy(false);
             }
@@ -144,6 +150,17 @@ const ResourceConfirmModal = ({
                                 </span>
                             </div>
                         </label>
+                    </div>
+                )}
+
+                {error && (
+                    <div
+                        id="confirm-modal-error"
+                        role="alert"
+                        className="mx-6 p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-500 text-sm font-medium text-left flex items-start gap-2.5"
+                    >
+                        <AlertTriangle size={18} className="shrink-0 mt-0.5" />
+                        <span>{error}</span>
                     </div>
                 )}
 

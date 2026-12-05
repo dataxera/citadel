@@ -107,6 +107,11 @@ config:
     importStacks: true
   timezone: "Asia/Kuala_Lumpur"
   enableAuth: true
+  updateCheck:
+    enabled: true
+    chartOci: "oci://ghcr.io/dataxera/citadel/charts/citadel"
+    channel: "stable" # "stable" | "rc" | "beta" | "alpha"
+    ociInsecure: false
 
 # Sensitive settings to be stored in Secret
 secret:

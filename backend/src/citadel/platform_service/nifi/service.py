@@ -8,6 +8,7 @@ import tempfile
 from typing import Any, Optional
 from kubernetes import client, config
 from citadel.platform_service.base import PlatformService
+from citadel.platform_service.overview import ServiceOverviewSpec
 from citadel.fw.model import ts_now
 from citadel.crypto import decrypt_password
 from citadel.service.ldap_config.service import LdapConfigService
@@ -31,6 +32,53 @@ class NifiPlatformService(PlatformService[NifiPlatform]):
         """Returns the base API path for this service."""
         return "/platform/nifi"
 
+    @classmethod
+    def storage_size_fields(cls) -> list[str]:
+        """Return storage size fields subject to non-shrinking validation."""
+        return ["storage_size"]
+
+
+    @classmethod
+    def fieldsets(cls) -> list[dict[str, Any]]:
+        """Return logical form fieldsets/tabs for Apache NiFi configuration."""
+        return [
+            {
+                "id": "general",
+                "label": "General",
+                "description": "Cluster identity and project assignment.",
+                "order": 0,
+                "fields": ["project_id", "name", "title"],
+            },
+            {
+                "id": "resources",
+                "label": "Resources & Scaling",
+                "description": "Replica count, CPU/memory allocations, and Kubernetes placement.",
+                "order": 1,
+                "fields": [
+                    "cluster_role",
+                    "deployment_method",
+                    "replica_count",
+                    "cpu_request",
+                    "cpu_limit",
+                    "mem_request",
+                    "mem_limit",
+                ],
+            },
+            {
+                "id": "storage",
+                "label": "Storage",
+                "description": "Persistent volume size for NiFi repositories.",
+                "order": 2,
+                "fields": ["storage_size"],
+            },
+            {
+                "id": "access",
+                "label": "Access & Properties",
+                "description": "OIDC role mapping and additional NiFi properties.",
+                "order": 3,
+                "fields": ["auth_role_mapping", "additional_properties"],
+            },
+        ]
 
     @classmethod
     def widgets(cls) -> dict[str, Any]:
@@ -202,6 +250,16 @@ class NifiPlatformService(PlatformService[NifiPlatform]):
             await asyncio.to_thread(_delete_secret)
         except Exception as e:
             logger.error(f"Failed to delete CA secret {secret_name} during decommissioning: {e}")
+
+    async def overview_spec(self, model: NifiPlatform) -> ServiceOverviewSpec:
+        """Return NiFiKop operator selectors for NiFi overview."""
+        return ServiceOverviewSpec(
+            pod_label_selectors=[f"nifi_cr={model.name}"],
+            service_label_selectors=[f"nifi_cr={model.name}"],
+            pvc_label_selectors=[f"nifi_cr={model.name}"],
+            discover_from_argocd=True,
+            alert_match_names=[model.name],
+        )
 
 router = NifiPlatformService.router()
 

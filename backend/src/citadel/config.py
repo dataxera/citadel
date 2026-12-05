@@ -3,6 +3,8 @@
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from urllib.parse import quote as urlquote
+from pathlib import Path
+from importlib import metadata as importlib_metadata
 import logging
 
 
@@ -39,12 +41,24 @@ class Settings(BaseSettings):
     oidc_issuer: str | None = None
     oidc_client_id: str | None = None
     oidc_client_secret: str | None = None
-    default_admin_username: str | None = None
-    default_admin_password: str | None = None
+    allow_delete_final_admin: bool = False
 
     brand_name: str = "Citadel"
     brand_logo: str = "logo.svg"
     brand_bgcolor: str | None = None
+
+    app_version: str | None = None
+    chart_version: str | None = None
+    helm_release_name: str | None = None
+    helm_namespace: str | None = None
+    service_account: str | None = None
+    image_repository: str = "ghcr.io/dataxera/citadel/citadel"
+
+    update_check_enabled: bool = True
+    update_chart_oci: str = "oci://ghcr.io/dataxera/citadel/charts/citadel"
+    update_channel: str = "stable"  # "stable" | "rc" | "beta" | "alpha"
+    update_check_interval_seconds: int = 21600
+    update_oci_insecure: bool = False
 
 
 
@@ -78,3 +92,24 @@ class Settings(BaseSettings):
 
 logger = logging.getLogger("citadel")
 settings = Settings()
+
+
+def get_current_version() -> str:
+    """Resolve the running Citadel application version from env, VERSION.txt, or package metadata."""
+    if settings.app_version:
+        return settings.app_version.strip().lstrip("v")
+
+    for candidate in (
+        Path("/app/VERSION.txt"),
+        Path(__file__).resolve().parents[3] / "VERSION.txt",
+        Path("VERSION.txt"),
+    ):
+        if candidate.is_file():
+            content = candidate.read_text(encoding="utf-8").strip()
+            if content:
+                return content.lstrip("v")
+
+    try:
+        return importlib_metadata.version("citadel")
+    except importlib_metadata.PackageNotFoundError:
+        return "0.0.0"

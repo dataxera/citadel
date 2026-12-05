@@ -8,6 +8,7 @@ import tempfile
 import base64
 from email.utils import formataddr
 from typing import Any, Optional
+from citadel.platform_service.overview import ServiceOverviewSpec
 from kubernetes import client, config
 from pydantic import ValidationError
 from sqlalchemy.engine import URL
@@ -46,6 +47,58 @@ class SupersetPlatformService(PlatformService[SupersetPlatform]):
     @classmethod
     def redacted_fields(cls) -> list[str]:
         return ["admin_password", "superset_secret_key"]
+
+    @classmethod
+    def fieldsets(cls) -> list[dict[str, Any]]:
+        """Return logical form fieldsets/tabs for Superset configuration."""
+        return [
+            {
+                "id": "general",
+                "label": "General",
+                "description": "Instance identity, project assignment, and feature toggles.",
+                "order": 0,
+                "fields": [
+                    "project_id",
+                    "name",
+                    "title",
+                    "sqllab_enabled",
+                    "load_examples",
+                ],
+            },
+            {
+                "id": "resources",
+                "label": "Resources & Scaling",
+                "description": "CPU/memory allocations and Kubernetes placement.",
+                "order": 1,
+                "fields": [
+                    "cluster_role",
+                    "deployment_method",
+                    "cpu_request",
+                    "cpu_limit",
+                    "mem_request",
+                    "mem_limit",
+                ],
+            },
+            {
+                "id": "integrations",
+                "label": "Data Sources & Platforms",
+                "description": "Metadata database and connected analytical engines.",
+                "order": 2,
+                "fields": [
+                    "platform_pgsql_id",
+                    "database_source_ids",
+                    "trino_ids",
+                    "doris_ids",
+                ],
+            },
+            {
+                "id": "access",
+                "label": "Access & Roles",
+                "description": "Map OIDC users or groups to Superset roles.",
+                "order": 3,
+                "fields": ["auth_role_mapping"],
+            },
+        ]
 
     @classmethod
     def widgets(cls) -> dict[str, Any]:
@@ -376,6 +429,25 @@ class SupersetPlatformService(PlatformService[SupersetPlatform]):
         vars["auth_role_mapping"] = merged_mapping
 
         return vars
+
+    async def overview_spec(self, model: SupersetPlatform) -> ServiceOverviewSpec:
+        """Return Helm release selectors for Superset overview."""
+        return ServiceOverviewSpec(
+            pod_label_selectors=[
+                f"app.kubernetes.io/instance={model.name}",
+                f"release={model.name}",
+            ],
+            service_label_selectors=[
+                f"release={model.name}",
+                f"app.kubernetes.io/instance={model.name}",
+            ],
+            pvc_label_selectors=[
+                f"release={model.name}",
+                f"app.kubernetes.io/instance={model.name}",
+            ],
+            discover_from_argocd=True,
+            alert_match_names=[model.name],
+        )
 
 # Register the poller class
 from .poller import SupersetPoller

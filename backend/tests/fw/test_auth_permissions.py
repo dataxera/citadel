@@ -9,14 +9,8 @@ from citadel.config import settings
 @pytest.fixture(autouse=True)
 def setup_settings():
     """Save and restore auth-related settings around each test."""
-    old_admin_user = settings.default_admin_username
-    old_admin_pass = settings.default_admin_password
     old_enable_auth = settings.enable_auth
-    settings.default_admin_username = "admin"
-    settings.default_admin_password = "password123"
     yield
-    settings.default_admin_username = old_admin_user
-    settings.default_admin_password = old_admin_pass
     settings.enable_auth = old_enable_auth
 
 

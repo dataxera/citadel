@@ -65,16 +65,44 @@ export const AuthProvider = ({ children }) => {
     const handleCallback = async (code, redirectUrl) => {
         setLoading(true);
         try {
-            const response = await apiClient.post(`/auth/callback?code=${code}&redirect_url=${encodeURIComponent(redirectUrl)}`);
-            const { access_token } = response.data;
+            const response = await apiClient.post(
+                `/auth/callback?code=${encodeURIComponent(code)}&redirect_url=${encodeURIComponent(redirectUrl)}`
+            );
+            const data = response.data;
+            if (data.requires_registration) {
+                setLoading(false);
+                return { status: 'registration_required', ...data };
+            }
+            const { access_token } = data;
             localStorage.setItem('citadel-token', access_token);
             await checkAuth();
-            return true;
+            return { status: 'authenticated' };
         } catch (err) {
             console.error('Callback failed:', err);
             setError(err);
             setLoading(false);
-            return false;
+            return { status: 'error' };
+        }
+    };
+
+    const completeOidcRegistration = async (registrationToken, username) => {
+        setLoading(true);
+        setError(null);
+        try {
+            const response = await apiClient.post('/auth/oidc/register', {
+                registration_token: registrationToken,
+                username,
+            });
+            const { access_token } = response.data;
+            localStorage.setItem('citadel-token', access_token);
+            await checkAuth();
+            return { success: true };
+        } catch (err) {
+            console.error('OIDC registration failed:', err);
+            setError(err);
+            setLoading(false);
+            const detail = err.response?.data?.detail || 'Registration failed. Please try again.';
+            return { success: false, detail };
         }
     };
 
@@ -104,7 +132,7 @@ export const AuthProvider = ({ children }) => {
     };
 
     return (
-        <AuthContext.Provider value={{ user, loading, error, login, loginLocal, logout, handleCallback, checkAuth, brandName, brandLogo, brandBgColor, fetchBrand }}>
+        <AuthContext.Provider value={{ user, loading, error, login, loginLocal, logout, handleCallback, completeOidcRegistration, checkAuth, brandName, brandLogo, brandBgColor, fetchBrand }}>
             {children}
         </AuthContext.Provider>
     );

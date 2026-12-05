@@ -283,18 +283,18 @@ const ServiceView = ({
         return (
             <div className="space-y-8 animate-in fade-in duration-500">
                 <div className="dxc-page-header">
-                    <div className="flex gap-4 items-center">
-                        <div className="dxc-icon-box w-16 h-16 text-slate-400">
-                            <Monitor size={32} />
+                    <div className="flex gap-3 sm:gap-4 items-center min-w-0">
+                        <div className="dxc-icon-box w-12 h-12 sm:w-16 sm:h-16 text-slate-400 shrink-0">
+                            <Monitor size={28} />
                         </div>
-                        <div>
-                            <h2 className="text-4xl font-bold tracking-tight text-slate-900 dark:text-white">Loading Cluster State...</h2>
+                        <div className="min-w-0">
+                            <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold tracking-tight text-slate-900 dark:text-white">Loading Cluster State...</h2>
                         </div>
                     </div>
-                    <div className="flex gap-3">
+                    <div className="flex flex-wrap gap-2 sm:gap-3">
                         <button
                             onClick={onBack}
-                            className="dxc-btn-secondary px-6 py-2.5"
+                            className="dxc-btn-secondary px-4 py-2 sm:px-6 sm:py-2.5 text-sm sm:text-base"
                         >
                             BACK TO LIST
                         </button>
@@ -313,26 +313,26 @@ const ServiceView = ({
     return (
         <div className="space-y-8 animate-in fade-in duration-500">
             <div className="dxc-page-header">
-                <div className="flex gap-4 items-center">
-                    <div className="dxc-icon-box w-16 h-16 text-indigo-400">
-                        <Monitor size={32} />
+                <div className="flex gap-3 sm:gap-4 items-center min-w-0">
+                    <div className="dxc-icon-box w-12 h-12 sm:w-16 sm:h-16 text-indigo-400 shrink-0">
+                        <Monitor size={28} />
                     </div>
-                    <div>
+                    <div className="min-w-0">
                         <div className="flex items-center gap-3">
-                            <h2 className="text-4xl font-bold tracking-tight text-slate-900 dark:text-white">{selectedCluster.title} Health</h2>
+                            <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold tracking-tight text-slate-900 dark:text-white break-words">{selectedCluster.title} Health</h2>
                         </div>
-                        <div className="flex items-center gap-4 mt-2">
+                        <div className="flex items-center gap-4 mt-1 sm:mt-2">
                             <span className="flex items-center gap-1.5 text-sm text-slate-400">
                                 Cluster ID: <span className="text-slate-500 font-mono font-bold uppercase tracking-tight">{selectedCluster.id}</span>
                             </span>
                         </div>
                     </div>
                 </div>
-                <div className="flex gap-3">
+                <div className="flex flex-wrap gap-2 sm:gap-3">
                     <button
                         onClick={handleRefresh}
                         disabled={isRefreshing}
-                        className="dxc-btn-secondary px-6 py-2.5 flex items-center gap-2"
+                        className="dxc-btn-secondary px-4 py-2 sm:px-6 sm:py-2.5 text-sm sm:text-base flex items-center gap-2"
                     >
                         <RefreshCw size={16} className={isRefreshing ? "animate-spin" : ""} />
                         {isRefreshing ? 'REFRESHING...' : 'REFRESH'}
@@ -342,7 +342,7 @@ const ServiceView = ({
                         onClick={() => handleInstallAction('sync_core_integrations')}
                         disabled={isSyncInProgress}
                         className={cn(
-                            "px-6 py-2.5 flex items-center gap-2 disabled:opacity-60",
+                            "px-4 py-2 sm:px-6 sm:py-2.5 text-sm sm:text-base flex items-center gap-2 disabled:opacity-60",
                             needsIntegrationSync
                                 ? "bg-amber-500 hover:bg-amber-600 text-white font-bold rounded-xl shadow-lg shadow-amber-500/25 transition-all"
                                 : "dxc-btn-secondary"
@@ -353,7 +353,7 @@ const ServiceView = ({
                     </button>
                     <button
                         onClick={onBack}
-                        className="dxc-btn-secondary px-6 py-2.5"
+                        className="dxc-btn-secondary px-4 py-2 sm:px-6 sm:py-2.5 text-sm sm:text-base"
                     >
                         BACK TO LIST
                     </button>
@@ -390,18 +390,18 @@ const ServiceView = ({
                 </div>
             )}
 
-            <div className="dxc-card p-8 space-y-8 animate-in slide-in-from-bottom duration-700">
-                <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-4">
-                        <div className="dxc-icon-box text-blue-500">
+            <div className="dxc-card p-4 sm:p-6 md:p-8 space-y-6 sm:space-y-8 animate-in slide-in-from-bottom duration-700">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+                        <div className="dxc-icon-box p-2.5 sm:p-3 text-blue-500 shrink-0">
                             <Activity size={24} />
                         </div>
-                        <div>
-                            <h3 className="text-2xl font-bold text-slate-900 dark:text-white">Cluster Health</h3>
-                            <p className="text-sm text-slate-500 font-medium uppercase tracking-tight">Real-time infrastructure intelligence {clusterState.k8s_version && `• K8S ${clusterState.k8s_version}`}</p>
+                        <div className="min-w-0">
+                            <h3 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">Cluster Health</h3>
+                            <p className="text-xs sm:text-sm text-slate-500 font-medium uppercase tracking-tight break-words">Real-time infrastructure intelligence {clusterState.k8s_version && `• K8S ${clusterState.k8s_version}`}</p>
                         </div>
                     </div>
-                    <div className="flex items-center gap-2 px-4 py-2 bg-slate-100 dark:bg-slate-800 rounded-full">
+                    <div className="flex items-center gap-2 px-3 sm:px-4 py-1.5 sm:py-2 bg-slate-100 dark:bg-slate-800 rounded-full shrink-0">
                         <div className={`w-3 h-3 rounded-full ${clusterState.status === 'online' ? 'bg-green-500' : 'bg-red-500'}`} />
                         <span className="text-sm font-bold uppercase tracking-tight text-slate-600 dark:text-slate-400">{clusterState.status}</span>
                     </div>
@@ -431,7 +431,7 @@ const ServiceView = ({
                     const runningTasks = Object.values(syncTasks).filter(t => t.status === 'running');
 
                     return (
-                        <div id="core-integrations-widget" className="space-y-6 bg-slate-50/50 dark:bg-slate-900/50 p-6 rounded-2xl border border-slate-200/50 dark:border-slate-800/50">
+                        <div id="core-integrations-widget" className="space-y-6 bg-slate-50/50 dark:bg-slate-900/50 p-4 sm:p-6 rounded-2xl border border-slate-200/50 dark:border-slate-800/50">
                             <div className="flex flex-wrap items-center justify-between gap-4">
                                 <div>
                                     <p className="text-xs font-bold uppercase tracking-widest text-slate-400">Core Integrations</p>
@@ -582,7 +582,7 @@ const ServiceView = ({
                                             key={item.key}
                                             id={`core-integration-${item.key}`}
                                             className={cn(
-                                                "flex flex-col justify-between gap-3 p-4 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700",
+                                                "flex flex-col justify-between gap-3 p-4 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 min-w-0",
                                                 isArgoCard && "col-span-full"
                                             )}
                                         >
@@ -737,7 +737,7 @@ const ServiceView = ({
                 })()}
 
                 {/* Resource Utilization */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 bg-slate-50/50 dark:bg-slate-900/50 p-6 rounded-2xl border border-slate-200/50 dark:border-slate-800/50">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 bg-slate-50/50 dark:bg-slate-900/50 p-4 sm:p-6 rounded-2xl border border-slate-200/50 dark:border-slate-800/50">
                     <div className="space-y-4">
                         <div className="flex justify-between items-end">
                             <p className="text-xs font-bold uppercase tracking-widest text-slate-400">CPU Requests / Capacity</p>
@@ -784,10 +784,10 @@ const ServiceView = ({
                     return (
                         <div
                             id="node-topology-widget"
-                            className="space-y-4 bg-slate-50/50 dark:bg-slate-900/50 p-6 rounded-2xl border border-slate-200/50 dark:border-slate-800/50"
+                            className="space-y-4 bg-slate-50/50 dark:bg-slate-900/50 p-4 sm:p-6 rounded-2xl border border-slate-200/50 dark:border-slate-800/50"
                         >
                             <div className="flex flex-wrap items-center justify-between gap-3">
-                                <div className="flex items-center gap-4">
+                                <div className="flex flex-wrap items-center gap-3 sm:gap-4">
                                     <p className="text-xs font-bold uppercase tracking-widest text-slate-400">
                                         Node Topology ({clusterState.node_count || nodeRows.length || 0})
                                     </p>
@@ -823,7 +823,7 @@ const ServiceView = ({
                                     </div>
                                 </div>
                                 {canConfigureNodes && (
-                                    <div className="flex items-center gap-2">
+                                    <div className="flex flex-wrap items-center gap-2">
                                         <button
                                             id="configure-topology-presets-btn"
                                             type="button"

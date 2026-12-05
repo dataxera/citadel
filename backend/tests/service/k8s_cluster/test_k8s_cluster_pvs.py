@@ -161,6 +161,7 @@ def test_query_prometheus_volume_stats_parses_proxy_response():
     core_v1.list_service_for_all_namespaces.return_value = SimpleNamespace(items=[prom_svc])
 
     def _mock_call_api(resource_path, method, **kwargs):
+        assert kwargs.get("response_type") == "object"
         query = dict(kwargs.get("query_params") or []).get("query", "")
         if query == "kubelet_volume_stats_used_bytes":
             payload = {

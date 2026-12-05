@@ -68,6 +68,8 @@ async def test_probe_smtp_proxies_through_k8s_api():
     assert call_args[0] == "/api/v1/namespaces/proj-ns/services/citadel-probe:8080/proxy/api/v1/probe/smtp"
     assert call_args[1] == "POST"
     assert call_kwargs["header_params"]["Authorization"] == "Bearer secret-token"
+    assert call_kwargs["header_params"]["X-Probe-Token"] == "secret-token"
+    assert call_kwargs["response_type"] == "object"
 
 
 @pytest.mark.asyncio

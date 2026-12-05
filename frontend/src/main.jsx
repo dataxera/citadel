@@ -29,6 +29,7 @@ const DorisPage = lazy(() => import('./pages/doris/Page'))
 const CustomAppPage = lazy(() => import('./pages/custom_app/Page'))
 const StacksPage = lazy(() => import('./pages/stacks/Page'))
 const UsersPage = lazy(() => import('./pages/users/Page'))
+const SystemUpdatesPage = lazy(() => import('./pages/system_updates/SystemUpdatesPage'))
 
 import { ProtectedRoute } from './components/ProtectedRoute'
 
@@ -109,6 +110,10 @@ const router = createBrowserRouter([
       {
         path: 'users',
         element: <UsersPage />,
+      },
+      {
+        path: 'system/updates',
+        element: <SystemUpdatesPage />,
       },
 
       {

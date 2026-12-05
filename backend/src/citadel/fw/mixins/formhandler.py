@@ -187,3 +187,51 @@ class FormHandlerMixin:
                 meta["label"] = label_text
 
         return widgets
+
+    @classmethod
+    def fieldsets(cls) -> List[Dict[str, Any]]:
+        """
+        Override this to define form fieldsets/tabs for grouping fields.
+        Each entry should contain 'id' and 'label', and optionally 'description',
+        'order', and 'fields'.
+        """
+        return []
+
+    @classmethod
+    def get_fieldsets(cls) -> List[Dict[str, Any]]:
+        """
+        Build normalized, ordered fieldsets by merging cls.fieldsets() with
+        any 'fieldset' assignments declared on cls.get_widgets().
+        """
+        raw_fieldsets = cls.fieldsets()
+        if not raw_fieldsets:
+            return []
+
+        widgets = cls.get_widgets()
+        normalized: List[Dict[str, Any]] = []
+        by_id: Dict[str, Dict[str, Any]] = {}
+
+        for idx, fs in enumerate(raw_fieldsets):
+            fs_id = fs["id"]
+            entry: Dict[str, Any] = {
+                "id": fs_id,
+                "label": fs.get("label", fs_id.replace("_", " ").title()),
+                "description": fs.get("description"),
+                "order": fs.get("order", idx),
+                "fields": list(dict.fromkeys(fs.get("fields") or [])),
+            }
+            normalized.append(entry)
+            by_id[fs_id] = entry
+
+        # Merge widget-level 'fieldset' assignments in widget order
+        sorted_widgets = sorted(
+            widgets.items(),
+            key=lambda item: item[1].get("order", 999),
+        )
+        for field_name, meta in sorted_widgets:
+            fs_id = meta.get("fieldset")
+            if fs_id and fs_id in by_id and field_name not in by_id[fs_id]["fields"]:
+                by_id[fs_id]["fields"].append(field_name)
+
+        normalized.sort(key=lambda fs: fs["order"])
+        return normalized

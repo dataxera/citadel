@@ -14,6 +14,10 @@ from sqlalchemy.orm.attributes import flag_modified
 from sqlmodel import select
 
 from citadel.crypto import encrypt_password
+from citadel.fw.k8s_metrics import (
+    find_prometheus_service as _find_prometheus_service,
+    query_prometheus_volume_stats,
+)
 from citadel.service import Service
 from citadel.fw.model import ts_now
 from citadel.tasks.poll_coordinator import schedule_k8s_cluster_poll
@@ -407,85 +411,6 @@ def _extract_pv_node_name(pv: Any) -> str | None:
                 if values:
                     return values[0]
     return None
-
-
-def _find_prometheus_service(core_v1: Any) -> tuple[str, str, int] | None:
-    """Locate the Prometheus HTTP service (namespace, name, port) in the cluster."""
-    selectors = (
-        "app.kubernetes.io/name=prometheus",
-        "app.kubernetes.io/name=kube-prometheus-stack-prometheus",
-        "app=kube-prometheus-stack-prometheus",
-    )
-    for selector in selectors:
-        try:
-            svcs = core_v1.list_service_for_all_namespaces(label_selector=selector)
-        except Exception as e:
-            logger.debug(f"Failed to list Prometheus service ({selector}): {e}")
-            return None
-        for svc in getattr(svcs, "items", None) or []:
-            meta = getattr(svc, "metadata", None)
-            spec = getattr(svc, "spec", None)
-            if not meta or not spec:
-                continue
-            ports = getattr(spec, "ports", None) or []
-            port_num = getattr(ports[0], "port", 9090) or 9090 if ports else 9090
-            for p in ports:
-                if getattr(p, "name", None) in ("http-web", "web", "http") or getattr(p, "port", None) == 9090:
-                    port_num = getattr(p, "port", 9090) or 9090
-                    break
-            return meta.namespace, meta.name, port_num
-    return None
-
-
-def query_prometheus_volume_stats(
-    core_v1: Any, k8s_client: Any
-) -> dict[tuple[str, str], dict[str, float]]:
-    """Query kubelet volume usage metrics from Prometheus via the Kubernetes API proxy."""
-    svc_info = _find_prometheus_service(core_v1)
-    if not svc_info:
-        return {}
-
-    prom_ns, prom_svc, prom_port = svc_info
-    metric_map = {
-        "kubelet_volume_stats_used_bytes": "used_bytes",
-        "kubelet_volume_stats_capacity_bytes": "capacity_bytes",
-        "kubelet_volume_stats_available_bytes": "available_bytes",
-    }
-    stats: dict[tuple[str, str], dict[str, float]] = {}
-    proxy_path = f"/api/v1/namespaces/{prom_ns}/services/{prom_svc}:{prom_port}/proxy/api/v1/query"
-
-    for prom_metric, field_name in metric_map.items():
-        try:
-            resp = k8s_client.call_api(
-                proxy_path,
-                "GET",
-                query_params=[("query", prom_metric)],
-                response_type="str",
-                _return_http_data_only=True,
-                _request_timeout=5,
-            )
-            payload = json.loads(resp) if isinstance(resp, str) else resp
-            results = (
-                (payload or {}).get("data", {}).get("result", [])
-                if isinstance(payload, dict)
-                else []
-            )
-            for item in results:
-                metric = item.get("metric") or {}
-                ns = metric.get("namespace")
-                pvc = metric.get("persistentvolumeclaim")
-                val_pair = item.get("value") or []
-                if not ns or not pvc or len(val_pair) < 2:
-                    continue
-                try:
-                    val = float(val_pair[1])
-                except (TypeError, ValueError):
-                    continue
-                stats.setdefault((ns, pvc), {})[field_name] = val
-        except Exception as e:
-            logger.debug(f"Failed to query Prometheus metric {prom_metric}: {e}")
-
-    return stats
 
 
 def build_pvs_details(

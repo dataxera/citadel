@@ -5,6 +5,7 @@ from citadel.platform_service.base import (
     PlatformBase,
     PlatformService,
 )
+from citadel.platform_service.overview import ServiceOverviewSpec
 from citadel.fw.service import VALIDATION_MODE
 from sqlmodel import Field
 from typing import Any, Optional, Literal
@@ -43,23 +44,67 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
         return "/platform/pgsql"
 
     @classmethod
-    def immutable_fields(cls) -> list[str]:
-        return super().immutable_fields() + [
-            "storage_size",
+    def storage_size_fields(cls) -> list[str]:
+        """Return storage size fields subject to non-shrinking validation."""
+        return ["storage_size"]
+
+    @classmethod
+    def fieldsets(cls) -> list[dict[str, Any]]:
+        """Return logical form fieldsets/tabs for PostgreSQL cluster configuration."""
+        return [
+            {
+                "id": "general",
+                "label": "General",
+                "description": "Cluster identity, project assignment, and description.",
+                "order": 0,
+                "fields": ["project_id", "name", "title", "description"],
+            },
+            {
+                "id": "resources",
+                "label": "Resources & Scaling",
+                "description": "Replica count, CPU/memory allocations, and Kubernetes placement.",
+                "order": 1,
+                "fields": ["cluster_role", "deployment_method"],
+            },
+            {
+                "id": "storage",
+                "label": "Storage",
+                "description": "Persistent volume size for PostgreSQL data.",
+                "order": 2,
+            },
+            {
+                "id": "backup",
+                "label": "Backup",
+                "description": "Scheduled Barman Cloud object store backups.",
+                "order": 3,
+            },
+            {
+                "id": "networking",
+                "label": "Networking & Pooling",
+                "description": "PgBouncer connection pooling and external LoadBalancer exposure.",
+                "order": 4,
+            },
         ]
 
     @classmethod
     def widgets(cls) -> dict[str, Any]:
         return {
             **super().widgets(),
-            "instances": {"order": 10, "type": "range", "min": 1, "max": 9, "step": 2},
-
+            "instances": {
+                "order": 10,
+                "type": "range",
+                "min": 1,
+                "max": 9,
+                "step": 2,
+                "fieldset": "resources",
+            },
             "cpu_request": {
                 "order": 11,
                 "type": "range",
                 "min": 0.5,
                 "max": 16,
                 "step": 0.5,
+                "fieldset": "resources",
             },
             "cpu_limit": {
                 "order": 12,
@@ -67,6 +112,7 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
                 "min": 0.5,
                 "max": 16,
                 "step": 0.5,
+                "fieldset": "resources",
             },
             "mem_request": {
                 "order": 13,
@@ -75,6 +121,7 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
                 "max": 64,
                 "step": 1,
                 "label": "Memory Request (Gi)",
+                "fieldset": "resources",
             },
             "mem_limit": {
                 "order": 14,
@@ -83,13 +130,18 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
                 "max": 64,
                 "step": 1,
                 "label": "Memory Limit (Gi)",
+                "fieldset": "resources",
             },
-            "storage_size": {"order": 15},
-            "enable_backup": {"order": 16, "type": "boolean"},
-            "backup_schedule": {"order": 17, "label": "Backup Schedule (Cron)"},
-            "backup_destination": {"order": 18},
-            "backup_retention_policy": {"order": 19},
-            "s3_storage_id": {"order": 20},
+            "storage_size": {"order": 15, "fieldset": "storage"},
+            "enable_backup": {"order": 16, "type": "boolean", "fieldset": "backup"},
+            "backup_schedule": {
+                "order": 17,
+                "label": "Backup Schedule (Cron)",
+                "fieldset": "backup",
+            },
+            "backup_destination": {"order": 18, "fieldset": "backup"},
+            "backup_retention_policy": {"order": 19, "fieldset": "backup"},
+            "s3_storage_id": {"order": 20, "fieldset": "backup"},
             "pgbouncer_pool_mode": {
                 "order": 25,
                 "label": "PgBouncer Pool Mode",
@@ -99,6 +151,7 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
                     {"label": "Session", "value": "session"},
                     {"label": "Statement", "value": "statement"},
                 ],
+                "fieldset": "networking",
             },
             "pgbouncer_pool_size": {
                 "order": 26,
@@ -107,11 +160,13 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
                 "min": 10,
                 "max": 500,
                 "step": 10,
+                "fieldset": "networking",
             },
             "enable_loadbalancer": {
                 "order": 27,
                 "type": "boolean",
                 "label": "Enable Load Balancer",
+                "fieldset": "networking",
             },
         }
 
@@ -209,6 +264,28 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
             return {"status": "success", "restarted": restarted}
 
         return await asyncio.to_thread(_restart)
+
+    async def overview_spec(self, model: PgSqlPlatform) -> ServiceOverviewSpec:
+        """Return CNPG and PgBouncer Kubernetes selectors for PostgreSQL overview."""
+        service_names = [
+            f"{model.name}-rw",
+            f"{model.name}-ro",
+            f"{model.name}-r",
+            f"{model.name}-pooler-rw",
+        ]
+        if model.enable_loadbalancer:
+            service_names.append(f"{model.name}-pgbouncer-lb")
+
+        return ServiceOverviewSpec(
+            pod_label_selectors=[
+                f"cnpg.io/cluster={model.name}",
+                f"cnpg.io/poolerName={model.name}-pooler-rw",
+            ],
+            service_names=service_names,
+            pvc_label_selectors=[f"cnpg.io/cluster={model.name}"],
+            discover_from_argocd=True,
+            alert_match_names=[model.name, f"{model.name}-pooler-rw"],
+        )
 
 
 

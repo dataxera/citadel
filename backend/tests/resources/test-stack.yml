@@ -247,6 +247,9 @@ configuration:
         webhook_certgen:
           repository: test.registry/jkroepke/kube-webhook-certgen
           tag: "1.99.1"
+        alertmanager:
+          repository: test.registry/prometheus/alertmanager
+          tag: "v0.99.0"
     citadel_project_integrations:
       package_type: helm
       charts:

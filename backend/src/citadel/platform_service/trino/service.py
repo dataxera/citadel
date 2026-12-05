@@ -60,6 +60,48 @@ class TrinoPlatformService(PlatformService[TrinoPlatform]):
         return ["internal_shared_secret", "admin_password"]
 
     @classmethod
+    def fieldsets(cls) -> list[dict[str, Any]]:
+        """Return logical form fieldsets/tabs for Trino configuration."""
+        return [
+            {
+                "id": "general",
+                "label": "General",
+                "description": "Cluster identity and project assignment.",
+                "order": 0,
+                "fields": ["project_id", "name", "title"],
+            },
+            {
+                "id": "resources",
+                "label": "Resources & Scaling",
+                "description": "Worker replicas, CPU/memory allocations, and Kubernetes placement.",
+                "order": 1,
+                "fields": [
+                    "cluster_role",
+                    "deployment_method",
+                    "replica_count",
+                    "cpu_request",
+                    "cpu_limit",
+                    "mem_request",
+                    "mem_limit",
+                ],
+            },
+            {
+                "id": "catalogs",
+                "label": "Catalogs & Sources",
+                "description": "Connected Hive Metastores and external database sources.",
+                "order": 2,
+                "fields": ["hms_ids", "database_source_ids"],
+            },
+            {
+                "id": "security",
+                "label": "Access Control",
+                "description": "Trino catalog and schema access control rules.",
+                "order": 3,
+                "fields": ["rules"],
+            },
+        ]
+
+    @classmethod
     def widgets(cls) -> dict[str, Any]:
         return {
             **super().widgets(),

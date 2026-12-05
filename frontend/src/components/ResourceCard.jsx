@@ -72,10 +72,10 @@ const ResourceCard = ({
                         )}
                     </div>
                 </div>
-                <div className="flex flex-col items-end gap-2">
+                <div className="flex flex-col items-end gap-2 shrink-0">
                     {status && <StatusBadge status={status} />}
                     {(onEdit || onDelete) && (
-                        <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <div className="flex items-center gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
                             {onEdit && (
                                 <button
                                     onClick={(e) => {

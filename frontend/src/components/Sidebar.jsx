@@ -29,6 +29,8 @@ import {
     Network,
     Users,
     Mail,
+    X,
+    ArrowUpCircle,
 } from 'lucide-react';
 import { cn } from '../utils/cn';
 import { useAuth } from '../providers/AuthProvider';
@@ -41,6 +43,7 @@ const NAV_ITEMS = [
 
 const ADMIN_ITEMS = [
     { name: 'Users', to: '/users', icon: Users },
+    { name: 'System Updates', to: '/system/updates', icon: ArrowUpCircle },
 ];
 
 const ENVIRONMENT_ITEMS = [
@@ -76,58 +79,82 @@ const INFRA_ITEMS = [
     { name: 'Custom Apps', to: '/platform/custom-app', icon: Box },
 ];
 
-const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, onNavItemClick }) => {
+const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, isMobileOpen = false, onCloseMobile, onNavItemClick }) => {
     const { user, brandName, brandLogo, brandBgColor } = useAuth();
     const location = useLocation();
     const sidebarBg = darkMode ? "bg-[#0c0e12]" : "bg-white";
     const borderCol = darkMode ? "border-slate-800" : "border-slate-200";
+    const effectiveCollapsed = isCollapsed && !isMobileOpen;
 
     const handleClick = (to) => {
         if (location.pathname === to) {
             onNavItemClick?.();
         }
+        onCloseMobile?.();
     };
 
     return (
-        <aside className={cn(
-            "border-r flex flex-col fixed h-full z-[70] transition-all duration-300 ease-in-out",
-            isCollapsed ? "w-20" : "w-[266px]",
-            sidebarBg,
-            borderCol
-        )}>
+        <>
+            {isMobileOpen && (
+                <div
+                    className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[65] md:hidden"
+                    onClick={onCloseMobile}
+                    aria-hidden="true"
+                />
+            )}
+            <aside className={cn(
+                "border-r flex flex-col fixed h-full z-[70] transition-all duration-300 ease-in-out",
+                isMobileOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0",
+                effectiveCollapsed ? "w-[266px] md:w-20" : "w-[266px]",
+                sidebarBg,
+                borderCol
+            )}>
             <div className={cn("h-[81px] border-b flex items-center transition-all duration-300",
                 borderCol,
-                isCollapsed ? "justify-center px-0" : "px-6 gap-3"
+                effectiveCollapsed ? "justify-between px-6 md:justify-center md:px-0" : "px-6 gap-3 justify-between"
             )}>
-                <div 
-                    className="w-12 h-12 bg-blue-600 rounded-xl flex items-center justify-center shrink-0 shadow-lg shadow-blue-600/20 overflow-hidden"
-                    style={brandBgColor ? { backgroundColor: brandBgColor, boxShadow: `0 10px 15px -3px ${brandBgColor}33` } : {}}
-                >
-                    {brandLogo ? (
-                        <div 
-                            className="w-9 h-9 text-white flex items-center justify-center svg-container [&>svg]:w-full [&>svg]:h-full [&>svg]:stroke-current" 
-                            dangerouslySetInnerHTML={{ __html: brandLogo }} 
-                        />
-                    ) : (
-                        <Layers className="text-white" size={28} />
+                <div className="flex items-center gap-3 min-w-0">
+                    <div 
+                        className="w-12 h-12 bg-blue-600 rounded-xl flex items-center justify-center shrink-0 shadow-lg shadow-blue-600/20 overflow-hidden"
+                        style={brandBgColor ? { backgroundColor: brandBgColor, boxShadow: `0 10px 15px -3px ${brandBgColor}33` } : {}}
+                    >
+                        {brandLogo ? (
+                            <div 
+                                className="w-9 h-9 text-white flex items-center justify-center svg-container [&>svg]:w-full [&>svg]:h-full [&>svg]:stroke-current" 
+                                dangerouslySetInnerHTML={{ __html: brandLogo }} 
+                            />
+                        ) : (
+                            <Layers className="text-white" size={28} />
+                        )}
+                    </div>
+                    {!effectiveCollapsed && (
+                        <h1 className={cn(
+                            "text-[1.65rem] font-bold tracking-tight whitespace-nowrap overflow-hidden transition-opacity duration-300",
+                            darkMode ? 'text-white' : 'text-slate-900'
+                        )}>
+                            {brandName}
+                        </h1>
                     )}
                 </div>
-                {!isCollapsed && (
-                    <h1 className={cn(
-                        "text-[1.65rem] font-bold tracking-tight whitespace-nowrap overflow-hidden transition-opacity duration-300",
-                        darkMode ? 'text-white' : 'text-slate-900'
-                    )}>
-                        {brandName}
-                    </h1>
+                {onCloseMobile && (
+                    <button
+                        type="button"
+                        onClick={onCloseMobile}
+                        aria-label="Close navigation menu"
+                        className="p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 md:hidden shrink-0"
+                    >
+                        <X size={20} />
+                    </button>
                 )}
             </div>
 
 
-            {/* Toggle Button */}
+            {/* Desktop Toggle Button */}
             <button
                 onClick={toggleSidebar}
+                aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
                 className={cn(
-                    "absolute -right-4 top-[28px] w-8 h-8 rounded-full border bg-white dark:bg-slate-900 flex items-center justify-center text-slate-500 hover:text-blue-500 transition-colors z-50 shadow-sm",
+                    "hidden md:flex absolute -right-4 top-[28px] w-8 h-8 rounded-full border bg-white dark:bg-slate-900 items-center justify-center text-slate-500 hover:text-blue-500 transition-colors z-50 shadow-sm",
                     darkMode ? "border-slate-700" : "border-slate-200"
                 )}
             >
@@ -136,27 +163,27 @@ const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, onNavItemClick }) => {
 
             <nav className="flex-1 p-4 space-y-1 overflow-y-auto overflow-x-hidden">
                 {NAV_ITEMS.map((item) => (
-                    <Tooltip key={item.to} content={item.name} disabled={!isCollapsed} side="right">
+                    <Tooltip key={item.to} content={item.name} disabled={!effectiveCollapsed} side="right">
                         <NavLink
                             to={item.to}
                             onClick={() => handleClick(item.to)}
                             className={({ isActive }) => cn(
                                 "dxc-nav-item flex items-center transition-all duration-200",
-                                isCollapsed ? "justify-center p-2 rounded-lg" : "px-3 py-2 rounded-lg gap-3",
+                                effectiveCollapsed ? "justify-center p-2 rounded-lg" : "px-3 py-2 rounded-lg gap-3",
                                 isActive
                                     ? 'bg-blue-600/10 text-blue-400 border border-blue-500/20'
                                     : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 border border-transparent'
                             )}
                         >
                             <item.icon size={20} className="shrink-0" />
-                            {!isCollapsed && <span className="whitespace-nowrap overflow-hidden">{item.name}</span>}
+                            {!effectiveCollapsed && <span className="whitespace-nowrap overflow-hidden">{item.name}</span>}
                         </NavLink>
                     </Tooltip>
                 ))}
 
                 {/* Environment Section */}
-                <div className={cn("transition-all duration-300", isCollapsed ? "py-4 flex justify-center" : "pt-2 pb-2")}>
-                    {isCollapsed ? (
+                <div className={cn("transition-all duration-300", effectiveCollapsed ? "py-4 flex justify-center" : "pt-2 pb-2")}>
+                    {effectiveCollapsed ? (
                         <div className="w-8 h-px bg-slate-200 dark:bg-slate-800" />
                     ) : (
                         <div className="dxc-sidebar-section">Environment</div>
@@ -164,27 +191,27 @@ const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, onNavItemClick }) => {
                 </div>
 
                 {ENVIRONMENT_ITEMS.map((item) => (
-                    <Tooltip key={item.to} content={item.name} disabled={!isCollapsed} side="right">
+                    <Tooltip key={item.to} content={item.name} disabled={!effectiveCollapsed} side="right">
                         <NavLink
                             to={item.to}
                             onClick={() => handleClick(item.to)}
                             className={({ isActive }) => cn(
                                 "dxc-nav-item flex items-center transition-all duration-200",
-                                isCollapsed ? "justify-center p-2 rounded-lg" : "px-3 py-2 rounded-lg gap-3",
+                                effectiveCollapsed ? "justify-center p-2 rounded-lg" : "px-3 py-2 rounded-lg gap-3",
                                 isActive
                                     ? 'bg-blue-600/10 text-blue-400 border border-blue-500/20'
                                     : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 border border-transparent'
                             )}
                         >
                             <item.icon size={20} className="shrink-0" />
-                            {!isCollapsed && <span className="whitespace-nowrap overflow-hidden">{item.name}</span>}
+                            {!effectiveCollapsed && <span className="whitespace-nowrap overflow-hidden">{item.name}</span>}
                         </NavLink>
                     </Tooltip>
                 ))}
 
                 {/* Connectivity Section */}
-                <div className={cn("transition-all duration-300", isCollapsed ? "py-4 flex justify-center" : "pt-2 pb-2")}>
-                    {isCollapsed ? (
+                <div className={cn("transition-all duration-300", effectiveCollapsed ? "py-4 flex justify-center" : "pt-2 pb-2")}>
+                    {effectiveCollapsed ? (
                         <div className="w-8 h-px bg-slate-200 dark:bg-slate-800" />
                     ) : (
                         <div className="dxc-sidebar-section">Connectivity</div>
@@ -192,27 +219,27 @@ const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, onNavItemClick }) => {
                 </div>
 
                 {CONNECTIVITY_ITEMS.map((item) => (
-                    <Tooltip key={item.to} content={item.name} disabled={!isCollapsed} side="right">
+                    <Tooltip key={item.to} content={item.name} disabled={!effectiveCollapsed} side="right">
                         <NavLink
                             to={item.to}
                             onClick={() => handleClick(item.to)}
                             className={({ isActive }) => cn(
                                 "dxc-nav-item flex items-center transition-all duration-200",
-                                isCollapsed ? "justify-center p-2 rounded-lg" : "px-3 py-2 rounded-lg gap-3",
+                                effectiveCollapsed ? "justify-center p-2 rounded-lg" : "px-3 py-2 rounded-lg gap-3",
                                 isActive
                                     ? 'bg-blue-600/10 text-blue-400 border border-blue-500/20'
                                     : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 border border-transparent'
                             )}
                         >
                             <item.icon size={20} className="shrink-0" />
-                            {!isCollapsed && <span className="whitespace-nowrap overflow-hidden">{item.name}</span>}
+                            {!effectiveCollapsed && <span className="whitespace-nowrap overflow-hidden">{item.name}</span>}
                         </NavLink>
                     </Tooltip>
                 ))}
 
                 {/* Data Sources Section */}
-                <div className={cn("transition-all duration-300", isCollapsed ? "py-4 flex justify-center" : "pt-2 pb-2")}>
-                    {isCollapsed ? (
+                <div className={cn("transition-all duration-300", effectiveCollapsed ? "py-4 flex justify-center" : "pt-2 pb-2")}>
+                    {effectiveCollapsed ? (
                         <div className="w-8 h-px bg-slate-200 dark:bg-slate-800" />
                     ) : (
                         <div className="dxc-sidebar-section">Data Sources</div>
@@ -220,27 +247,27 @@ const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, onNavItemClick }) => {
                 </div>
 
                 {DATA_SOURCE_ITEMS.map((item) => (
-                    <Tooltip key={item.to} content={item.name} disabled={!isCollapsed} side="right">
+                    <Tooltip key={item.to} content={item.name} disabled={!effectiveCollapsed} side="right">
                         <NavLink
                             to={item.to}
                             onClick={() => handleClick(item.to)}
                             className={({ isActive }) => cn(
                                 "dxc-nav-item flex items-center transition-all duration-200",
-                                isCollapsed ? "justify-center p-2 rounded-lg" : "px-3 py-2 rounded-lg gap-3",
+                                effectiveCollapsed ? "justify-center p-2 rounded-lg" : "px-3 py-2 rounded-lg gap-3",
                                 isActive
                                     ? 'bg-blue-600/10 text-blue-400 border border-blue-500/20'
                                     : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 border border-transparent'
                             )}
                         >
                             <item.icon size={20} className="shrink-0" />
-                            {!isCollapsed && <span className="whitespace-nowrap overflow-hidden">{item.name}</span>}
+                            {!effectiveCollapsed && <span className="whitespace-nowrap overflow-hidden">{item.name}</span>}
                         </NavLink>
                     </Tooltip>
                 ))}
 
                 {/* Infrastructure Section */}
-                <div className={cn("transition-all duration-300", isCollapsed ? "py-4 flex justify-center" : "pt-6 pb-2")}>
-                    {isCollapsed ? (
+                <div className={cn("transition-all duration-300", effectiveCollapsed ? "py-4 flex justify-center" : "pt-6 pb-2")}>
+                    {effectiveCollapsed ? (
                         <div className="w-8 h-px bg-slate-200 dark:bg-slate-800" />
                     ) : (
                         <div className="dxc-sidebar-section">Infrastructure</div>
@@ -248,20 +275,20 @@ const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, onNavItemClick }) => {
                 </div>
 
                 {INFRA_ITEMS.map((item) => (
-                    <Tooltip key={item.to} content={item.name} disabled={!isCollapsed} side="right">
+                    <Tooltip key={item.to} content={item.name} disabled={!effectiveCollapsed} side="right">
                         <NavLink
                             to={item.to}
                             onClick={() => handleClick(item.to)}
                             className={({ isActive }) => cn(
                                 "dxc-nav-item flex items-center transition-all duration-200",
-                                isCollapsed ? "justify-center p-2 rounded-lg" : "px-3 py-2 rounded-lg gap-3",
+                                effectiveCollapsed ? "justify-center p-2 rounded-lg" : "px-3 py-2 rounded-lg gap-3",
                                 isActive
                                     ? 'bg-blue-600/10 text-blue-400 border border-blue-500/20'
                                     : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 border border-transparent'
                             )}
                         >
                             <item.icon size={20} className="shrink-0" />
-                            {!isCollapsed && <span className="whitespace-nowrap overflow-hidden">{item.name}</span>}
+                            {!effectiveCollapsed && <span className="whitespace-nowrap overflow-hidden">{item.name}</span>}
                         </NavLink>
                     </Tooltip>
                 ))}
@@ -269,8 +296,8 @@ const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, onNavItemClick }) => {
                 {user?.is_superadmin && (
                     <>
                         {/* Administration Section */}
-                        <div className={cn("transition-all duration-300", isCollapsed ? "py-4 flex justify-center" : "pt-6 pb-2")}>
-                            {isCollapsed ? (
+                        <div className={cn("transition-all duration-300", effectiveCollapsed ? "py-4 flex justify-center" : "pt-6 pb-2")}>
+                            {effectiveCollapsed ? (
                                 <div className="w-8 h-px bg-slate-200 dark:bg-slate-800" />
                             ) : (
                                 <div className="dxc-sidebar-section">Administration</div>
@@ -278,20 +305,20 @@ const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, onNavItemClick }) => {
                         </div>
 
                         {ADMIN_ITEMS.map((item) => (
-                            <Tooltip key={item.to} content={item.name} disabled={!isCollapsed} side="right">
+                            <Tooltip key={item.to} content={item.name} disabled={!effectiveCollapsed} side="right">
                                 <NavLink
                                     to={item.to}
                                     onClick={() => handleClick(item.to)}
                                     className={({ isActive }) => cn(
                                         "dxc-nav-item flex items-center transition-all duration-200",
-                                        isCollapsed ? "justify-center p-2 rounded-lg" : "px-3 py-2 rounded-lg gap-3",
+                                        effectiveCollapsed ? "justify-center p-2 rounded-lg" : "px-3 py-2 rounded-lg gap-3",
                                         isActive
                                             ? 'bg-blue-600/10 text-blue-400 border border-blue-500/20'
                                             : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 border border-transparent'
                                     )}
                                 >
                                     <item.icon size={20} className="shrink-0" />
-                                    {!isCollapsed && <span className="whitespace-nowrap overflow-hidden">{item.name}</span>}
+                                    {!effectiveCollapsed && <span className="whitespace-nowrap overflow-hidden">{item.name}</span>}
                                 </NavLink>
                             </Tooltip>
                         ))}
@@ -302,9 +329,10 @@ const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, onNavItemClick }) => {
             <UserProfilePanel
                 user={user}
                 darkMode={darkMode}
-                isCollapsed={isCollapsed}
+                isCollapsed={effectiveCollapsed}
             />
         </aside>
+        </>
     );
 };
 
