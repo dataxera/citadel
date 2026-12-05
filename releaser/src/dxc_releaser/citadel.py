@@ -29,7 +29,11 @@ class CitadelReleaser(BaseReleaser):
             )
 
         current_chart_version = self.get_chart_version(CHART_FILE)
-        recommended_chart_version = current_chart_version.replace("-alpha", "")
+        recommended_chart_version = (
+            current_chart_version.replace("-alpha", "")
+            if "-alpha" in current_chart_version
+            else self.bump_version_patch(current_chart_version)
+        )
         new_chart_version = self.prompt(
             f"Enter chart version to release [{recommended_chart_version}]: ",
             default=recommended_chart_version,

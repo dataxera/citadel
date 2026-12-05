@@ -235,3 +235,24 @@ class TestCitadelChartPackagingAndPush:
         releaser.post(version="0.2.2")
 
         assert ("0.2.1-alpha", "0.2.3-alpha") in chart_updates
+
+    def test_citadel_prep_bumps_chart_version_when_not_alpha(self, monkeypatch):
+        from dxc_releaser.citadel import CitadelReleaser
+
+        releaser = CitadelReleaser(dry_run=True, yes=True, force=True)
+        monkeypatch.setattr(releaser, "ensure_clean_working_tree", lambda **kw: None)
+        monkeypatch.setattr(releaser, "get_version", lambda *a, **kw: "0.2.2-alpha")
+        monkeypatch.setattr(releaser, "get_chart_version", lambda *a, **kw: "0.2.0")
+        monkeypatch.setattr(releaser, "set_version", lambda *a, **kw: None)
+        monkeypatch.setattr(releaser, "run_command", lambda *a, **kw: True)
+
+        chart_updates = []
+        monkeypatch.setattr(
+            releaser,
+            "update_chart",
+            lambda path, version=None, app_version=None: chart_updates.append((version, app_version)),
+        )
+
+        releaser.prep()
+
+        assert ("0.2.1", "0.2.2") in chart_updates
