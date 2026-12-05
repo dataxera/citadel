@@ -3,7 +3,7 @@ name: citadel
 description: A Helm chart for Citadel - Management tool for deploying data platform components on Kubernetes.
 type: application
 version: 0.2.0
-appVersion: "0.2.1-alpha"
+appVersion: "0.2.1"
 dependencies:
   - name: valkey
     version: 0.9.3
