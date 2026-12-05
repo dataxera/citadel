@@ -62,8 +62,7 @@ const SystemUpdatesPage = () => {
     const [status, setStatus] = useState(null);
     const [loading, setLoading] = useState(true);
     const [checking, setChecking] = useState(false);
-    const [savingChannel, setSavingChannel] = useState(false);
-    const [draftChannel, setDraftChannel] = useState('stable');
+    const [savingChannel, setSavingChannel] = useState(null);
     const [selectedVersion, setSelectedVersion] = useState('');
     const [confirmOpen, setConfirmOpen] = useState(false);
     const [logsModal, setLogsModal] = useState({ open: false, jobName: '', logs: '', loading: false });
@@ -75,9 +74,6 @@ const SystemUpdatesPage = () => {
         try {
             const data = await systemUpdateApi.getStatus();
             setStatus(data);
-            if (data?.config?.channel) {
-                setDraftChannel(data.config.channel);
-            }
             if (data?.latest_release?.version) {
                 setSelectedVersion((prev) => prev || data.latest_release.version);
             }
@@ -125,12 +121,16 @@ const SystemUpdatesPage = () => {
         }
     };
 
-    const handleSaveChannel = async () => {
-        if (!draftChannel || draftChannel === status?.config?.channel || savingChannel) return;
-        setSavingChannel(true);
+    const handleChannelChange = async (newChannel) => {
+        const previousChannel = status?.config?.channel;
+        if (!newChannel || newChannel === previousChannel || savingChannel) return;
+        setSavingChannel(newChannel);
         setFeedback(null);
+        setStatus((prev) =>
+            prev ? { ...prev, config: { ...prev.config, channel: newChannel } } : prev
+        );
         try {
-            const updated = await systemUpdateApi.updateSettings(draftChannel);
+            const updated = await systemUpdateApi.updateSettings(newChannel);
             setStatus((prev) =>
                 prev
                     ? {
@@ -150,16 +150,20 @@ const SystemUpdatesPage = () => {
                       }
                     : prev
             );
-            setDraftChannel(updated.channel || draftChannel);
             setSelectedVersion(updated.latest_release?.version || '');
-            setFeedback({ type: 'success', text: `Release channel updated to ${updated.channel || draftChannel}.` });
+            setFeedback({ type: 'success', text: `Release channel updated to ${updated.channel || newChannel}.` });
         } catch (err) {
+            setStatus((prev) =>
+                prev && previousChannel
+                    ? { ...prev, config: { ...prev.config, channel: previousChannel } }
+                    : prev
+            );
             setFeedback({
                 type: 'error',
                 text: err?.response?.data?.detail || err?.message || 'Failed to update channel.',
             });
         } finally {
-            setSavingChannel(false);
+            setSavingChannel(null);
         }
     };
 
@@ -407,58 +411,27 @@ const SystemUpdatesPage = () => {
 
                         {/* Release Channel Settings */}
                         <div className={cn('p-6 rounded-2xl border space-y-4', cardBg)}>
-                            <div className="flex flex-wrap items-center justify-between gap-3">
-                                <div>
-                                    <h3 className="text-base font-bold">Release Channel</h3>
-                                    <p className="text-xs text-slate-400 mt-0.5">
-                                        Upgrades are always manual. Intermediate non-GA patches and pre-releases are excluded from Stable (GA).
-                                    </p>
-                                </div>
-                                {user?.is_superadmin && (
-                                    <div className="flex items-center gap-2">
-                                        {draftChannel !== status?.config?.channel && (
-                                            <button
-                                                type="button"
-                                                disabled={savingChannel}
-                                                onClick={() => setDraftChannel(status?.config?.channel || 'stable')}
-                                                className={cn(
-                                                    'px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all',
-                                                    darkMode
-                                                        ? 'border-slate-700 text-slate-300 hover:bg-slate-800'
-                                                        : 'border-slate-300 text-slate-700 hover:bg-slate-100'
-                                                )}
-                                            >
-                                                Reset
-                                            </button>
-                                        )}
-                                        <button
-                                            type="button"
-                                            id="btn-save-channel"
-                                            disabled={savingChannel || draftChannel === status?.config?.channel}
-                                            onClick={handleSaveChannel}
-                                            className="px-4 py-1.5 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5 transition-all"
-                                        >
-                                            {savingChannel && <Loader2 size={14} className="animate-spin" />}
-                                            Save Channel
-                                        </button>
-                                    </div>
-                                )}
+                            <div>
+                                <h3 className="text-base font-bold">Release Channel</h3>
+                                <p className="text-xs text-slate-400 mt-0.5">
+                                    Upgrades are always manual. Intermediate non-GA patches and pre-releases are excluded from Stable (GA).
+                                </p>
                             </div>
                             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3" role="radiogroup" aria-label="Release Channel">
                                 {CHANNEL_OPTIONS.map((opt) => {
-                                    const selected = draftChannel === opt.value;
-                                    const isSaved = status?.config?.channel === opt.value;
+                                    const active = status?.config?.channel === opt.value;
+                                    const isSavingThis = savingChannel === opt.value;
                                     return (
                                         <button
                                             key={opt.value}
                                             type="button"
                                             role="radio"
-                                            aria-checked={selected}
-                                            disabled={!user?.is_superadmin || savingChannel}
-                                            onClick={() => setDraftChannel(opt.value)}
+                                            aria-checked={active}
+                                            disabled={!user?.is_superadmin || Boolean(savingChannel)}
+                                            onClick={() => handleChannelChange(opt.value)}
                                             className={cn(
                                                 'flex flex-col items-start justify-start text-left p-4 rounded-xl border transition-all cursor-pointer select-none',
-                                                selected
+                                                active
                                                     ? 'border-blue-500 bg-blue-500/10 ring-1 ring-blue-500/30'
                                                     : darkMode
                                                         ? 'border-slate-800 hover:border-slate-600 bg-slate-950/40'
@@ -467,22 +440,19 @@ const SystemUpdatesPage = () => {
                                             )}
                                         >
                                             <div className="w-full font-semibold text-sm flex items-center justify-between gap-2">
-                                                <span className="flex items-center gap-2">
-                                                    {opt.label}
-                                                    {isSaved && (
-                                                        <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
-                                                            Current
-                                                        </span>
-                                                    )}
-                                                </span>
-                                                <span
-                                                    className={cn(
-                                                        'w-4 h-4 rounded-full border flex items-center justify-center shrink-0',
-                                                        selected ? 'border-blue-500 bg-blue-500' : 'border-slate-600'
-                                                    )}
-                                                >
-                                                    {selected && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
-                                                </span>
+                                                <span>{opt.label}</span>
+                                                {isSavingThis ? (
+                                                    <Loader2 size={15} className="animate-spin text-blue-500 shrink-0" />
+                                                ) : (
+                                                    <span
+                                                        className={cn(
+                                                            'w-4 h-4 rounded-full border flex items-center justify-center shrink-0',
+                                                            active ? 'border-blue-500 bg-blue-500' : 'border-slate-600'
+                                                        )}
+                                                    >
+                                                        {active && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                                                    </span>
+                                                )}
                                             </div>
                                             <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">{opt.description}</p>
                                         </button>
