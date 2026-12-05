@@ -45,8 +45,29 @@ securityContext: {}
 
 service:
   type: NodePort
-  port: 80
+  port: 443
   nodePort: 31280
+
+tls:
+  enabled: true
+  # Optional existing Secret containing tls.crt and tls.key.
+  # When empty and certManager.enabled is true, cert-manager creates <fullname>-tls.
+  secretName: ""
+  # Additional DNS SANs to include in the certificate
+  dnsNames: []
+  # Additional IP SANs to include in the certificate (e.g., node IP)
+  ipAddresses: []
+  duration: "8760h"
+  renewBefore: "720h"
+  certManager:
+    enabled: true
+    # Create a namespace-scoped self-signed CA + CA Issuer
+    createIssuer: true
+    # Set existingIssuer to use an existing Issuer or ClusterIssuer instead
+    existingIssuer: ""
+    existingIssuerKind: "Issuer"
+    caDuration: "43800h"
+    caRenewBefore: "8760h"
 
 # Gateway API (gateway.networking.k8s.io/v1)
 gateway:

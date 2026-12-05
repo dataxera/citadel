@@ -60,10 +60,11 @@ COPY --from=frontend-builder /app/dist /usr/share/nginx/html
 
 # Copy configurations
 COPY container/nginx.conf /etc/nginx/nginx.conf
+COPY container/nginx-tls.conf /etc/nginx/nginx-tls.conf
 COPY container/start.sh /app/start.sh
 RUN chmod +x /app/start.sh && \
     chown app:app /app/start.sh /usr/share/nginx/html
 
 USER app
-EXPOSE 8080
+EXPOSE 8080 8443
 CMD ["/app/start.sh"]

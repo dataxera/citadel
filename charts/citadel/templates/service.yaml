@@ -8,9 +8,9 @@ spec:
   type: {{ .Values.service.type }}
   ports:
     - port: {{ .Values.service.port }}
-      targetPort: 8080
+      targetPort: {{ ternary 8443 8080 .Values.tls.enabled }}
       protocol: TCP
-      name: http
+      name: {{ ternary "https" "http" .Values.tls.enabled }}
       {{- if and (eq .Values.service.type "NodePort") .Values.service.nodePort }}
       nodePort: {{ .Values.service.nodePort }}
       {{- end }}
