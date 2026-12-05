@@ -42,28 +42,28 @@ const NAV_ITEMS = [
 ];
 
 const ADMIN_ITEMS = [
+    { name: 'LDAP Configs', to: '/ldap-configs', icon: ShieldCheck },
+    { name: 'SMTP Configs', to: '/smtp-configs', icon: Mail },
+    { name: 'Stacks', to: '/stacks', icon: Layers },
+    { name: 'S3 Storages', to: '/s3-storages', icon: HardDrive },
+    { name: 'SSH Keys', to: '/ssh-keys', icon: Key },
+    { name: 'Git Repositories', to: '/git-repos', icon: GitBranch },
+    { name: 'Container Registry', to: '/container-registries', icon: Layers },
+    { name: 'Trusted Certificates', to: '/trusted-certs', icon: ShieldCheck },
+];
+
+const SUPERADMIN_ITEMS = [
     { name: 'Users', to: '/users', icon: Users },
     { name: 'System Updates', to: '/system/updates', icon: ArrowUpCircle },
 ];
 
 const ENVIRONMENT_ITEMS = [
     { name: 'K8s Clusters', to: '/k8s_clusters', icon: Server },
-    { name: 'LDAP Configs', to: '/ldap-configs', icon: ShieldCheck },
-    { name: 'SMTP Configs', to: '/smtp-configs', icon: Mail },
     { name: 'Projects', to: '/projects', icon: Briefcase },
-    { name: 'Stacks', to: '/stacks', icon: Layers },
 ];
 
 const DATA_SOURCE_ITEMS = [
     { name: 'Database Sources', to: '/database-sources', icon: Database },
-];
-
-const CONNECTIVITY_ITEMS = [
-    { name: 'S3 Storages', to: '/s3-storages', icon: HardDrive },
-    { name: 'SSH Keys', to: '/ssh-keys', icon: Key },
-    { name: 'Git Repositories', to: '/git-repos', icon: GitBranch },
-    { name: 'Container Registry', to: '/container-registries', icon: Layers },
-    { name: 'Trusted Certificates', to: '/trusted-certs', icon: ShieldCheck },
 ];
 
 
@@ -209,34 +209,6 @@ const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, isMobileOpen = false, o
                     </Tooltip>
                 ))}
 
-                {/* Connectivity Section */}
-                <div className={cn("transition-all duration-300", effectiveCollapsed ? "py-4 flex justify-center" : "pt-2 pb-2")}>
-                    {effectiveCollapsed ? (
-                        <div className="w-8 h-px bg-slate-200 dark:bg-slate-800" />
-                    ) : (
-                        <div className="dxc-sidebar-section">Connectivity</div>
-                    )}
-                </div>
-
-                {CONNECTIVITY_ITEMS.map((item) => (
-                    <Tooltip key={item.to} content={item.name} disabled={!effectiveCollapsed} side="right">
-                        <NavLink
-                            to={item.to}
-                            onClick={() => handleClick(item.to)}
-                            className={({ isActive }) => cn(
-                                "dxc-nav-item flex items-center transition-all duration-200",
-                                effectiveCollapsed ? "justify-center p-2 rounded-lg" : "px-3 py-2 rounded-lg gap-3",
-                                isActive
-                                    ? 'bg-blue-600/10 text-blue-400 border border-blue-500/20'
-                                    : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 border border-transparent'
-                            )}
-                        >
-                            <item.icon size={20} className="shrink-0" />
-                            {!effectiveCollapsed && <span className="whitespace-nowrap overflow-hidden">{item.name}</span>}
-                        </NavLink>
-                    </Tooltip>
-                ))}
-
                 {/* Data Sources Section */}
                 <div className={cn("transition-all duration-300", effectiveCollapsed ? "py-4 flex justify-center" : "pt-2 pb-2")}>
                     {effectiveCollapsed ? (
@@ -293,37 +265,52 @@ const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, isMobileOpen = false, o
                     </Tooltip>
                 ))}
 
-                {user?.is_superadmin && (
-                    <>
-                        {/* Administration Section */}
-                        <div className={cn("transition-all duration-300", effectiveCollapsed ? "py-4 flex justify-center" : "pt-6 pb-2")}>
-                            {effectiveCollapsed ? (
-                                <div className="w-8 h-px bg-slate-200 dark:bg-slate-800" />
-                            ) : (
-                                <div className="dxc-sidebar-section">Administration</div>
-                            )}
-                        </div>
+                {/* Administration Section */}
+                <div className={cn("transition-all duration-300", effectiveCollapsed ? "py-4 flex justify-center" : "pt-6 pb-2")}>
+                    {effectiveCollapsed ? (
+                        <div className="w-8 h-px bg-slate-200 dark:bg-slate-800" />
+                    ) : (
+                        <div className="dxc-sidebar-section">Administration</div>
+                    )}
+                </div>
 
-                        {ADMIN_ITEMS.map((item) => (
-                            <Tooltip key={item.to} content={item.name} disabled={!effectiveCollapsed} side="right">
-                                <NavLink
-                                    to={item.to}
-                                    onClick={() => handleClick(item.to)}
-                                    className={({ isActive }) => cn(
-                                        "dxc-nav-item flex items-center transition-all duration-200",
-                                        effectiveCollapsed ? "justify-center p-2 rounded-lg" : "px-3 py-2 rounded-lg gap-3",
-                                        isActive
-                                            ? 'bg-blue-600/10 text-blue-400 border border-blue-500/20'
-                                            : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 border border-transparent'
-                                    )}
-                                >
-                                    <item.icon size={20} className="shrink-0" />
-                                    {!effectiveCollapsed && <span className="whitespace-nowrap overflow-hidden">{item.name}</span>}
-                                </NavLink>
-                            </Tooltip>
-                        ))}
-                    </>
-                )}
+                {ADMIN_ITEMS.map((item) => (
+                    <Tooltip key={item.to} content={item.name} disabled={!effectiveCollapsed} side="right">
+                        <NavLink
+                            to={item.to}
+                            onClick={() => handleClick(item.to)}
+                            className={({ isActive }) => cn(
+                                "dxc-nav-item flex items-center transition-all duration-200",
+                                effectiveCollapsed ? "justify-center p-2 rounded-lg" : "px-3 py-2 rounded-lg gap-3",
+                                isActive
+                                    ? 'bg-blue-600/10 text-blue-400 border border-blue-500/20'
+                                    : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 border border-transparent'
+                            )}
+                        >
+                            <item.icon size={20} className="shrink-0" />
+                            {!effectiveCollapsed && <span className="whitespace-nowrap overflow-hidden">{item.name}</span>}
+                        </NavLink>
+                    </Tooltip>
+                ))}
+
+                {user?.is_superadmin && SUPERADMIN_ITEMS.map((item) => (
+                    <Tooltip key={item.to} content={item.name} disabled={!effectiveCollapsed} side="right">
+                        <NavLink
+                            to={item.to}
+                            onClick={() => handleClick(item.to)}
+                            className={({ isActive }) => cn(
+                                "dxc-nav-item flex items-center transition-all duration-200",
+                                effectiveCollapsed ? "justify-center p-2 rounded-lg" : "px-3 py-2 rounded-lg gap-3",
+                                isActive
+                                    ? 'bg-blue-600/10 text-blue-400 border border-blue-500/20'
+                                    : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 border border-transparent'
+                            )}
+                        >
+                            <item.icon size={20} className="shrink-0" />
+                            {!effectiveCollapsed && <span className="whitespace-nowrap overflow-hidden">{item.name}</span>}
+                        </NavLink>
+                    </Tooltip>
+                ))}
             </nav>
 
             <UserProfilePanel
