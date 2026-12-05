@@ -11,7 +11,7 @@
 
 set -euo pipefail
 
-CITADEL_VERSION="${CITADEL_VERSION:-0.2.0}"
+CITADEL_VERSION="${CITADEL_VERSION:-}"
 CITADEL_NAMESPACE="${CITADEL_NAMESPACE:-citadel}"
 CITADEL_RELEASE="${CITADEL_RELEASE:-citadel}"
 CITADEL_CHART_OCI="${CITADEL_CHART_OCI:-oci://ghcr.io/dataxera/citadel/charts/citadel}"
@@ -21,6 +21,7 @@ CITADEL_SKIP_CNPG="${CITADEL_SKIP_CNPG:-false}"
 CITADEL_BOOTSTRAP_K3S="${CITADEL_BOOTSTRAP_K3S:-auto}"
 CITADEL_VALUES_FILE="${CITADEL_VALUES_FILE:-}"
 CITADEL_CLUSTER="${CITADEL_CLUSTER:-false}"
+CITADEL_ASSUME_YES="${CITADEL_ASSUME_YES:-false}"
 CITADEL_BACKUP_DESTINATION="${CITADEL_BACKUP_DESTINATION:-}"
 CITADEL_BACKUP_ENDPOINT="${CITADEL_BACKUP_ENDPOINT:-}"
 CITADEL_BACKUP_ACCESS_KEY="${CITADEL_BACKUP_ACCESS_KEY:-}"
@@ -35,7 +36,7 @@ Citadel Kubernetes Installer
 Options:
   -n, --namespace <ns>             Kubernetes namespace (default: citadel)
   -r, --release <name>             Helm release name (default: citadel)
-  -v, --version <ver>              Citadel Helm chart version (default: ${CITADEL_VERSION})
+  -v, --version <ver>              Citadel Helm chart version (default: latest release)
       --admin-user <user>          Initial superadmin username (default: admin)
       --admin-password <pass>      Initial superadmin password (auto-generated if omitted)
       --bootstrap-k3s              Install single-node K3s + Helm if not already present
@@ -49,6 +50,7 @@ Options:
       --backup-schedule <cron>     CNPG ScheduledBackup cron (default: "0 0 0 * * *")
       --backup-retention <policy>  Barman backup retention policy (default: 30d)
   -f, --values <file>              Additional Helm values YAML file
+  -y, --yes                        Skip confirmation prompt when using latest detected version
   -h, --help                       Show this help message
 EOF
 }
@@ -87,6 +89,8 @@ while [[ $# -gt 0 ]]; do
       CITADEL_BACKUP_RETENTION="$2"; shift 2 ;;
     -f|--values)
       CITADEL_VALUES_FILE="$2"; shift 2 ;;
+    -y|--yes)
+      CITADEL_ASSUME_YES="true"; shift ;;
     -h|--help)
       usage; exit 0 ;;
     *)
@@ -98,6 +102,16 @@ done
 
 log() { echo "[citadel-install] $*"; }
 err() { echo "[citadel-install] ERROR: $*" >&2; exit 1; }
+
+resolve_latest_version() {
+  local latest=""
+  latest=$(helm show chart "$CITADEL_CHART_OCI" 2>/dev/null \
+    | grep -m1 '^version:' \
+    | sed -E "s/^version:[[:space:]]*[\"']?([^\"'[:space:]]+)[\"']?/\1/" || true)
+
+  [[ -n "$latest" ]] || err "Unable to determine the latest Citadel chart version from ${CITADEL_CHART_OCI}. Set CITADEL_VERSION or pass --version <ver>."
+  echo "$latest"
+}
 
 SUDO=""
 if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
@@ -147,6 +161,27 @@ fi
 
 command -v kubectl >/dev/null 2>&1 || err "kubectl is required. Pass --bootstrap-k3s on Linux or install kubectl from https://kubernetes.io/docs/tasks/tools/"
 command -v helm >/dev/null 2>&1 || err "helm (v3.14+) is required. Install it from https://helm.sh/docs/intro/install/"
+
+if [[ -z "$CITADEL_VERSION" ]]; then
+  log "CITADEL_VERSION is not set. Checking latest chart version from ${CITADEL_CHART_OCI}..."
+  CITADEL_VERSION="$(resolve_latest_version)"
+  log "Latest Citadel chart version: ${CITADEL_VERSION}"
+  if [[ "$CITADEL_ASSUME_YES" != "true" ]]; then
+    if [[ -r /dev/tty ]]; then
+      read -r -p "[citadel-install] Proceed with installing Citadel ${CITADEL_VERSION}? [y/N] " REPLY </dev/tty
+    elif [[ -t 0 ]]; then
+      read -r -p "[citadel-install] Proceed with installing Citadel ${CITADEL_VERSION}? [y/N] " REPLY
+    else
+      err "Non-interactive shell detected and CITADEL_VERSION is not set. Set CITADEL_VERSION, pass --version <ver>, or pass --yes."
+    fi
+    case "${REPLY:-}" in
+      [yY]|[yY][eE][sS]) ;;
+      *)
+        log "Installation cancelled."
+        exit 0 ;;
+    esac
+  fi
+fi
 
 if ! kubectl cluster-info >/dev/null 2>&1; then
   err "Cannot connect to a Kubernetes cluster. Configure KUBECONFIG or re-run with --bootstrap-k3s on a Linux VM."
