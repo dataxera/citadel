@@ -15,7 +15,7 @@ const ServiceView = ({
     selectedPlatformId,
     selectedPlatform,
     onBack,
-    initialTab = 'connect',
+    initialTab,
     doris
 }) => {
     const { getPlatformState, refreshPlatformState, updatePlatformState, fetchPlatforms, fetchActions, executeAction, deletePlatform } = doris;

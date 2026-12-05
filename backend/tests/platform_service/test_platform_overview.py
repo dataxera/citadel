@@ -297,3 +297,40 @@ def test_pgsql_overview_route_registered():
     router = PgSqlPlatformService.router()
     paths = [route.path for route in router.routes]
     assert "/platform/pgsql/{id}/_overview" in paths
+
+
+@pytest.mark.asyncio
+async def test_all_platform_services_overview_specs_and_routes():
+    """Verify every platform service defines valid overview_spec selectors and registers _overview."""
+    from citadel.platform_service.airflow import AirflowPlatform, AirflowPlatformService
+    from citadel.platform_service.custom_app import CustomAppPlatform, CustomAppPlatformService
+    from citadel.platform_service.doris import DorisPlatform, DorisPlatformService
+    from citadel.platform_service.hive_metastore import (
+        HiveMetastorePlatform,
+        HiveMetastorePlatformService,
+    )
+    from citadel.platform_service.kafka import KafkaPlatform, KafkaPlatformService
+    from citadel.platform_service.nifi import NifiPlatform, NifiPlatformService
+    from citadel.platform_service.superset import SupersetPlatform, SupersetPlatformService
+    from citadel.platform_service.trino import TrinoPlatform, TrinoPlatformService
+
+    cases = [
+        (AirflowPlatformService, AirflowPlatform(name="af-1", project_id=1), "release=af-1", "/platform/airflow/{id}/_overview"),
+        (CustomAppPlatformService, CustomAppPlatform(name="ca-1", project_id=1, image="nginx:1.27"), "app.kubernetes.io/instance=ca-1", "/platform/custom-app/{id}/_overview"),
+        (DorisPlatformService, DorisPlatform(name="doris-1", project_id=1), "app.doris.cluster=doris-1", "/platform/doris/{id}/_overview"),
+        (HiveMetastorePlatformService, HiveMetastorePlatform(name="hms-1", project_id=1), "app.kubernetes.io/instance=hms-1", "/platform/hive-metastore/{id}/_overview"),
+        (KafkaPlatformService, KafkaPlatform(name="kafka-1", project_id=1), "strimzi.io/cluster=kafka-1", "/platform/kafka/{id}/_overview"),
+        (NifiPlatformService, NifiPlatform(name="nifi-1", project_id=1), "nifi_cr=nifi-1", "/platform/nifi/{id}/_overview"),
+        (SupersetPlatformService, SupersetPlatform(name="sup-1", project_id=1), "app.kubernetes.io/instance=sup-1", "/platform/superset/{id}/_overview"),
+        (TrinoPlatformService, TrinoPlatform(name="trino-1", project_id=1), "app.kubernetes.io/instance=trino-1", "/platform/trino/{id}/_overview"),
+    ]
+
+    req = MagicMock(spec=Request)
+    sess = MagicMock(spec=Session)
+    for svc_cls, model, expected_pod_selector, expected_route in cases:
+        svc = svc_cls(req, sess)
+        spec = await svc.overview_spec(model)
+        assert expected_pod_selector in spec.pod_label_selectors
+        assert spec.discover_from_argocd is True
+        paths = [route.path for route in svc_cls.router().routes]
+        assert expected_route in paths

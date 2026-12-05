@@ -5,6 +5,8 @@ import React from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { cn } from '../../utils/cn';
 
+export const DEFAULT_SERVICE_TAB = 'overview';
+
 /**
  * Reusable tabbed container for service views.
  * Synchronizes active tab state with the URL `?tab=` query parameter by default,
@@ -14,7 +16,7 @@ const ServiceViewTabs = ({
     darkMode = true,
     tabs = [],
     initialTab,
-    defaultTab = 'connect',
+    defaultTab = DEFAULT_SERVICE_TAB,
     activeTab: controlledActiveTab,
     onTabChange,
     syncUrlParam = true,

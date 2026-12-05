@@ -15,7 +15,7 @@ const ServiceView = ({
     selectedPlatformId,
     selectedPlatform,
     onBack,
-    initialTab = 'connect',
+    initialTab,
     customApp
 }) => {
     const {

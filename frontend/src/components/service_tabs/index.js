@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 // SPDX-License-Identifier: AGPLv3+
 
-export { default as ServiceViewTabs } from './ServiceViewTabs';
+export { default as ServiceViewTabs, DEFAULT_SERVICE_TAB } from './ServiceViewTabs';
 export { default as ServiceOverviewTab } from './ServiceOverviewTab';
 export { default as ConnectionTab } from './ConnectionTab';
 export { default as ConfigurationTab } from './ConfigurationTab';

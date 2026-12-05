@@ -9,6 +9,7 @@ import Drawer from './Drawer';
 import Modal from './Modal';
 import {
     ServiceViewTabs,
+    DEFAULT_SERVICE_TAB,
     ServiceOverviewTab,
     ConnectionTab,
     ConfigurationTab,
@@ -37,7 +38,7 @@ const PlatformServiceView = ({
     platformState,
     projects: projectsProp,
     onBack,
-    initialTab = 'connect',
+    initialTab = DEFAULT_SERVICE_TAB,
     onRefresh,
     isRefreshing,
     onToggleActive,
@@ -229,7 +230,7 @@ const PlatformServiceView = ({
             <ServiceViewTabs
                 darkMode={darkMode}
                 initialTab={initialTab}
-                defaultTab="connect"
+                defaultTab={DEFAULT_SERVICE_TAB}
                 tabs={[
                     ...(entityPath && platformId ? [{
                         id: 'overview',
@@ -271,11 +272,11 @@ const PlatformServiceView = ({
                                 darkMode={darkMode}
                                 entityPath={entityPath}
                                 initialData={selectedPlatform}
-                                onCancel={() => setActiveTab('connect')}
+                                onCancel={() => setActiveTab(DEFAULT_SERVICE_TAB)}
                                 onSuccess={async () => {
                                     await new Promise(resolve => setTimeout(resolve, 500));
                                     await fetchPlatforms();
-                                    setActiveTab('connect');
+                                    setActiveTab(DEFAULT_SERVICE_TAB);
                                 }}
                             />
                         ),

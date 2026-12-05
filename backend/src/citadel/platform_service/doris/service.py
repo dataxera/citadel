@@ -8,6 +8,7 @@ import secrets
 import logging
 from typing import Any
 from kubernetes import client
+from citadel.platform_service.overview import ServiceOverviewSpec
 from citadel.platform_service.base import PlatformService
 from citadel.crypto import decrypt_password, encrypt_password
 from .model import DorisPlatform, DorisPlatformState
@@ -213,3 +214,27 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
             return {"status": "success", "restarted": restarted}
 
         return await asyncio.to_thread(_restart)
+
+    async def overview_spec(self, model: DorisPlatform) -> ServiceOverviewSpec:
+        """Return Doris operator selectors for Doris overview."""
+        service_names = [
+            f"{model.name}-fe-service",
+            f"{model.name}-be-service",
+            f"{model.name}-fe-internal",
+            f"{model.name}-be-internal",
+        ]
+        if getattr(model, "enable_loadbalancer", False):
+            service_names.append(f"{model.name}-mysql-lb")
+
+        return ServiceOverviewSpec(
+            pod_label_selectors=[f"app.doris.cluster={model.name}"],
+            service_label_selectors=[f"app.doris.ownerreference/name={model.name}"],
+            service_names=service_names,
+            pvc_label_selectors=[
+                f"app.doris.cluster={model.name}",
+                f"app.doris.ownerreference/name={model.name}-be",
+                f"app.doris.ownerreference/name={model.name}-fe",
+            ],
+            discover_from_argocd=True,
+            alert_match_names=[model.name],
+        )

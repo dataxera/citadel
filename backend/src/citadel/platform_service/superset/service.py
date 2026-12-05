@@ -8,6 +8,7 @@ import tempfile
 import base64
 from email.utils import formataddr
 from typing import Any, Optional
+from citadel.platform_service.overview import ServiceOverviewSpec
 from kubernetes import client, config
 from pydantic import ValidationError
 from sqlalchemy.engine import URL
@@ -376,6 +377,25 @@ class SupersetPlatformService(PlatformService[SupersetPlatform]):
         vars["auth_role_mapping"] = merged_mapping
 
         return vars
+
+    async def overview_spec(self, model: SupersetPlatform) -> ServiceOverviewSpec:
+        """Return Helm release selectors for Superset overview."""
+        return ServiceOverviewSpec(
+            pod_label_selectors=[
+                f"app.kubernetes.io/instance={model.name}",
+                f"release={model.name}",
+            ],
+            service_label_selectors=[
+                f"release={model.name}",
+                f"app.kubernetes.io/instance={model.name}",
+            ],
+            pvc_label_selectors=[
+                f"release={model.name}",
+                f"app.kubernetes.io/instance={model.name}",
+            ],
+            discover_from_argocd=True,
+            alert_match_names=[model.name],
+        )
 
 # Register the poller class
 from .poller import SupersetPoller

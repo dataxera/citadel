@@ -8,6 +8,7 @@ import tempfile
 from typing import Any, Optional
 from kubernetes import client, config
 from citadel.platform_service.base import PlatformService
+from citadel.platform_service.overview import ServiceOverviewSpec
 from citadel.fw.model import ts_now
 from citadel.crypto import decrypt_password
 from citadel.service.ldap_config.service import LdapConfigService
@@ -202,6 +203,16 @@ class NifiPlatformService(PlatformService[NifiPlatform]):
             await asyncio.to_thread(_delete_secret)
         except Exception as e:
             logger.error(f"Failed to delete CA secret {secret_name} during decommissioning: {e}")
+
+    async def overview_spec(self, model: NifiPlatform) -> ServiceOverviewSpec:
+        """Return NiFiKop operator selectors for NiFi overview."""
+        return ServiceOverviewSpec(
+            pod_label_selectors=[f"nifi_cr={model.name}"],
+            service_label_selectors=[f"nifi_cr={model.name}"],
+            pvc_label_selectors=[f"nifi_cr={model.name}"],
+            discover_from_argocd=True,
+            alert_match_names=[model.name],
+        )
 
 router = NifiPlatformService.router()
 

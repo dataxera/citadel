@@ -8,6 +8,7 @@ import shlex
 from typing import Any
 
 from fastapi import HTTPException
+from citadel.platform_service.overview import ServiceOverviewSpec
 from citadel.crypto import EncryptionError, decrypt_password, encrypt_password
 from citadel.fw.hooks import before_create, before_update
 from citadel.platform_service.base import PlatformService
@@ -256,3 +257,15 @@ class CustomAppPlatformService(PlatformService[CustomAppPlatform]):
         )
 
         return vars_dict
+
+    async def overview_spec(self, model: CustomAppPlatform) -> ServiceOverviewSpec:
+        """Return selectors for Custom App overview."""
+        service_names = [f"{model.name}-lb"] if getattr(model, "enable_loadbalancer", False) else []
+        return ServiceOverviewSpec(
+            pod_label_selectors=[f"app.kubernetes.io/instance={model.name}"],
+            service_label_selectors=[f"app.kubernetes.io/instance={model.name}"],
+            service_names=service_names,
+            pvc_label_selectors=[f"app.kubernetes.io/instance={model.name}"],
+            discover_from_argocd=True,
+            alert_match_names=[model.name],
+        )

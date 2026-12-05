@@ -8,6 +8,7 @@ import asyncio
 import tempfile
 from typing import Any, Optional
 from kubernetes import client, config
+from citadel.platform_service.overview import ServiceOverviewSpec
 from citadel.platform_service.base import PlatformService
 from citadel.fw.model import ts_now
 
@@ -172,6 +173,19 @@ class KafkaPlatformService(PlatformService[KafkaPlatform]):
             return {"status": "success", "restarted": restarted}
 
         return await asyncio.to_thread(_restart)
+
+    async def overview_spec(self, model: KafkaPlatform) -> ServiceOverviewSpec:
+        """Return Strimzi operator selectors for Kafka overview."""
+        return ServiceOverviewSpec(
+            pod_label_selectors=[
+                f"strimzi.io/cluster={model.name}",
+                f"app.kubernetes.io/instance={model.name}",
+            ],
+            service_label_selectors=[f"strimzi.io/cluster={model.name}"],
+            pvc_label_selectors=[f"strimzi.io/cluster={model.name}"],
+            discover_from_argocd=True,
+            alert_match_names=[model.name],
+        )
 
 
 router = KafkaPlatformService.router()

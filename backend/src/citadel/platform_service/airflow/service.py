@@ -8,6 +8,7 @@ import asyncio
 import tempfile
 import secrets
 from typing import Any, Optional
+from citadel.platform_service.overview import ServiceOverviewSpec
 from kubernetes import client, config
 
 from citadel.platform_service.base import PlatformService
@@ -378,6 +379,22 @@ class AirflowPlatformService(PlatformService[AirflowPlatform]):
             self.session.add(model)
             await self.session.flush()
         await super().deploy(model)
+
+    async def overview_spec(self, model: AirflowPlatform) -> ServiceOverviewSpec:
+        """Return Helm release selectors for Airflow overview."""
+        return ServiceOverviewSpec(
+            pod_label_selectors=[
+                f"release={model.name}",
+                f"app.kubernetes.io/instance={model.name}",
+            ],
+            service_label_selectors=[f"release={model.name}"],
+            pvc_label_selectors=[
+                f"release={model.name}",
+                f"app.kubernetes.io/instance={model.name}",
+            ],
+            discover_from_argocd=True,
+            alert_match_names=[model.name],
+        )
 
 router = AirflowPlatformService.router()
 
