@@ -21,12 +21,13 @@ class ProjectIntegrationsReleaser(BaseReleaser):
     def __init__(self, *args, **kwargs):
         """Initialize ProjectIntegrationsReleaser."""
         super().__init__(*args, **kwargs)
-        self.new_image_released = None
-        self.release_chart_version = None
+        self.new_image_released = self.release_image
+        self.release_chart_version = self.chart_version
 
     def prep(self, version=None):
         """Prepare release: update versions, build citadel-probe docker image, package helm chart."""
-        release_new_image = self.confirm("Release new citadel-probe image version? [y/N]: ", default=False)
+        self.ensure_clean_working_tree()
+        release_new_image = self.should_release_image("Release new citadel-probe image version? [y/N]: ")
         self.new_image_released = release_new_image
 
         current_app_version = self.get_version(VERSION_FILE)
@@ -47,6 +48,7 @@ class ProjectIntegrationsReleaser(BaseReleaser):
         new_chart_version = self.prompt(
             f"Enter chart version to release [{recommended_chart_version}]: ",
             default=recommended_chart_version,
+            override=self.chart_version,
         )
 
         self.release_chart_version = new_chart_version
@@ -93,6 +95,10 @@ class ProjectIntegrationsReleaser(BaseReleaser):
         if not version:
             version = self.get_version(VERSION_FILE)
 
+        if self.skip_next_dev:
+            print("Skipping next development cycle bump (--skip-next-dev).")
+            return
+
         new_image_released = self.new_image_released
         if new_image_released is None:
             new_image_released = self.confirm("Was a new citadel-probe image version released? [y/N]: ", default=False)
@@ -118,6 +124,9 @@ class ProjectIntegrationsReleaser(BaseReleaser):
 
     def post(self, version=None):
         """Post-release: git commit/tag/push current state, then bump version for next cycle."""
+        self.ensure_clean_working_tree(
+            allowed_files=[VERSION_FILE, CHART_FILE, RELEASED_VERSION_FILE, VALUES_FILE]
+        )
         if not version:
             version = self.get_version(VERSION_FILE)
 
@@ -132,6 +141,10 @@ class ProjectIntegrationsReleaser(BaseReleaser):
             tag=f"{CHART_NAME}-v{current_chart_version}",
             message=f"release {CHART_NAME} {current_chart_version} (probe: {version})",
         )
+
+        if self.skip_next_dev:
+            print("Skipping next development cycle bump (--skip-next-dev).")
+            return
 
         new_image_released = self.new_image_released
         if new_image_released is None:
@@ -148,6 +161,7 @@ class ProjectIntegrationsReleaser(BaseReleaser):
             next_app_version = self.prompt(
                 f"Enter next citadel-probe development version [{recommended_next_image}]: ",
                 default=recommended_next_image,
+                override=self.next_version,
             )
 
             print(f"Starting next citadel-probe development cycle {next_app_version} ...")
@@ -166,6 +180,7 @@ class ProjectIntegrationsReleaser(BaseReleaser):
         next_chart_version = self.prompt(
             f"Enter next chart development version [{recommended_next_chart}]: ",
             default=recommended_next_chart,
+            override=self.next_chart_version,
         )
         print(f"Starting next chart development cycle {next_chart_version} ...")
         self.update_chart(CHART_FILE, version=next_chart_version)
@@ -178,8 +193,8 @@ class ProjectIntegrationsReleaser(BaseReleaser):
                 + (f", probe={next_app_version}" if new_image_released else ""),
             )
 
-    def full(self):
+    def full(self, version=None):
         """Run full release cycle (prep -> push -> post)."""
-        version = self.prep()
+        version = self.prep(version)
         self.push(version)
         self.post(version)

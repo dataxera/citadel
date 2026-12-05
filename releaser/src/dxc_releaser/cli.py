@@ -16,10 +16,22 @@ from .project_integrations import ProjectIntegrationsReleaser
 @click.option("--dry-run", is_flag=True, help="Show commands without executing them")
 @click.option("--registry", help="Alternative image registry URL")
 @click.option("--chart-registry", help="Alternative Helm chart registry URL (OCI)")
-@click.option("-y", "--yes", is_flag=True, help="Run in unattended mode (auto-confirm all prompts)")
+@click.option(
+    "-y",
+    "--yes",
+    "--non-interactive",
+    "yes",
+    is_flag=True,
+    help="Run in unattended mode (auto-confirm git ops if tree is clean, use defaults for prompts)",
+)
 @click.option("--auto-tag-and-push", is_flag=True, help="Auto-confirm Git commit/tag/push operations")
+@click.option(
+    "--force",
+    is_flag=True,
+    help="Proceed even if there are uncommitted changes in the working tree",
+)
 @click.pass_context
-def cli(ctx, dry_run, registry, chart_registry, yes, auto_tag_and_push):
+def cli(ctx, dry_run, registry, chart_registry, yes, auto_tag_and_push, force):
     """Citadel Releaser CLI"""
     from .settings import settings
 
@@ -29,6 +41,7 @@ def cli(ctx, dry_run, registry, chart_registry, yes, auto_tag_and_push):
     ctx.obj["chart_registry"] = chart_registry or settings.chart_registry
     ctx.obj["yes"] = yes
     ctx.obj["auto_tag_and_push"] = auto_tag_and_push
+    ctx.obj["force"] = force
 
 
 @cli.group()
@@ -82,61 +95,120 @@ def project_integrations():
     pass
 
 
+def _common_release_options(func):
+    """Attach common automation options to release subcommands."""
+    options = [
+        click.argument("version", required=False),
+        click.option("--chart-version", default=None, help="Chart version to release"),
+        click.option("--next-version", default=None, help="Next app development version"),
+        click.option("--next-chart-version", default=None, help="Next chart development version"),
+        click.option(
+            "--release-image/--no-release-image",
+            default=None,
+            help="Explicitly enable or disable container image release/push",
+        ),
+        click.option(
+            "--skip-next-dev",
+            is_flag=True,
+            help="Skip bumping to the next development cycle in post-release",
+        ),
+    ]
+    for opt in reversed(options):
+        func = opt(func)
+    return func
+
+
+def _build_releaser(
+    ctx,
+    releaser_class,
+    chart_version=None,
+    next_version=None,
+    next_chart_version=None,
+    release_image=None,
+    skip_next_dev=False,
+):
+    """Instantiate a releaser class with context and command-level options."""
+    return releaser_class(
+        dry_run=ctx.obj["dry_run"],
+        registry=ctx.obj["registry"],
+        chart_registry=ctx.obj["chart_registry"],
+        yes=ctx.obj.get("yes", False),
+        auto_tag_and_push=ctx.obj.get("auto_tag_and_push", False),
+        force=ctx.obj.get("force", False),
+        chart_version=chart_version,
+        next_version=next_version,
+        next_chart_version=next_chart_version,
+        release_image=release_image,
+        skip_next_dev=skip_next_dev,
+    )
+
+
 def create_command(group, releaser_class):
+    """Register prep, push, post, and full subcommands on a CLI group."""
+
     @group.command()
-    @click.argument("version", required=False)
+    @_common_release_options
     @click.pass_context
-    def prep(ctx, version):
+    def prep(ctx, version, chart_version, next_version, next_chart_version, release_image, skip_next_dev):
         """Prepare release (update versions, build, package)"""
-        releaser = releaser_class(
-            dry_run=ctx.obj["dry_run"],
-            registry=ctx.obj["registry"],
-            chart_registry=ctx.obj["chart_registry"],
-            yes=ctx.obj.get("yes", False),
-            auto_tag_and_push=ctx.obj.get("auto_tag_and_push", False),
+        releaser = _build_releaser(
+            ctx,
+            releaser_class,
+            chart_version=chart_version,
+            next_version=next_version,
+            next_chart_version=next_chart_version,
+            release_image=release_image,
+            skip_next_dev=skip_next_dev,
         )
         releaser.prep(version)
 
     @group.command()
-    @click.argument("version", required=False)
+    @_common_release_options
     @click.pass_context
-    def push(ctx, version):
+    def push(ctx, version, chart_version, next_version, next_chart_version, release_image, skip_next_dev):
         """Push release (docker images, helm package)"""
-        releaser = releaser_class(
-            dry_run=ctx.obj["dry_run"],
-            registry=ctx.obj["registry"],
-            chart_registry=ctx.obj["chart_registry"],
-            yes=ctx.obj.get("yes", False),
-            auto_tag_and_push=ctx.obj.get("auto_tag_and_push", False),
+        releaser = _build_releaser(
+            ctx,
+            releaser_class,
+            chart_version=chart_version,
+            next_version=next_version,
+            next_chart_version=next_chart_version,
+            release_image=release_image,
+            skip_next_dev=skip_next_dev,
         )
         releaser.push(version)
 
     @group.command()
-    @click.argument("version", required=False)
+    @_common_release_options
     @click.pass_context
-    def post(ctx, version):
+    def post(ctx, version, chart_version, next_version, next_chart_version, release_image, skip_next_dev):
         """Post-release actions (version bump, git ops)"""
-        releaser = releaser_class(
-            dry_run=ctx.obj["dry_run"],
-            registry=ctx.obj["registry"],
-            chart_registry=ctx.obj["chart_registry"],
-            yes=ctx.obj.get("yes", False),
-            auto_tag_and_push=ctx.obj.get("auto_tag_and_push", False),
+        releaser = _build_releaser(
+            ctx,
+            releaser_class,
+            chart_version=chart_version,
+            next_version=next_version,
+            next_chart_version=next_chart_version,
+            release_image=release_image,
+            skip_next_dev=skip_next_dev,
         )
         releaser.post(version)
 
     @group.command()
+    @_common_release_options
     @click.pass_context
-    def full(ctx):
+    def full(ctx, version, chart_version, next_version, next_chart_version, release_image, skip_next_dev):
         """Full release cycle (prep -> push -> post)"""
-        releaser = releaser_class(
-            dry_run=ctx.obj["dry_run"],
-            registry=ctx.obj["registry"],
-            chart_registry=ctx.obj["chart_registry"],
-            yes=ctx.obj.get("yes", False),
-            auto_tag_and_push=ctx.obj.get("auto_tag_and_push", False),
+        releaser = _build_releaser(
+            ctx,
+            releaser_class,
+            chart_version=chart_version,
+            next_version=next_version,
+            next_chart_version=next_chart_version,
+            release_image=release_image,
+            skip_next_dev=skip_next_dev,
         )
-        releaser.full()
+        releaser.full(version)
 
 
 create_command(citadel, CitadelReleaser)

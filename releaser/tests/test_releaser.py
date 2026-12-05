@@ -1,0 +1,193 @@
+# SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
+# SPDX-License-Identifier: AGPLv3+
+
+"""Unit tests for dxc-releaser CLI and BaseReleaser automation."""
+
+import subprocess
+from unittest.mock import patch
+
+import pytest
+from click.testing import CliRunner
+
+from dxc_releaser.base import BaseReleaser
+from dxc_releaser.cli import cli
+
+
+def _completed(returncode=0, stdout="", stderr=""):
+    return subprocess.CompletedProcess(
+        args=["git"], returncode=returncode, stdout=stdout, stderr=stderr
+    )
+
+
+class TestConfirmAndPrompt:
+    """Tests for BaseReleaser.confirm and BaseReleaser.prompt in unattended mode."""
+
+    def test_yes_auto_confirms_git_ops(self):
+        releaser = BaseReleaser(dry_run=True, yes=True)
+        assert releaser.confirm("Commit, tag and push? [y/N]: ", default=False, is_git=True) is True
+
+    def test_yes_respects_default_false_for_non_git_prompts(self):
+        releaser = BaseReleaser(dry_run=True, yes=True)
+        assert releaser.confirm("Release new image version? [y/N]: ", default=False, is_git=False) is False
+
+    def test_yes_respects_default_true_for_non_git_prompts(self):
+        releaser = BaseReleaser(dry_run=True, yes=True)
+        assert releaser.confirm("Continue? [Y/n]: ", default=True, is_git=False) is True
+
+    def test_auto_tag_and_push_only_confirms_git_prompts(self):
+        releaser = BaseReleaser(dry_run=True, auto_tag_and_push=True)
+        assert releaser.confirm("Commit? [y/N]: ", default=False, is_git=True) is True
+
+    def test_prompt_uses_override_when_provided(self):
+        releaser = BaseReleaser(dry_run=True, yes=False)
+        assert releaser.prompt("Version: ", default="1.0.0", override="2.0.0") == "2.0.0"
+
+    def test_prompt_uses_default_when_yes_and_no_override(self):
+        releaser = BaseReleaser(dry_run=True, yes=True)
+        assert releaser.prompt("Version: ", default="1.0.0") == "1.0.0"
+
+    def test_should_release_image_respects_explicit_flags(self):
+        r_true = BaseReleaser(dry_run=True, yes=True, release_image=True)
+        r_false = BaseReleaser(dry_run=True, yes=True, release_image=False)
+        assert r_true.should_release_image() is True
+        assert r_false.should_release_image() is False
+
+
+class TestCleanWorkingTree:
+    """Tests for uncommitted changes check and --force override."""
+
+    def test_clean_working_tree_passes(self):
+        releaser = BaseReleaser(dry_run=True, yes=True)
+        with patch("dxc_releaser.base.subprocess.run", return_value=_completed(0, stdout="")):
+            releaser.ensure_clean_working_tree()
+
+    def test_dirty_working_tree_aborts_without_force(self):
+        releaser = BaseReleaser(dry_run=True, yes=True, force=False)
+        with patch(
+            "dxc_releaser.base.subprocess.run",
+            return_value=_completed(0, stdout=" M backend/app.py\n"),
+        ):
+            with pytest.raises(SystemExit) as exc:
+                releaser.ensure_clean_working_tree()
+            assert exc.value.code == 1
+
+    def test_dirty_working_tree_proceeds_with_force(self):
+        releaser = BaseReleaser(dry_run=True, yes=True, force=True)
+        with patch(
+            "dxc_releaser.base.subprocess.run",
+            return_value=_completed(0, stdout=" M backend/app.py\n"),
+        ):
+            releaser.ensure_clean_working_tree()
+
+    def test_allowed_release_files_pass_in_post(self):
+        releaser = BaseReleaser(dry_run=True, yes=True, force=False)
+        porcelain = " M VERSION.txt\n M charts/citadel/Chart.yaml\n"
+        with patch("dxc_releaser.base.subprocess.run", return_value=_completed(0, stdout=porcelain)):
+            releaser.ensure_clean_working_tree(
+                allowed_files=["VERSION.txt", "charts/citadel/Chart.yaml", "CHANGELOG.md"]
+            )
+
+    def test_unrelated_dirty_file_fails_even_with_allowed_files(self):
+        releaser = BaseReleaser(dry_run=True, yes=True, force=False)
+        porcelain = " M VERSION.txt\n?? stray_file.txt\n"
+        with patch("dxc_releaser.base.subprocess.run", return_value=_completed(0, stdout=porcelain)):
+            with pytest.raises(SystemExit) as exc:
+                releaser.ensure_clean_working_tree(
+                    allowed_files=["VERSION.txt", "charts/citadel/Chart.yaml"]
+                )
+            assert exc.value.code == 1
+
+
+class TestCLISeparateAndFullSteps:
+    """Tests for CLI options across prep, push, post, and full."""
+
+    def test_citadel_full_aborts_on_uncommitted_changes(self):
+        runner = CliRunner()
+        with patch(
+            "dxc_releaser.base.subprocess.run",
+            return_value=_completed(0, stdout=" M README.md\n"),
+        ):
+            result = runner.invoke(cli, ["--dry-run", "-y", "citadel", "full", "1.2.3"])
+            assert result.exit_code == 1
+            assert "uncommitted changes" in result.output.lower()
+
+    def test_citadel_full_with_force_and_explicit_versions(self):
+        runner = CliRunner()
+        with patch(
+            "dxc_releaser.base.subprocess.run",
+            return_value=_completed(0, stdout=" M README.md\n"),
+        ):
+            result = runner.invoke(
+                cli,
+                [
+                    "--dry-run",
+                    "-y",
+                    "--force",
+                    "citadel",
+                    "full",
+                    "1.2.3",
+                    "--chart-version",
+                    "1.2.3",
+                    "--next-version",
+                    "1.2.4-alpha",
+                ],
+            )
+            assert result.exit_code == 0, result.output
+            assert "Preparing Citadel release 1.2.3 (Chart: 1.2.3)" in result.output
+            assert "Starting next development cycle 1.2.4-alpha" in result.output
+
+    def test_hms_separate_ci_steps_chart_only_and_with_image(self):
+        runner = CliRunner()
+        # Separate prep with --no-release-image
+        with patch("dxc_releaser.base.subprocess.run", return_value=_completed(0, stdout="")):
+            res_prep = runner.invoke(
+                cli,
+                [
+                    "--dry-run",
+                    "--non-interactive",
+                    "hms",
+                    "prep",
+                    "--no-release-image",
+                    "--chart-version",
+                    "0.5.0",
+                ],
+            )
+            assert res_prep.exit_code == 0, res_prep.output
+            assert "Skipping image build as requested." in res_prep.output
+
+        # Separate push with --release-image
+        with patch("dxc_releaser.base.subprocess.run", return_value=_completed(0, stdout="")):
+            res_push = runner.invoke(
+                cli,
+                [
+                    "--dry-run",
+                    "--non-interactive",
+                    "hms",
+                    "push",
+                    "0.4.0",
+                    "--release-image",
+                ],
+            )
+            assert res_push.exit_code == 0, res_push.output
+            assert "Pushing Hive Metastore container images for version 0.4.0" in res_push.output
+
+        # Separate post with --skip-next-dev
+        with patch(
+            "dxc_releaser.base.subprocess.run",
+            return_value=_completed(0, stdout=" M charts/hive-metastore/Chart.yaml\n"),
+        ):
+            res_post = runner.invoke(
+                cli,
+                [
+                    "--dry-run",
+                    "-y",
+                    "hms",
+                    "post",
+                    "--no-release-image",
+                    "--chart-version",
+                    "0.5.0",
+                    "--skip-next-dev",
+                ],
+            )
+            assert res_post.exit_code == 0, res_post.output
+            assert "Skipping next development cycle bump" in res_post.output

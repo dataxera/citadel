@@ -14,6 +14,7 @@ CHANGELOG_FILE = "CHANGELOG.md"
 class CitadelReleaser(BaseReleaser):
     def prep(self, version=None):
         """Prepare release: update versions, build docker, package helm."""
+        self.ensure_clean_working_tree()
         current_app_version = self.get_version(VERSION_FILE)
         recommended_app_version = current_app_version.replace("-alpha", "")
         if not version:
@@ -26,7 +27,8 @@ class CitadelReleaser(BaseReleaser):
         recommended_chart_version = current_chart_version
         new_chart_version = self.prompt(
             f"Enter chart version to release [{recommended_chart_version}]: ",
-            default=recommended_chart_version
+            default=recommended_chart_version,
+            override=self.chart_version,
         )
 
         print(
@@ -76,6 +78,9 @@ class CitadelReleaser(BaseReleaser):
 
     def post(self, version=None):
         """Post-release: git commit/tag/push current state, then bump version for next cycle."""
+        self.ensure_clean_working_tree(
+            allowed_files=[VERSION_FILE, CHART_FILE, CHANGELOG_FILE]
+        )
         if not version:
             version = self.get_version(VERSION_FILE)
 
@@ -87,6 +92,10 @@ class CitadelReleaser(BaseReleaser):
             message=f"release {version}",
         )
 
+        if self.skip_next_dev:
+            print("Skipping next development cycle bump (--skip-next-dev).")
+            return
+
         # 2. Bump versions for next development cycle
         recommended_next = self.bump_version_patch(version)
         if "-alpha" not in recommended_next:
@@ -95,7 +104,8 @@ class CitadelReleaser(BaseReleaser):
         print(f"Current version released: {version}")
         next_version = self.prompt(
             f"Enter next development version [{recommended_next}]: ",
-            default=recommended_next
+            default=recommended_next,
+            override=self.next_version,
         )
 
         print(f"Starting next development cycle {next_version} ...")
@@ -115,8 +125,8 @@ class CitadelReleaser(BaseReleaser):
                 message=f"bump version to {next_version}",
             )
 
-    def full(self):
+    def full(self, version=None):
         """Run full release cycle."""
-        version = self.prep()
+        version = self.prep(version)
         self.push(version)
         self.post(version)
