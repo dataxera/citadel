@@ -12,6 +12,11 @@ CHANGELOG_FILE = "CHANGELOG.md"
 
 
 class CitadelReleaser(BaseReleaser):
+    def __init__(self, *args, **kwargs):
+        """Initialize CitadelReleaser."""
+        super().__init__(*args, **kwargs)
+        self.release_chart_version = self.chart_version
+
     def prep(self, version=None):
         """Prepare release: update versions, build docker, package helm."""
         self.ensure_clean_working_tree()
@@ -24,12 +29,13 @@ class CitadelReleaser(BaseReleaser):
             )
 
         current_chart_version = self.get_chart_version(CHART_FILE)
-        recommended_chart_version = current_chart_version
+        recommended_chart_version = current_chart_version.replace("-alpha", "")
         new_chart_version = self.prompt(
             f"Enter chart version to release [{recommended_chart_version}]: ",
             default=recommended_chart_version,
             override=self.chart_version,
         )
+        self.release_chart_version = new_chart_version
 
         print(
             f"Preparing Citadel release {version} (Chart: {new_chart_version}) ..."
@@ -67,8 +73,9 @@ class CitadelReleaser(BaseReleaser):
         self.run_command(["docker", "push", f"{self.registry}/{IMAGE_NAME}:{version}"])
         self.run_command(["docker", "push", f"{self.registry}/{IMAGE_NAME}:latest"])
 
-        chart_package = f"citadel-{version}.tgz"
-        if os.path.exists(chart_package):
+        chart_version = self.release_chart_version or self.get_chart_version(CHART_FILE)
+        chart_package = f"citadel-{chart_version}.tgz"
+        if os.path.exists(chart_package) or self.dry_run:
             print(f"Pushing Helm package {chart_package} to {self.chart_registry} ...")
             self.run_command(["helm", "push", chart_package, self.chart_registry])
         else:
@@ -108,9 +115,21 @@ class CitadelReleaser(BaseReleaser):
             override=self.next_version,
         )
 
-        print(f"Starting next development cycle {next_version} ...")
+        current_chart_version = self.get_chart_version(CHART_FILE)
+        recommended_next_chart = self.bump_version_patch(current_chart_version)
+        if "-alpha" not in recommended_next_chart:
+            recommended_next_chart = f"{recommended_next_chart}-alpha"
+
+        print(f"Current chart version released: {current_chart_version}")
+        next_chart_version = self.prompt(
+            f"Enter next chart development version [{recommended_next_chart}]: ",
+            default=recommended_next_chart,
+            override=self.next_chart_version,
+        )
+
+        print(f"Starting next development cycle {next_version} (Chart: {next_chart_version}) ...")
         self.set_version(VERSION_FILE, next_version)
-        self.update_chart(CHART_FILE, app_version=next_version)
+        self.update_chart(CHART_FILE, version=next_chart_version, app_version=next_version)
         self.update_changelog(CHANGELOG_FILE, next_version)
 
         # 3. Commit the bump
