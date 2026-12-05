@@ -37,6 +37,7 @@ from .service.container_registry import router as container_registry_router
 from .service.stack import router as stack_router
 from .service.trusted_certs import router as trusted_certs_router
 from .service.fleet import fleet_router
+from .service.data_platform import router as data_platform_router
 from .service.system_update import router as system_update_router
 
 
@@ -44,6 +45,7 @@ import asyncio
 from .crypto import _get_fernet_instance
 from .tasks.name_tracker import scan_and_clean_names
 from .tasks.k8s_cluster_status import recover_stuck_sync_tasks
+from .tasks.data_platform_tasks import recover_stuck_data_platform_deploy_tasks
 from .fw.model import AsyncSession
 from sqlmodel import select
 
@@ -65,6 +67,7 @@ async def lifespan(app: fastapi.FastAPI):
     asyncio.create_task(scan_and_clean_names())
     try:
         recover_stuck_sync_tasks.delay(stale_seconds=0)
+        recover_stuck_data_platform_deploy_tasks.delay(stale_seconds=0)
     except Exception as e:
         logger.warning(f"Failed to enqueue startup sync recovery task: {e}")
     yield
@@ -247,6 +250,7 @@ app.include_router(container_registry_router, prefix="/api/v1")
 app.include_router(stack_router, prefix="/api/v1")
 app.include_router(trusted_certs_router, prefix="/api/v1")
 app.include_router(fleet_router, prefix="/api/v1")
+app.include_router(data_platform_router, prefix="/api/v1")
 app.include_router(system_update_router, prefix="/api/v1")
 
 

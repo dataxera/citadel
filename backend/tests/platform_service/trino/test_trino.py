@@ -526,6 +526,7 @@ async def test_trino_ldap_rendering(mock_service_dependencies):
     assert "ldap" in vars
     assert vars.get("internal_shared_secret") == "test-shared-secret"
     assert vars["ldap"]["ldap.url"] == "ldap://ldap.example.com:389"
+    assert vars["ldap"]["ldap.allow-insecure"] == "true"
     assert vars["ldap"]["ldap.bind-password"] == "encrypted_pass"
     assert vars["ldap"]["ldap.user-base-dn"] == "ou=users,dc=example,dc=com"
     assert vars["ldap"]["ldap.group-auth-pattern"] == "(uid=${USER})"
@@ -537,11 +538,59 @@ async def test_trino_ldap_rendering(mock_service_dependencies):
     assert "ldap.properties:" in manifest
     assert "password-authenticator.name=ldap" in manifest
     assert "ldap.url=ldap://ldap.example.com:389" in manifest
+    assert "ldap.allow-insecure=true" in manifest
     assert "ldap.bind-dn=cn=admin,dc=example,dc=com" in manifest
     assert "ldap.bind-password=encrypted_pass" in manifest
     assert "ldap.user-base-dn=ou=users,dc=example,dc=com" in manifest
     assert "ldap.group-auth-pattern=(uid=${USER})" in manifest
     assert "password-authenticator.config-files=/etc/trino/ldap.properties" in manifest
+
+
+@pytest.mark.asyncio
+async def test_trino_ldaps_rendering_verify_ssl(mock_service_dependencies):
+    """Test that ldaps:// with verify_ssl=True sets ldap.allow-insecure=false."""
+    request, session = mock_service_dependencies
+    session.flush = AsyncMock()
+    svc = TrinoPlatformService(request, session)
+    svc._resolve_namespace = AsyncMock(return_value="trino-ns")
+
+    model = TrinoPlatform(
+        name="trino-ldaps-test",
+        title="Trino LDAPS Test",
+        project_id=1,
+        hms_ids=[10],
+    )
+    model.internal_shared_secret = "test-shared-secret"
+
+    mock_ldap_config = LdapConfig(
+        id=6,
+        name="test-ldaps",
+        server_url="ldaps://ldap.example.com:636",
+        user_search_base="ou=users,dc=example,dc=com",
+        user_search_filter="(uid={0})",
+        username_attr="uid",
+        verify_ssl=True,
+    )
+    mock_ldap_svc = AsyncMock()
+    mock_ldap_svc.get.return_value = mock_ldap_config
+
+    mock_hms_svc = AsyncMock()
+    mock_hms_model = MagicMock()
+    mock_hms_model.name = "test-hms"
+    mock_hms_model.s3_storage_id = None
+    mock_hms_svc.get.return_value = mock_hms_model
+    mock_hms_state = MagicMock(active=True, hms_uri="thrift://hms:9083")
+    mock_hms_svc.platform_state.return_value = mock_hms_state
+    mock_hms_svc._resolve_namespace.return_value = "hms-ns"
+
+    svc.project = AsyncMock(return_value=MagicMock(ldap_config_id=6))
+
+    with patch("citadel.platform_service.trino.service.LdapConfigService.get_service", AsyncMock(return_value=mock_ldap_svc)), \
+         patch("citadel.platform_service.trino.service.HiveMetastorePlatformService.get_service", AsyncMock(return_value=mock_hms_svc)):
+        vars = await svc.template_vars(model)
+
+    assert vars["ldap"]["ldap.url"] == "ldaps://ldap.example.com:636"
+    assert vars["ldap"]["ldap.allow-insecure"] == "false"
 
 
 @pytest.mark.asyncio

@@ -18,6 +18,7 @@ import {
     ShieldCheck,
     AlertTriangle,
     AlertOctagon,
+    Rocket,
 } from 'lucide-react';
 import apiClient from '../services/api';
 import { useVisibilityPolling } from '../hooks/useStatePolling';
@@ -112,8 +113,21 @@ const HomePage = () => {
     const healthState = HEALTH_BADGE_CONFIG[summary.health] || HEALTH_BADGE_CONFIG.healthy;
     const HealthIcon = healthState.Icon;
 
+    const showQuickstartBtn = clusters.length === 0 || (summary.services_total ?? 0) === 0;
+
     const headerActions = (
         <div className="flex flex-wrap items-center gap-3">
+            {showQuickstartBtn && (
+                <button
+                    id="fleet-quickstart-wizard-btn"
+                    type="button"
+                    onClick={() => navigate('/getting-started')}
+                    className="dxc-btn-primary px-4 py-2 text-xs sm:text-sm flex items-center gap-2"
+                >
+                    <Rocket size={15} />
+                    Quickstart Wizard
+                </button>
+            )}
             {overview && (
                 <span
                     id="fleet-overall-health-badge"
@@ -166,7 +180,11 @@ const HomePage = () => {
                 <FleetHealthStrip summary={summary} />
 
                 {/* 2. Action Required / Triage Queue */}
-                <ActionRequiredPanel actions={actionsRequired} />
+                <ActionRequiredPanel
+                    actions={actionsRequired}
+                    hasClusters={clusters.length > 0}
+                    onLaunchWizard={() => navigate('/getting-started')}
+                />
 
                 {/* 3. Cluster Health & Active Alerts */}
                 <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">

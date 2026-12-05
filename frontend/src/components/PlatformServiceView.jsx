@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useOutletContext } from 'react-router-dom';
-import { Terminal, RefreshCcw, Zap, Loader2, Activity, Clock, Copy, Check, Briefcase, Server } from 'lucide-react';
+import { Terminal, Zap, Loader2, Activity, Clock, Copy, Check } from 'lucide-react';
 import { cn } from '../utils/cn';
-import { getStatusStyle } from '../utils/statusStyles';
 import { useNotification } from '../providers/NotificationProvider';
 import { useResourcePermissions } from '../hooks/usePermissions';
 import Drawer from './Drawer';
@@ -10,21 +9,14 @@ import Modal from './Modal';
 import {
     ServiceViewTabs,
     DEFAULT_SERVICE_TAB,
+    ServiceDetailHeader,
+    ServiceStatusBadge,
     ServiceOverviewTab,
     ConnectionTab,
     ConfigurationTab,
     AdministrativeTab,
     VersionHistoryTab,
 } from './service_tabs';
-
-const StatusBadge = ({ status }) => {
-    const { badge } = getStatusStyle(status);
-    return (
-        <span className={cn(badge)}>
-            {(status || 'unknown').toUpperCase()}
-        </span>
-    );
-};
 
 const formatActionLabel = (action) =>
     String(action)
@@ -129,56 +121,40 @@ const PlatformServiceView = ({
 
     return (
         <div className="space-y-8 animate-in fade-in duration-500">
-            <div className="dxc-page-header">
-                <div className="flex gap-4 items-center min-w-0">
-                    <div className={cn("dxc-icon-box w-12 h-12 sm:w-16 sm:h-16 shrink-0", iconClassName)}>
-                        {Icon && <Icon size={28} />}
-                    </div>
-                    <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-                            <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold tracking-tight text-slate-900 dark:text-white break-words">{selectedPlatform.title}</h2>
-                            <StatusBadge status={platformState?.status || (platformState?.active ? 'active' : 'stopped')} />
-                        </div>
-                        <div className="flex flex-wrap items-center gap-3 mt-2">
-                            <span
-                                className="dxc-instance-pill inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold font-mono bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 shrink-0"
-                                title={`Instance: ${instanceName}`}
+            <ServiceDetailHeader
+                icon={Icon}
+                iconClassName={iconClassName}
+                title={selectedPlatform.title}
+                status={platformState?.status || (platformState?.active ? 'active' : 'stopped')}
+                instanceName={instanceName}
+                projectLabel={projectLabel}
+                onRefresh={onRefresh}
+                isRefreshing={isRefreshing}
+                onBack={onBack}
+                metaContent={
+                    <>
+                        <span className="flex items-center gap-1.5 text-sm text-slate-500 font-mono shrink-0">
+                            <Terminal size={14} /> {selectedPlatform.image}
+                        </span>
+                        {platformState?.message && (
+                            <button
+                                type="button"
+                                onClick={() => setIsStatusModalOpen(true)}
+                                className="flex items-center gap-1.5 text-sm text-slate-400 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700/80 px-2.5 py-0.5 rounded transition-colors cursor-pointer max-w-xs sm:max-w-sm md:max-w-md min-w-0 text-left border border-transparent hover:border-slate-300 dark:hover:border-slate-700"
+                                title="Click to view status details"
                             >
-                                <Server size={12} />
-                                <span>{instanceName}</span>
-                            </span>
-                            {projectLabel && (
-                                <span
-                                    className="dxc-project-pill inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-500/10 text-slate-600 dark:text-slate-300 border border-slate-500/20 shrink-0"
-                                    title={`Project: ${projectLabel}`}
-                                >
-                                    <Briefcase size={12} />
-                                    <span>{projectLabel}</span>
-                                </span>
-                            )}
-                            <span className="flex items-center gap-1.5 text-sm text-slate-500 font-mono shrink-0">
-                                <Terminal size={14} /> {selectedPlatform.image}
-                            </span>
-                            {platformState?.message && (
-                                <button
-                                    type="button"
-                                    onClick={() => setIsStatusModalOpen(true)}
-                                    className="flex items-center gap-1.5 text-sm text-slate-400 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700/80 px-2.5 py-0.5 rounded transition-colors cursor-pointer max-w-xs sm:max-w-sm md:max-w-md min-w-0 text-left border border-transparent hover:border-slate-300 dark:hover:border-slate-700"
-                                    title="Click to view status details"
-                                >
-                                    {platformState.status === 'pending' ? (
-                                        <Loader2 size={14} className="text-blue-500 animate-spin shrink-0" />
-                                    ) : (
-                                        <Activity size={14} className="text-blue-500 shrink-0" />
-                                    )}
-                                    <span className="truncate min-w-0">{platformState.message}</span>
-                                </button>
-                            )}
-                        </div>
-                    </div>
-                </div>
-                <div className="flex flex-wrap gap-2 sm:gap-3 shrink-0">
-                    {canExecute && availableActions.length > 0 && (
+                                {platformState.status === 'pending' ? (
+                                    <Loader2 size={14} className="text-blue-500 animate-spin shrink-0" />
+                                ) : (
+                                    <Activity size={14} className="text-blue-500 shrink-0" />
+                                )}
+                                <span className="truncate min-w-0">{platformState.message}</span>
+                            </button>
+                        )}
+                    </>
+                }
+                extraActions={
+                    canExecute && availableActions.length > 0 ? (
                         <Drawer
                             darkMode={darkMode}
                             trigger={({ isOpen }) => (
@@ -209,23 +185,9 @@ const PlatformServiceView = ({
                                 ))}
                             </div>
                         </Drawer>
-                    )}
-                    <button
-                        onClick={onRefresh}
-                        disabled={isRefreshing}
-                        className="dxc-btn-secondary px-4 py-2 sm:px-6 sm:py-2.5 text-sm sm:text-base flex items-center gap-2"
-                    >
-                        <RefreshCcw size={16} className={isRefreshing ? 'animate-spin' : ''} />
-                        {isRefreshing ? 'REFRESHING...' : 'REFRESH'}
-                    </button>
-                    <button
-                        onClick={onBack}
-                        className="dxc-btn-secondary px-4 py-2 sm:px-6 sm:py-2.5 text-sm sm:text-base"
-                    >
-                        BACK TO LIST
-                    </button>
-                </div>
-            </div>
+                    ) : null
+                }
+            />
 
             <ServiceViewTabs
                 darkMode={darkMode}
@@ -333,7 +295,7 @@ const PlatformServiceView = ({
                     <div className="space-y-4">
                         <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-800">
                             <div className="flex items-center gap-3">
-                                <StatusBadge status={platformState?.status || (platformState?.active ? 'active' : 'stopped')} />
+                                <ServiceStatusBadge status={platformState?.status || (platformState?.active ? 'active' : 'stopped')} />
                                 <span className="text-sm font-semibold text-slate-800 dark:text-white">
                                     {selectedPlatform.title}
                                 </span>

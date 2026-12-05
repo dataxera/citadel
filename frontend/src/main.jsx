@@ -6,6 +6,8 @@ import { AuthProvider } from './providers/AuthProvider'
 
 const MainLayout = lazy(() => import('./layouts/MainLayout'))
 const HomePage = lazy(() => import('./pages/HomePage'))
+const BlueprintWizardPage = lazy(() => import('./pages/getting_started/BlueprintWizardPage'))
+const DataPlatformsPage = lazy(() => import('./pages/data_platforms/Page'))
 const LoginPage = lazy(() => import('./pages/LoginPage'))
 const CallbackPage = lazy(() => import('./pages/CallbackPage'))
 const ProjectsPage = lazy(() => import('./pages/projects/Page'))
@@ -46,6 +48,18 @@ const router = createBrowserRouter([
       {
         index: true,
         element: <HomePage />,
+      },
+      {
+        path: 'getting-started',
+        element: <BlueprintWizardPage />,
+      },
+      {
+        path: 'data-platforms',
+        element: <DataPlatformsPage />,
+      },
+      {
+        path: 'data-platforms/:id',
+        element: <DataPlatformsPage />,
       },
       {
         path: 'projects',

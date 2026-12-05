@@ -31,6 +31,7 @@ import {
     Mail,
     X,
     ArrowUpCircle,
+    Rocket,
 } from 'lucide-react';
 import { cn } from '../utils/cn';
 import { useAuth } from '../providers/AuthProvider';
@@ -39,6 +40,8 @@ import UserProfilePanel from './UserProfilePanel';
 
 const NAV_ITEMS = [
     { name: 'Fleet Overview', to: '/', icon: Monitor },
+    { name: 'Data Platforms', to: '/data-platforms', icon: Layers },
+    { name: 'Quickstart Wizard', to: '/getting-started', icon: Rocket },
 ];
 
 const ADMIN_ITEMS = [

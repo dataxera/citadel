@@ -356,10 +356,11 @@ class TrinoPlatformService(PlatformService[TrinoPlatform]):
             ldap_svc = await LdapConfigService.get_service(self.request, self.session)
             ldap_config = await ldap_svc.get(project.ldap_config_id)
 
+            is_non_ssl = ldap_config.server_url.strip().lower().startswith("ldap://")
             ldap_props = {
                 "ldap.url": ldap_config.server_url,
                 "ldap.allow-insecure": (
-                    "true" if not ldap_config.verify_ssl else "false"
+                    "true" if (is_non_ssl or not ldap_config.verify_ssl) else "false"
                 ),
             }
 

@@ -153,3 +153,60 @@ async def test_platform_service_fails_when_name_exists_in_tracker(client: TestCl
     assert response.status_code == 422
     assert "already in use" in response.text
 
+
+@pytest.mark.asyncio
+async def test_name_tracker_deletes_name_when_resource_deleted(
+    client: TestClient, test_project, admin_headers
+):
+    """Deleting a platform service removes its NameTracker entry so the name can be reused."""
+    from citadel.fw.model import get_engine
+    from citadel.service.name_tracker.model import NameTracker
+    from sqlmodel import select
+    from sqlmodel.ext.asyncio.session import AsyncSession
+
+    platform_data = {
+        "name": "reusable-pg",
+        "title": "Reusable PG",
+        "project_id": test_project["id"],
+        "instances": 1,
+        "storage_size": "1Gi",
+        "cpu_request": 0.5,
+        "cpu_limit": 1.0,
+        "mem_request": 1.0,
+        "mem_limit": 2.0,
+    }
+    create_resp = client.post(
+        "/api/v1/platform/pgsql", json=platform_data, headers=admin_headers
+    )
+    assert create_resp.status_code == 200, create_resp.text
+    pg_id = create_resp.json()["data"]["id"]
+
+    engine = get_engine()
+    async with AsyncSession(engine) as session:
+        tracker = (
+            await session.exec(
+                select(NameTracker).where(NameTracker.name == "reusable-pg")
+            )
+        ).first()
+        assert tracker is not None
+
+    del_resp = client.delete(
+        f"/api/v1/platform/pgsql/{pg_id}",
+        headers={**admin_headers, "X-RESOURCE-NAME": "reusable-pg"},
+    )
+    assert del_resp.status_code == 200, del_resp.text
+
+    async with AsyncSession(engine) as session:
+        tracker_after = (
+            await session.exec(
+                select(NameTracker).where(NameTracker.name == "reusable-pg")
+            )
+        ).first()
+        assert tracker_after is None
+
+    # Re-creating with the same name now succeeds
+    recreate_resp = client.post(
+        "/api/v1/platform/pgsql", json=platform_data, headers=admin_headers
+    )
+    assert recreate_resp.status_code == 200, recreate_resp.text
+

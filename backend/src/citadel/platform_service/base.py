@@ -802,6 +802,10 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
             & (PlatformVersion.platform_id == model.id)
         )
         await self.session.exec(stmt_del_versions)
+
+        # Clean up NameTracker entry so the name can be reused immediately
+        stmt_del_name = delete(NameTracker).where(NameTracker.name == model.name)
+        await self.session.exec(stmt_del_name)
         await self.session.flush()
 
     @after_update()

@@ -1,0 +1,413 @@
+# SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
+# SPDX-License-Identifier: AGPLv3+
+
+from unittest.mock import AsyncMock, patch
+import pytest
+from fastapi.testclient import TestClient
+from sqlmodel import Session, create_engine, select
+
+from citadel.config import settings
+from citadel.platform_service.base import PlatformService
+from citadel.platform_service.hive_metastore.model import (
+    HiveMetastorePlatform,
+    HiveMetastorePlatformState,
+)
+from citadel.platform_service.pgsql.model import PgSqlPlatform, PgSqlPlatformState
+from citadel.platform_service.superset.model import (
+    SupersetPlatform,
+    SupersetPlatformState,
+)
+from citadel.platform_service.trino.model import TrinoPlatform
+from citadel.service.data_platform.model import DataPlatform
+from citadel.service.name_tracker.model import NameTracker
+
+
+def _get_sync_engine():
+    """Return a synchronous SQLAlchemy engine for test DB setup/verification."""
+    return create_engine(settings.db_uri)
+
+
+def test_provision_blueprint_creates_data_platform(
+    client: TestClient, test_project: dict
+):
+    """Provisioning a blueprint creates a DataPlatform record and returns its ID and route."""
+    resp = client.post(
+        "/api/v1/fleet/_provision-blueprint",
+        json={
+            "blueprint_id": "pgsql-starter",
+            "project_id": test_project["id"],
+            "name_prefix": "analytics",
+            "size_preset": "dev",
+            "deploy_immediately": False,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()["data"]
+    dp_id = data["data_platform_id"]
+    assert data["data_platform_route"] == f"/data-platforms/{dp_id}"
+
+    list_resp = client.get("/api/v1/data-platforms")
+    assert list_resp.status_code == 200, list_resp.text
+    items = list_resp.json()["data"]
+    assert any(item["id"] == dp_id and item["name"] == "analytics" for item in items)
+
+
+def test_data_platform_status_aggregates_services_and_uris(
+    client: TestClient, test_project: dict
+):
+    """GET /api/v1/data-platforms/{id}/_status aggregates live service statuses and quick-access URIs."""
+    resp = client.post(
+        "/api/v1/fleet/_provision-blueprint",
+        json={
+            "blueprint_id": "lakehouse-starter",
+            "project_id": test_project["id"],
+            "name_prefix": "lhstatus",
+            "size_preset": "dev",
+            "deploy_immediately": False,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    payload = resp.json()["data"]
+    dp_id = payload["data_platform_id"]
+    services_by_key = {s["step_key"]: s for s in payload["services"]}
+
+    engine = _get_sync_engine()
+    with Session(engine) as session:
+        session.add(
+            PgSqlPlatformState(
+                platform_id=services_by_key["pgsql_hms"]["id"],
+                status="online",
+                active=True,
+                db_name="hms_db",
+                db_user="hms_user",
+            )
+        )
+        session.add(
+            HiveMetastorePlatformState(
+                platform_id=services_by_key["hms"]["id"],
+                status="online",
+                active=True,
+                hms_uri="thrift://lhstatus-hms:9083",
+                iceberg_uri="http://lhstatus-hms:8181",
+            )
+        )
+        session.add(
+            SupersetPlatformState(
+                platform_id=services_by_key["superset"]["id"],
+                status="pending",
+                active=True,
+                superset_uri="https://superset.example.com",
+            )
+        )
+        session.commit()
+
+    status_resp = client.get(f"/api/v1/data-platforms/{dp_id}/_status")
+    assert status_resp.status_code == 200, status_resp.text
+    status_data = status_resp.json()["data"]
+
+    assert status_data["summary"]["total"] == 5
+    assert status_data["summary"]["online"] == 2
+    assert status_data["summary"]["pending"] == 1
+    assert status_data["summary"]["offline"] == 2
+
+    svc_map = {s["step_key"]: s for s in status_data["services"]}
+    assert svc_map["hms"]["status"] == "online"
+    assert svc_map["hms"]["endpoints"]["hms_uri"] == "thrift://lhstatus-hms:9083"
+    assert svc_map["superset"]["status"] == "pending"
+    assert svc_map["superset"]["external_url"] == "https://superset.example.com"
+
+
+def test_data_platform_deploy_and_decommission_order(
+    client: TestClient, test_project: dict
+):
+    """_deploy initializes deploy_state and enqueues background task; _decommission runs in reverse order."""
+    resp = client.post(
+        "/api/v1/fleet/_provision-blueprint",
+        json={
+            "blueprint_id": "lakehouse-starter",
+            "project_id": test_project["id"],
+            "name_prefix": "lhops",
+            "size_preset": "dev",
+            "deploy_immediately": False,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    dp_id = resp.json()["data"]["data_platform_id"]
+
+    with patch(
+        "citadel.service.data_platform.service.celery_app.send_task"
+    ) as mock_send_task:
+        deploy_resp = client.post(f"/api/v1/data-platforms/{dp_id}/_deploy")
+        assert deploy_resp.status_code == 200, deploy_resp.text
+        deploy_data = deploy_resp.json()["data"]
+        assert deploy_data["deploy_state"]["status"] == "in_progress"
+        mock_send_task.assert_called_once_with(
+            "citadel.tasks.data_platform_tasks.deploy_data_platform_task",
+            args=[dp_id],
+        )
+
+    status_resp = client.get(f"/api/v1/data-platforms/{dp_id}/_status")
+    assert status_resp.status_code == 200
+    assert status_resp.json()["data"]["deploy_state"]["status"] == "in_progress"
+
+    with patch(
+        "citadel.service.data_platform.service.celery_app.send_task"
+    ) as mock_recover:
+        resume_resp = client.post(f"/api/v1/data-platforms/{dp_id}/_resume-deploy")
+        assert resume_resp.status_code == 200, resume_resp.text
+        mock_recover.assert_called_once_with(
+            "citadel.tasks.data_platform_tasks.recover_stuck_data_platform_deploy_tasks",
+            kwargs={"stale_seconds": 0},
+        )
+
+    with patch.object(
+        PlatformService, "decommission", new_callable=AsyncMock
+    ) as mock_decomm:
+        decomm_resp = client.post(f"/api/v1/data-platforms/{dp_id}/_decommission")
+        assert decomm_resp.status_code == 200, decomm_resp.text
+        assert mock_decomm.await_count == 5
+        decomm_names = [s["name"] for s in decomm_resp.json()["data"]["decommissioned"]]
+        assert decomm_names == [
+            "lhops-superset",
+            "lhops-superset-pg",
+            "lhops-trino",
+            "lhops-hms",
+            "lhops-hms-pg",
+        ]
+
+
+@pytest.mark.asyncio
+async def test_data_platform_task_waits_for_dependencies_and_skips_completed(
+    client: TestClient, test_project: dict
+):
+    """Background deploy waits for upstream dependencies to be online and skips already-completed steps."""
+    from citadel.tasks.data_platform_tasks import _run_deploy_data_platform
+    from citadel.tasks.resiliency import clear_memory_locks
+
+    clear_memory_locks()
+    resp = client.post(
+        "/api/v1/fleet/_provision-blueprint",
+        json={
+            "blueprint_id": "lakehouse-starter",
+            "project_id": test_project["id"],
+            "name_prefix": "taskwait",
+            "size_preset": "dev",
+            "deploy_immediately": False,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    payload = resp.json()["data"]
+    dp_id = payload["data_platform_id"]
+    services_by_key = {s["step_key"]: s for s in payload["services"]}
+
+    # Mark pgsql_hms already completed & online; other upstream services become online during polling
+    engine = _get_sync_engine()
+    with Session(engine) as session:
+        dp = session.exec(select(DataPlatform).where(DataPlatform.id == dp_id)).one()
+        dp.deploy_state = {
+            "status": "in_progress",
+            "steps": {
+                "pgsql_hms": {"status": "completed", "label": "HMS PostgreSQL", "attempts": 1},
+                "hms": {"status": "pending", "label": "Hive Metastore", "attempts": 0},
+                "trino": {"status": "pending", "label": "Trino Cluster", "attempts": 0},
+                "pgsql_superset": {"status": "pending", "label": "Superset PostgreSQL", "attempts": 0},
+                "superset": {"status": "pending", "label": "Apache Superset", "attempts": 0},
+            },
+        }
+        session.add(dp)
+        session.add(
+            PgSqlPlatformState(
+                platform_id=services_by_key["pgsql_hms"]["id"],
+                status="pending",
+                active=True,
+            )
+        )
+        session.add(
+            HiveMetastorePlatformState(
+                platform_id=services_by_key["hms"]["id"],
+                status="online",
+                active=True,
+                hms_uri="thrift://taskwait-hms:9083",
+            )
+        )
+        session.add(
+            PgSqlPlatformState(
+                platform_id=services_by_key["pgsql_superset"]["id"],
+                status="online",
+                active=True,
+                db_name="superset",
+            )
+        )
+        session.commit()
+
+    deployed_names: list[str] = []
+    hms_pg_poll_count = 0
+
+    async def fake_deploy(self_svc, model):
+        deployed_names.append(model.name)
+        state = await self_svc.platform_state(model)
+        if state:
+            state.status = "online"
+            state.active = True
+        else:
+            state = self_svc.state_model(
+                platform_id=model.id, status="online", active=True
+            )
+            self_svc.session.add(state)
+        await self_svc.session.flush()
+
+    async def fake_poll_status(self_svc, model):
+        nonlocal hms_pg_poll_count
+        state = await self_svc.platform_state(model)
+        if (
+            isinstance(model, PgSqlPlatform)
+            and model.id == services_by_key["pgsql_hms"]["id"]
+        ):
+            hms_pg_poll_count += 1
+            if hms_pg_poll_count >= 2 and state:
+                state.status = "online"
+                state.db_user = "hms"
+                state.db_pass = "secret"
+                state.db_name = "hms"
+                await self_svc.session.flush()
+
+    with (
+        patch.object(PlatformService, "deploy", new=fake_deploy),
+        patch.object(PlatformService, "poll_status", new=fake_poll_status),
+    ):
+        await _run_deploy_data_platform(dp_id, poll_interval=0.01, wait_timeout=5.0)
+
+    # pgsql_hms was skipped; hms waited until pgsql_hms polled twice and became online
+    assert hms_pg_poll_count >= 2
+    assert deployed_names == [
+        "taskwait-hms",
+        "taskwait-trino",
+        "taskwait-superset-pg",
+        "taskwait-superset",
+    ]
+
+    with Session(engine) as session:
+        dp = session.exec(select(DataPlatform).where(DataPlatform.id == dp_id)).one()
+        assert dp.deploy_state["status"] == "completed"
+        assert all(
+            s["status"] == "completed" for s in dp.deploy_state["steps"].values()
+        )
+
+
+@pytest.mark.asyncio
+async def test_recover_stuck_data_platform_deploy_tasks(
+    client: TestClient, test_project: dict
+):
+    """Recovery sweeps re-dispatch stale unlocked in_progress DataPlatform deployments."""
+    from citadel.tasks.data_platform_tasks import _recover_stuck_data_platform_deploy_tasks
+    from citadel.tasks.resiliency import clear_memory_locks
+
+    clear_memory_locks()
+    resp = client.post(
+        "/api/v1/fleet/_provision-blueprint",
+        json={
+            "blueprint_id": "pgsql-starter",
+            "project_id": test_project["id"],
+            "name_prefix": "recoverdp",
+            "size_preset": "dev",
+            "deploy_immediately": False,
+        },
+    )
+    assert resp.status_code == 200
+    dp_id = resp.json()["data"]["data_platform_id"]
+
+    engine = _get_sync_engine()
+    with Session(engine) as session:
+        dp = session.exec(select(DataPlatform).where(DataPlatform.id == dp_id)).one()
+        dp.deploy_state = {
+            "status": "in_progress",
+            "updated_at": "2020-01-01T00:00:00+00:00",
+            "steps": {
+                "pgsql": {"status": "pending", "label": "CloudNativePG", "attempts": 0}
+            },
+        }
+        session.add(dp)
+        session.commit()
+
+    with patch(
+        "citadel.tasks.data_platform_tasks.deploy_data_platform_task.delay"
+    ) as mock_delay:
+        dispatched = await _recover_stuck_data_platform_deploy_tasks(stale_seconds=60)
+
+    assert dispatched == 1
+    mock_delay.assert_called_once_with(dp_id)
+
+
+def test_data_platform_status_not_found(client: TestClient):
+    """Requesting status for a non-existent DataPlatform returns 404."""
+    resp = client.get("/api/v1/data-platforms/999999/_status")
+    assert resp.status_code == 404
+
+
+def test_delete_data_platform_deletes_linked_services(
+    client: TestClient, test_project: dict
+):
+    """Deleting a DataPlatform deletes all linked services in reverse order and frees their names."""
+    resp = client.post(
+        "/api/v1/fleet/_provision-blueprint",
+        json={
+            "blueprint_id": "lakehouse-starter",
+            "project_id": test_project["id"],
+            "name_prefix": "deltest",
+            "size_preset": "dev",
+            "deploy_immediately": False,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    dp_id = resp.json()["data"]["data_platform_id"]
+
+    del_resp = client.delete(
+        f"/api/v1/data-platforms/{dp_id}",
+        headers={"X-RESOURCE-NAME": "deltest"},
+    )
+    assert del_resp.status_code == 200, del_resp.text
+
+    engine = _get_sync_engine()
+    with Session(engine) as session:
+        assert session.exec(select(PgSqlPlatform)).all() == []
+        assert session.exec(select(HiveMetastorePlatform)).all() == []
+        assert session.exec(select(TrinoPlatform)).all() == []
+        assert session.exec(select(SupersetPlatform)).all() == []
+        assert session.exec(
+            select(NameTracker).where(NameTracker.name == "deltest-hms")
+        ).first() is None
+
+
+def test_delete_data_platform_fails_when_linked_service_active(
+    client: TestClient, test_project: dict
+):
+    """Deleting a DataPlatform fails with 422 if any linked service is still active."""
+    resp = client.post(
+        "/api/v1/fleet/_provision-blueprint",
+        json={
+            "blueprint_id": "pgsql-starter",
+            "project_id": test_project["id"],
+            "name_prefix": "activedp",
+            "size_preset": "dev",
+            "deploy_immediately": False,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()["data"]
+    dp_id = data["data_platform_id"]
+    pg_id = data["services"][0]["id"]
+
+    engine = _get_sync_engine()
+    with Session(engine) as session:
+        session.add(
+            PgSqlPlatformState(platform_id=pg_id, status="online", active=True)
+        )
+        session.commit()
+
+    del_resp = client.delete(
+        f"/api/v1/data-platforms/{dp_id}",
+        headers={"X-RESOURCE-NAME": "activedp"},
+    )
+    assert del_resp.status_code == 422
+    with Session(engine) as session:
+        assert len(session.exec(select(PgSqlPlatform)).all()) == 1

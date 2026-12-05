@@ -73,6 +73,7 @@ nav:
       - CLI, Maintenance & Troubleshooting: admin/cli-maintenance-and-troubleshooting.md
   - Developer Guide:
       - developer/index.md
+      - Local Development Setup: developer/local-setup.md
       - Architecture: developer/architecture.md
       - Backend Development: developer/backend.md
       - Frontend Development: developer/frontend.md

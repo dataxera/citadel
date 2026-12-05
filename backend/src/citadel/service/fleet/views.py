@@ -7,9 +7,31 @@ from fastapi import APIRouter, Depends, Query, Request
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from citadel.fw.model import get_session
+from .blueprint_service import (
+    BlueprintProvisionRequest,
+    list_blueprints,
+    provision_blueprint,
+)
 from .service import collect_fleet_overview
 
 router = APIRouter(prefix="/fleet", tags=["fleet"])
+
+
+@router.get("/_blueprints")
+async def get_blueprints():
+    """Return the catalog of starter data platform blueprints."""
+    return {"data": list_blueprints()}
+
+
+@router.post("/_provision-blueprint")
+async def post_provision_blueprint(
+    request: Request,
+    payload: BlueprintProvisionRequest,
+    session: AsyncSession = Depends(get_session),
+):
+    """Provision and optionally deploy all services in a starter blueprint."""
+    data = await provision_blueprint(request, session, payload)
+    return {"data": data}
 
 
 @router.get("/_overview")

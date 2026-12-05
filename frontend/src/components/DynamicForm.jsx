@@ -14,6 +14,7 @@ import PasswordWidget from './form_widgets/PasswordWidget';
 import TextAreaWidget from './form_widgets/TextAreaWidget';
 import InputWidget from './form_widgets/InputWidget';
 import S3PathWidget from './form_widgets/S3PathWidget';
+import DataPlatformServicesWidget from './form_widgets/DataPlatformServicesWidget';
 
 
 
@@ -455,6 +456,16 @@ const DynamicForm = ({
                     onChange={handleChange}
                     darkMode={darkMode}
                     isImmutable={isImmutable}
+                />
+            );
+        }
+
+        // -- Widget Type: Data Platform Services --
+        if (widget.type === 'data-platform-services') {
+            return (
+                <DataPlatformServicesWidget
+                    value={formData[name]}
+                    darkMode={darkMode}
                 />
             );
         }

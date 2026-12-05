@@ -1,0 +1,297 @@
+# SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
+# SPDX-License-Identifier: AGPLv3+
+
+from typing import Any
+from fastapi import HTTPException
+from sqlmodel import select
+
+from citadel.celery_app import app as celery_app
+from citadel.fw.service import Service, before_delete
+from citadel.platform_service.base import PlatformService
+from citadel.platform_service.doris.service import DorisPlatformService
+from citadel.platform_service.hive_metastore.service import HiveMetastorePlatformService
+from citadel.platform_service.kafka.service import KafkaPlatformService
+from citadel.platform_service.nifi.service import NifiPlatformService
+from citadel.platform_service.pgsql.service import PgSqlPlatformService
+from citadel.platform_service.superset.service import SupersetPlatformService
+from citadel.platform_service.trino.service import TrinoPlatformService
+from citadel.service.fleet.service import PLATFORM_REGISTRY
+from . import permission
+from .model import DataPlatform, build_initial_deploy_state
+
+PLATFORM_KEY_MAP = {
+    "hms": "hive_metastore",
+}
+
+PLATFORM_SERVICE_MAP: dict[str, type[PlatformService[Any]]] = {
+    "pgsql": PgSqlPlatformService,
+    "hive_metastore": HiveMetastorePlatformService,
+    "trino": TrinoPlatformService,
+    "superset": SupersetPlatformService,
+    "doris": DorisPlatformService,
+    "kafka": KafkaPlatformService,
+    "nifi": NifiPlatformService,
+}
+
+_REGISTRY_BY_KEY = {
+    PLATFORM_KEY_MAP.get(entry["key"], entry["key"]): entry
+    for entry in PLATFORM_REGISTRY
+}
+
+_ENDPOINT_FIELDS = (
+    "hms_uri",
+    "iceberg_uri",
+    "kafka_url",
+    "kafka_external_url",
+    "superset_uri",
+    "db_name",
+    "db_user",
+)
+
+_EXTERNAL_URL_FIELDS = (
+    "superset_uri",
+    "superset_uri_ipv6",
+    "kafka_external_url",
+)
+
+
+class DataPlatformService(Service[DataPlatform]):
+    """Service for managing deployed data platform suites."""
+
+    permissions = permission
+
+    @classmethod
+    def model_class(cls) -> type[DataPlatform]:
+        return DataPlatform
+
+    @classmethod
+    def service_path(cls) -> str:
+        return "/data-platforms"
+
+    @classmethod
+    def internal_fields(cls) -> list[str]:
+        """Mark deploy_state as internal so users cannot overwrite it via CRUD payloads."""
+        return super().internal_fields() + ["deploy_state"]
+
+    @classmethod
+    def hidden_fields(cls) -> list[str]:
+        """Hide deploy_state from DynamicForm schemas."""
+        return super().hidden_fields() + ["deploy_state"]
+
+    @classmethod
+    def widgets(cls) -> dict[str, Any]:
+        """Return UI widget metadata for DataPlatform fields."""
+        return {
+            "project_id": {
+                "order": 1,
+                "type": "relationship",
+                "endpoint": "/projects",
+                "label": "Project",
+                "immutable": True,
+            },
+            "name": {
+                "order": 2,
+                "immutable": True,
+            },
+            "title": {
+                "order": 3,
+            },
+            "blueprint_id": {
+                "order": 4,
+                "label": "Blueprint",
+                "immutable": True,
+            },
+            "size_preset": {
+                "order": 5,
+                "label": "Size Preset",
+                "immutable": True,
+            },
+            "description": {
+                "order": 6,
+                "type": "textarea",
+                "column_span": 2,
+            },
+            "services": {
+                "order": 7,
+                "type": "data-platform-services",
+                "label": "Provisioned Services",
+                "column_span": 2,
+                "immutable": True,
+            },
+        }
+
+    async def get_status(self, model_id: int) -> dict[str, Any]:
+        """Aggregate live health, state messages, and quick-access endpoints for all services in a DataPlatform."""
+        suite = await self.get(model_id)
+        if not suite:
+            raise HTTPException(status_code=404, detail="Data platform not found")
+
+        services_status: list[dict[str, Any]] = []
+        counts = {"online": 0, "pending": 0, "error": 0, "offline": 0}
+
+        for entry in suite.services or []:
+            svc_key = entry.get("service_key", "")
+            svc_id = entry.get("id") or entry.get("service_id")
+            reg = _REGISTRY_BY_KEY.get(svc_key)
+
+            status = "offline"
+            active = False
+            message = None
+            endpoints: dict[str, Any] = {}
+            external_url = None
+            node_ports: list[Any] = []
+
+            if reg and svc_id is not None:
+                state_model = reg["state_model"]
+                stmt = (
+                    select(state_model)
+                    .where(state_model.platform_id == svc_id)
+                    .order_by(state_model.id.desc())
+                )
+                state = (await self.session.exec(stmt)).first()
+                if state:
+                    status = state.status or "offline"
+                    active = bool(state.active)
+                    message = state.message
+                    node_ports = list(getattr(state, "node_ports", None) or [])
+
+                    for field in _ENDPOINT_FIELDS:
+                        val = getattr(state, field, None)
+                        if val:
+                            endpoints[field] = val
+
+                    for url_field in _EXTERNAL_URL_FIELDS:
+                        val = getattr(state, url_field, None)
+                        if val:
+                            external_url = val
+                            break
+
+            if status not in counts:
+                counts["offline"] += 1
+            else:
+                counts[status] += 1
+
+            services_status.append(
+                {
+                    "step_key": entry.get("step_key"),
+                    "service_key": svc_key,
+                    "label": entry.get("label"),
+                    "id": svc_id,
+                    "name": entry.get("name"),
+                    "title": entry.get("title"),
+                    "route": entry.get("route"),
+                    "status": status,
+                    "active": active,
+                    "message": message,
+                    "endpoints": endpoints,
+                    "external_url": external_url,
+                    "node_ports": node_ports,
+                }
+            )
+
+        total = len(services_status)
+        if counts["error"] > 0:
+            health = "critical"
+        elif total > 0 and counts["online"] == total:
+            health = "healthy"
+        elif counts["pending"] > 0 or counts["online"] > 0:
+            health = "degraded"
+        else:
+            health = "offline"
+
+        return {
+            "id": suite.id,
+            "name": suite.name,
+            "title": suite.title,
+            "project_id": suite.project_id,
+            "blueprint_id": suite.blueprint_id,
+            "size_preset": suite.size_preset,
+            "deploy_state": suite.deploy_state or {},
+            "summary": {
+                "total": total,
+                "health": health,
+                **counts,
+            },
+            "services": services_status,
+        }
+
+    async def deploy_all(self, model_id: int) -> dict[str, Any]:
+        """Initialize deploy_state and enqueue background dependency-ordered deployment."""
+        suite = await self.get(model_id)
+        if not suite:
+            raise HTTPException(status_code=404, detail="Data platform not found")
+
+        suite_id = suite.id
+        deploy_state = build_initial_deploy_state(suite.services or [])
+        suite.deploy_state = deploy_state
+        self.session.add(suite)
+        await self.session.flush()
+        await self.session.commit()
+
+        celery_app.send_task(
+            "citadel.tasks.data_platform_tasks.deploy_data_platform_task",
+            args=[suite_id],
+        )
+        return {"id": suite_id, "deploy_state": deploy_state}
+
+    async def resume_deploy(self, model_id: int) -> dict[str, Any]:
+        """Manually trigger recovery for an in_progress DataPlatform deployment."""
+        suite = await self.get(model_id)
+        if not suite:
+            raise HTTPException(status_code=404, detail="Data platform not found")
+
+        if (suite.deploy_state or {}).get("status") != "in_progress":
+            raise HTTPException(
+                status_code=400,
+                detail="Deployment is not currently in progress",
+            )
+
+        celery_app.send_task(
+            "citadel.tasks.data_platform_tasks.recover_stuck_data_platform_deploy_tasks",
+            kwargs={"stale_seconds": 0},
+        )
+        return {"id": suite.id, "status": "recovery_queued"}
+
+    async def decommission_all(
+        self, model_id: int, force: bool = False
+    ) -> dict[str, Any]:
+        """Trigger decommission for every service in reverse dependency order."""
+        suite = await self.get(model_id)
+        if not suite:
+            raise HTTPException(status_code=404, detail="Data platform not found")
+
+        decommissioned: list[dict[str, Any]] = []
+        for entry in reversed(suite.services or []):
+            svc_key = entry.get("service_key", "")
+            svc_id = entry.get("id") or entry.get("service_id")
+            svc_cls = PLATFORM_SERVICE_MAP.get(svc_key)
+            if not svc_cls or svc_id is None:
+                continue
+            svc = svc_cls(self.request, self.session)
+            model = await svc.get(svc_id)
+            if model:
+                await svc.decommission(model, force=force)
+                decommissioned.append(
+                    {"id": svc_id, "service_key": svc_key, "name": model.name}
+                )
+
+        return {"id": suite.id, "decommissioned": decommissioned}
+
+    @before_delete()
+    async def _delete_linked_services(self, model: DataPlatform):
+        """Delete all linked platform services in reverse dependency order before deleting the DataPlatform."""
+        for entry in reversed(model.services or []):
+            svc_key = entry.get("service_key", "")
+            svc_id = entry.get("id") or entry.get("service_id")
+            svc_cls = PLATFORM_SERVICE_MAP.get(svc_key)
+            if not svc_cls or svc_id is None:
+                continue
+            svc = svc_cls(self.request, self.session)
+            try:
+                linked = await svc.get(svc_id)
+            except HTTPException as exc:
+                if exc.status_code == 404:
+                    continue
+                raise
+            if linked:
+                await svc.delete(svc_id)

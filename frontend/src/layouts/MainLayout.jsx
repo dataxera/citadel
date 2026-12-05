@@ -5,6 +5,7 @@ import Header from '../components/Header';
 import { cn } from '../utils/cn';
 import { useProjects } from '../hooks/useResources';
 import { NotificationProvider } from '../providers/NotificationProvider';
+import GuidedTourModal from '../components/GuidedTourModal';
 
 const MainLayout = () => {
     const [darkMode, setDarkMode] = useState(() => {
@@ -29,6 +30,7 @@ const MainLayout = () => {
 
     const [refreshKey, setRefreshKey] = useState(0);
     const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+    const [isTourOpen, setIsTourOpen] = useState(false);
 
     useEffect(() => {
         localStorage.setItem('citadel-dark-mode', JSON.stringify(darkMode));
@@ -95,6 +97,7 @@ const MainLayout = () => {
                         setSelectedProject={handleProjectChange}
                         projects={projects}
                         onOpenMobileMenu={() => setIsMobileSidebarOpen(true)}
+                        onOpenTour={() => setIsTourOpen(true)}
                     />
 
                     <main className="flex-1 min-w-0 p-4 sm:p-6 md:p-8 overflow-y-auto">
@@ -121,6 +124,11 @@ const MainLayout = () => {
                     </footer>
                 </div>
             </div>
+            <GuidedTourModal
+                isOpen={isTourOpen}
+                onClose={() => setIsTourOpen(false)}
+                darkMode={darkMode}
+            />
         </NotificationProvider>
     );
 };

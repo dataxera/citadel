@@ -8,18 +8,22 @@ import {
     Briefcase,
     ChevronDown,
     LayoutGrid,
-    Menu
+    Menu,
+    HelpCircle
 } from 'lucide-react';
 import { cn } from '../utils/cn';
 import { useAuth } from '../providers/AuthProvider';
+import QuickHelpDrawer from './QuickHelpDrawer';
 
-const Header = ({ darkMode, setDarkMode, selectedProject, setSelectedProject, projects = [], onOpenMobileMenu }) => {
+const Header = ({ darkMode, setDarkMode, selectedProject, setSelectedProject, projects = [], onOpenMobileMenu, onOpenTour }) => {
     const [showProjectDropdown, setShowProjectDropdown] = useState(false);
+    const [showHelpDrawer, setShowHelpDrawer] = useState(false);
     const { user } = useAuth();
 
     const headerBg = darkMode ? "bg-[#08090b]/80 border-slate-800" : "bg-white/90 border-slate-200";
 
     return (
+        <>
         <header className={cn(
             "h-16 border-b backdrop-blur-md sticky top-0 z-[60] flex items-center justify-between gap-2 sm:gap-4 px-4 sm:px-6 md:px-8 transition-colors duration-300",
             headerBg
@@ -121,6 +125,19 @@ const Header = ({ darkMode, setDarkMode, selectedProject, setSelectedProject, pr
                     </div>
                 )}
                 <button
+                    id="header-help-btn"
+                    type="button"
+                    onClick={() => setShowHelpDrawer(true)}
+                    title="Quick Help & Getting Started"
+                    aria-label="Open quick help"
+                    className={cn(
+                        "p-2 rounded-lg border transition-all",
+                        darkMode ? 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50 shadow-sm'
+                    )}
+                >
+                    <HelpCircle size={18} />
+                </button>
+                <button
                     id="theme-toggle-btn"
                     onClick={() => setDarkMode(!darkMode)}
                     className={cn(
@@ -132,6 +149,13 @@ const Header = ({ darkMode, setDarkMode, selectedProject, setSelectedProject, pr
                 </button>
             </div>
         </header>
+        <QuickHelpDrawer
+            isOpen={showHelpDrawer}
+            onClose={() => setShowHelpDrawer(false)}
+            darkMode={darkMode}
+            onOpenTour={onOpenTour}
+        />
+        </>
     );
 };
 

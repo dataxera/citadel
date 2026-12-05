@@ -7,6 +7,7 @@ import React from 'react';
 import { useOutletContext, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { ResourceLoading, ResourceNotFound } from './ResourceRouteState';
 import { DEFAULT_SERVICE_TAB } from './service_tabs';
+import PrerequisiteBanner from './PrerequisiteBanner';
 
 /**
  * Shared route controller for platform service pages that separates the listing view
@@ -74,7 +75,12 @@ const PlatformResourcePage = (props) => {
         [resourcePropName]: resource,
     };
 
-    return <ListingView {...listingProps} />;
+    return (
+        <>
+            <PrerequisiteBanner projects={projects} serviceLabel={props.serviceLabel || 'this service'} />
+            <ListingView {...listingProps} />
+        </>
+    );
 };
 
 export default PlatformResourcePage;
