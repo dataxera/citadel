@@ -285,7 +285,20 @@ else
 fi
 
 # 4. Install or upgrade Citadel Helm chart
-NODE_IP=$(kubectl get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}' 2>/dev/null || true)
+NODE_IPS=$(kubectl get nodes -o jsonpath='{.items[*].status.addresses[?(@.type=="InternalIP")].address}' 2>/dev/null || true)
+NODE_IP=""
+for ip in $NODE_IPS; do
+  if [[ "$ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    NODE_IP="$ip"
+    break
+  fi
+done
+if [[ -z "$NODE_IP" ]]; then
+  for ip in $NODE_IPS; do
+    NODE_IP="[$ip]"
+    break
+  done
+fi
 
 HELM_ARGS=(
   upgrade --install "$CITADEL_RELEASE" "$CITADEL_CHART_OCI"
@@ -300,10 +313,16 @@ HELM_ARGS=(
 if [[ "$CITADEL_TLS_ENABLED" == "true" ]]; then
   TLS_DNS_IDX=0
   TLS_IP_IDX=0
-  if [[ -n "$NODE_IP" ]]; then
-    HELM_ARGS+=(--set-string "tls.ipAddresses[${TLS_IP_IDX}]=${NODE_IP}")
+  ADDED_IPS=""
+  for ip in $NODE_IPS; do
+    [[ -z "$ip" ]] && continue
+    case " $ADDED_IPS " in
+      *" $ip "*) continue ;;
+    esac
+    ADDED_IPS="$ADDED_IPS $ip"
+    HELM_ARGS+=(--set-string "tls.ipAddresses[${TLS_IP_IDX}]=${ip}")
     TLS_IP_IDX=$((TLS_IP_IDX + 1))
-  fi
+  done
   if [[ -n "$CITADEL_TLS_SANS" ]]; then
     IFS=',' read -ra SAN_LIST <<< "$CITADEL_TLS_SANS"
     for san in "${SAN_LIST[@]}"; do
