@@ -4,7 +4,9 @@
 from typing import Any, Optional
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field as PydanticField
-from citadel.fw.service import Service
+from sqlmodel import select
+from citadel.config import settings
+from citadel.fw.service import Service, before_delete
 from citadel.fw.auth import (
     User,
     get_current_user,
@@ -69,6 +71,23 @@ class UserService(Service[User]):
     def extra_dependencies(cls):
         """Ensure only superadmins can access user management CRUD endpoints."""
         return [Depends(get_superadmin)]
+
+    @before_delete()
+    async def prevent_delete_final_admin(self, model: User):
+        """Prevent deleting the last remaining superadmin unless explicitly allowed."""
+        if settings.allow_delete_final_admin or not model.is_superadmin:
+            return
+        statement = (
+            select(User.id)
+            .where(User.is_superadmin == True, User.id != model.id)  # noqa: E712
+            .limit(1)
+        )
+        other_admin = (await self.session.exec(statement)).first()
+        if not other_admin:
+            raise HTTPException(
+                status_code=400,
+                detail="Cannot delete the final admin user.",
+            )
 
 
 @UserService.model_view("POST", "/_change_password", dependencies=[])

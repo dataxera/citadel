@@ -254,3 +254,182 @@ def test_non_superadmin_cannot_manage_users(client: TestClient):
             headers=regular_headers,
         )
         assert response.status_code == 403
+
+
+def test_cannot_delete_final_admin_by_default_and_deleted_user_logged_out(client: TestClient):
+    """Deleting the final admin is blocked by default, and deleting a user invalidates their token."""
+    old_flag = settings.allow_delete_final_admin
+    settings.allow_delete_final_admin = False
+    try:
+        with client as c:
+            admin_headers = _get_superadmin_headers(c)
+            me_resp = c.get("/api/v1/auth/me", headers=admin_headers)
+            assert me_resp.status_code == 200
+            admin_id = me_resp.json()["id"]
+
+            # Attempt to delete the only admin -> blocked with 400
+            del_resp = c.delete(
+                f"/api/v1/users/{admin_id}",
+                headers={**admin_headers, "X-RESOURCE-NAME": "admin"},
+            )
+            assert del_resp.status_code == 400
+            assert "final admin" in del_resp.json()["detail"].lower()
+
+            # Create a second superadmin
+            create_resp = c.post(
+                "/api/v1/users",
+                json={
+                    "name": "admin2",
+                    "title": "Second Admin",
+                    "email": "admin2@example.com",
+                    "password": "password123",
+                    "is_superadmin": True,
+                },
+                headers=admin_headers,
+            )
+            assert create_resp.status_code == 200
+            admin2_id = create_resp.json()["data"]["id"]
+
+            # Login as admin2 (simulating another session/browser)
+            login2_resp = c.post(
+                "/api/v1/auth/login",
+                json={"username": "admin2", "password": "password123"},
+            )
+            assert login2_resp.status_code == 200
+            admin2_headers = {"Authorization": f"Bearer {login2_resp.json()['access_token']}"}
+
+            # Now deleting admin1 succeeds because admin2 exists
+            del1_resp = c.delete(
+                f"/api/v1/users/{admin_id}",
+                headers={**admin_headers, "X-RESOURCE-NAME": "admin"},
+            )
+            assert del1_resp.status_code == 200
+
+            # Deleted user's token is rejected with 401 on next request
+            next_req = c.get("/api/v1/auth/me", headers=admin_headers)
+            assert next_req.status_code == 401
+
+            # Trying to delete admin2 (now the final admin) is blocked
+            del2_resp = c.delete(
+                f"/api/v1/users/{admin2_id}",
+                headers={**admin2_headers, "X-RESOURCE-NAME": "admin2"},
+            )
+            assert del2_resp.status_code == 400
+    finally:
+        settings.allow_delete_final_admin = old_flag
+
+
+def test_allow_delete_final_admin_when_enabled(client: TestClient):
+    """Deleting the final admin succeeds when allow_delete_final_admin is True."""
+    old_flag = settings.allow_delete_final_admin
+    settings.allow_delete_final_admin = True
+    try:
+        with client as c:
+            admin_headers = _get_superadmin_headers(c)
+            admin_id = c.get("/api/v1/auth/me", headers=admin_headers).json()["id"]
+
+            del_resp = c.delete(
+                f"/api/v1/users/{admin_id}",
+                headers={**admin_headers, "X-RESOURCE-NAME": "admin"},
+            )
+            assert del_resp.status_code == 200
+
+            # Token is immediately invalid on next request
+            assert c.get("/api/v1/auth/me", headers=admin_headers).status_code == 401
+    finally:
+        settings.allow_delete_final_admin = old_flag
+
+
+def test_deleted_regular_user_logged_out_on_next_request(client: TestClient):
+    """Deleting a regular user invalidates their active session on any subsequent request."""
+    with client as c:
+        admin_headers = _get_superadmin_headers(c)
+
+        # Create regular user
+        create_resp = c.post(
+            "/api/v1/users",
+            json={
+                "name": "tempuser",
+                "title": "Temp User",
+                "email": "temp@example.com",
+                "password": "password123",
+                "is_superadmin": False,
+            },
+            headers=admin_headers,
+        )
+        assert create_resp.status_code == 200
+        temp_user_id = create_resp.json()["data"]["id"]
+
+        # Regular user logs in (simulating a separate browser/session)
+        login_resp = c.post(
+            "/api/v1/auth/login",
+            json={"username": "tempuser", "password": "password123"},
+        )
+        assert login_resp.status_code == 200
+        temp_headers = {"Authorization": f"Bearer {login_resp.json()['access_token']}"}
+
+        # Confirm regular user session works before deletion
+        assert c.get("/api/v1/auth/me", headers=temp_headers).status_code == 200
+        assert c.get("/api/v1/projects", headers=temp_headers).status_code == 200
+
+        # Admin deletes the regular user
+        del_resp = c.delete(
+            f"/api/v1/users/{temp_user_id}",
+            headers={**admin_headers, "X-RESOURCE-NAME": "tempuser"},
+        )
+        assert del_resp.status_code == 200
+
+        # Regular user's next requests fail with 401 (logged out)
+        me_after = c.get("/api/v1/auth/me", headers=temp_headers)
+        assert me_after.status_code == 401
+        assert "User not found" in me_after.json()["detail"]
+
+        projects_after = c.get("/api/v1/projects", headers=temp_headers)
+        assert projects_after.status_code == 401
+        assert "User not found" in projects_after.json()["detail"]
+
+
+def test_deleted_user_with_multiple_sessions_all_invalidated(client: TestClient):
+    """All active tokens/sessions for a deleted user are rejected with 401."""
+    with client as c:
+        admin_headers = _get_superadmin_headers(c)
+
+        create_resp = c.post(
+            "/api/v1/users",
+            json={
+                "name": "multisession",
+                "title": "Multi Session User",
+                "email": "multi@example.com",
+                "password": "password123",
+                "is_superadmin": False,
+            },
+            headers=admin_headers,
+        )
+        assert create_resp.status_code == 200
+        user_id = create_resp.json()["data"]["id"]
+
+        # Simulate two separate browser sessions
+        session1 = c.post(
+            "/api/v1/auth/login",
+            json={"username": "multisession", "password": "password123"},
+        )
+        session2 = c.post(
+            "/api/v1/auth/login",
+            json={"username": "multisession", "password": "password123"},
+        )
+        headers1 = {"Authorization": f"Bearer {session1.json()['access_token']}"}
+        headers2 = {"Authorization": f"Bearer {session2.json()['access_token']}"}
+
+        assert c.get("/api/v1/auth/me", headers=headers1).status_code == 200
+        assert c.get("/api/v1/auth/me", headers=headers2).status_code == 200
+
+        # Delete the user
+        del_resp = c.delete(
+            f"/api/v1/users/{user_id}",
+            headers={**admin_headers, "X-RESOURCE-NAME": "multisession"},
+        )
+        assert del_resp.status_code == 200
+
+        # Both sessions are immediately rejected with 401
+        assert c.get("/api/v1/auth/me", headers=headers1).status_code == 401
+        assert c.get("/api/v1/auth/me", headers=headers2).status_code == 401

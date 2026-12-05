@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     oidc_client_secret: str | None = None
     default_admin_username: str | None = None
     default_admin_password: str | None = None
+    allow_delete_final_admin: bool = False
 
     brand_name: str = "Citadel"
     brand_logo: str = "logo.svg"
