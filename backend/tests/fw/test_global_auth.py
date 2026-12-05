@@ -123,8 +123,8 @@ def test_auth_endpoints_exempt(client: TestClient):
         assert response.status_code != 401
 
 
-def test_auth_callback_creates_user(client: TestClient):
-    """OIDC callback should create a new user if one doesn't exist."""
+def test_auth_callback_prompts_registration_and_first_user_is_admin(client: TestClient):
+    """OIDC callback for a new user should prompt for username and make the first user superadmin."""
     settings.enable_auth = True
     settings.oidc_issuer = "http://mock-issuer"
     settings.oidc_client_id = "mock-client-id"
@@ -140,7 +140,11 @@ def test_auth_callback_creates_user(client: TestClient):
     mock_token_resp = MagicMock()
     mock_token_resp.status_code = 200
     mock_id_token = jwt.encode(
-        {"email": "newuser@example.com", "name": "New User"},
+        {
+            "email": "newuser@example.com",
+            "preferred_username": "suggested_name",
+            "name": "New User",
+        },
         "a_very_long_secret_key_for_testing_purposes_only_32_bytes",
         algorithm="HS256",
     )
@@ -155,19 +159,47 @@ def test_auth_callback_creates_user(client: TestClient):
         )
         assert response.status_code == 200
         data = response.json()
-        assert "access_token" in data
+        assert data["requires_registration"] is True
+        assert data["suggested_username"] == "suggested_name"
+        assert data["is_first_user"] is True
+        assert data["access_token"] is None
+        registration_token = data["registration_token"]
 
-    # Verify user was created
-    response = client.get(
-        "/api/v1/auth/me", headers={"Authorization": f"Bearer {data['access_token']}"}
+    # Complete registration with a custom chosen username (not preferred_username)
+    reg_resp = client.post(
+        "/api/v1/auth/oidc/register",
+        json={"registration_token": registration_token, "username": "chosen_admin"},
     )
-    assert response.status_code == 200
-    assert response.json()["email"] == "newuser@example.com"
+    assert reg_resp.status_code == 200
+    token_data = reg_resp.json()
+    assert "access_token" in token_data
+
+    # Verify user was created with chosen username and is_superadmin=True
+    me_resp = client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {token_data['access_token']}"},
+    )
+    assert me_resp.status_code == 200
+    assert me_resp.json()["email"] == "newuser@example.com"
+    assert me_resp.json()["name"] == "chosen_admin"
+    assert me_resp.json()["is_superadmin"] is True
+
+    # Subsequent OIDC login for existing user should return access_token directly
+    with patch("httpx.AsyncClient.get", return_value=mock_discovery_resp), patch(
+        "httpx.AsyncClient.post", return_value=mock_token_resp
+    ):
+        login_again = client.post(
+            "/api/v1/auth/callback",
+            params={"code": "def", "redirect_url": "http://localhost/callback"},
+        )
+        assert login_again.status_code == 200
+        again_data = login_again.json()
+        assert again_data["requires_registration"] is False
+        assert again_data["access_token"] is not None
 
 
-def test_auth_callback_handles_username_conflict(client: TestClient):
-    """OIDC callback should handle username conflicts by appending a suffix."""
-    # Use lifespan to create the admin superuser, then login to create a conflicting user
+def test_auth_oidc_register_handles_username_conflict_and_non_admin(client: TestClient):
+    """OIDC registration should reject taken usernames with 409 and not grant superadmin to subsequent users."""
     with client as c:
         settings.enable_auth = True
         admin_headers = _get_superadmin_headers(c)
@@ -218,16 +250,120 @@ def test_auth_callback_handles_username_conflict(client: TestClient):
             )
             assert response.status_code == 200
             data = response.json()
+            assert data["requires_registration"] is True
+            assert data["suggested_username"].startswith("conflicted-")
+            assert data["suggested_username"].split("-")[1].isdigit()
+            assert data["is_first_user"] is False
+            registration_token = data["registration_token"]
 
-        # Verify user was created with a suffixed name
+        # Submitting the conflicting username should fail with 409
+        conflict_resp = c.post(
+            "/api/v1/auth/oidc/register",
+            json={"registration_token": registration_token, "username": "conflicted"},
+        )
+        assert conflict_resp.status_code == 409
+
+        # Choosing a different username succeeds and creates a non-superadmin user
+        reg_resp = c.post(
+            "/api/v1/auth/oidc/register",
+            json={"registration_token": registration_token, "username": "unique_user"},
+        )
+        assert reg_resp.status_code == 200
+        token_data = reg_resp.json()
+
         response = c.get(
             "/api/v1/auth/me",
-            headers={"Authorization": f"Bearer {data['access_token']}"},
+            headers={"Authorization": f"Bearer {token_data['access_token']}"},
         )
         assert response.status_code == 200
         res_data = response.json()
         assert res_data["email"] == "newuser@example.com"
-        assert res_data["name"].startswith("conflicted#")
+        assert res_data["name"] == "unique_user"
+        assert res_data["is_superadmin"] is False
+
+
+def test_oidc_register_rejects_invalid_tampered_and_replayed_tokens(client: TestClient):
+    """OIDC registration must reject forged, expired, wrong-purpose, empty-username, and replayed tokens."""
+    with client as c:
+        settings.enable_auth = True
+        admin_headers = _get_superadmin_headers(c)
+        admin_token = admin_headers["Authorization"].split(" ")[1]
+
+        # 1. Malformed token
+        resp = c.post(
+            "/api/v1/auth/oidc/register",
+            json={"registration_token": "not-a-jwt", "username": "attacker"},
+        )
+        assert resp.status_code == 400
+
+        # 2. Forged token signed with wrong secret
+        forged_token = jwt.encode(
+            {
+                "purpose": "oidc_registration",
+                "email": "attacker@example.com",
+                "exp": time.time() + 600,
+            },
+            "wrong-secret-key",
+            algorithm="HS256",
+        )
+        resp = c.post(
+            "/api/v1/auth/oidc/register",
+            json={"registration_token": forged_token, "username": "attacker"},
+        )
+        assert resp.status_code == 400
+
+        # 3. Expired registration token
+        expired_token = jwt.encode(
+            {
+                "purpose": "oidc_registration",
+                "email": "expired@example.com",
+                "exp": time.time() - 60,
+            },
+            settings.jwt_secret,
+            algorithm="HS256",
+        )
+        resp = c.post(
+            "/api/v1/auth/oidc/register",
+            json={"registration_token": expired_token, "username": "expireduser"},
+        )
+        assert resp.status_code == 400
+
+        # 4. Token confusion: normal access token cannot be used as registration_token
+        resp = c.post(
+            "/api/v1/auth/oidc/register",
+            json={"registration_token": admin_token, "username": "confused"},
+        )
+        assert resp.status_code == 400
+
+        # 5. Valid registration token with empty/whitespace username
+        valid_token = jwt.encode(
+            {
+                "purpose": "oidc_registration",
+                "email": "valid@example.com",
+                "display_name": "Valid User",
+                "exp": time.time() + 600,
+            },
+            settings.jwt_secret,
+            algorithm="HS256",
+        )
+        resp = c.post(
+            "/api/v1/auth/oidc/register",
+            json={"registration_token": valid_token, "username": "   "},
+        )
+        assert resp.status_code == 400
+
+        # 6. Complete registration once, then replay the same token -> 409
+        first_reg = c.post(
+            "/api/v1/auth/oidc/register",
+            json={"registration_token": valid_token, "username": "validuser"},
+        )
+        assert first_reg.status_code == 200
+
+        replay_reg = c.post(
+            "/api/v1/auth/oidc/register",
+            json={"registration_token": valid_token, "username": "validuser2"},
+        )
+        assert replay_reg.status_code == 409
 
 
 def test_feature_flags_exempt(client: TestClient):

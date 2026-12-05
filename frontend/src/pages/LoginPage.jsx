@@ -4,7 +4,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../providers/AuthProvider';
-import { Layers, Rocket, LogIn, Loader2, WifiOff, RefreshCw } from 'lucide-react';
+import { Layers, Rocket, LogIn, Loader2, WifiOff, RefreshCw, Info } from 'lucide-react';
 import apiClient from '../services/api';
 
 const LoginPage = () => {
@@ -16,6 +16,7 @@ const LoginPage = () => {
     const [submitting, setSubmitting] = useState(false);
     const [oidcEnabled, setOidcEnabled] = useState(null);
     const [showLocalLogin, setShowLocalLogin] = useState(false);
+    const [hasUsers, setHasUsers] = useState(true);
     const [connectionError, setConnectionError] = useState(false);
 
     const fetchFeatureFlags = async () => {
@@ -31,6 +32,7 @@ const LoginPage = () => {
             const enabled = data.oidc_enabled ?? false;
             setOidcEnabled(enabled);
             setShowLocalLogin(!enabled);
+            setHasUsers(data.has_users ?? true);
             // Immediately load/refresh the brand config on successful connection
             fetchBrand();
         } catch (err) {
@@ -126,6 +128,23 @@ const LoginPage = () => {
                         <>
                             <h2 className="text-3xl font-bold text-white mb-2 text-center">Welcome back</h2>
                             <p className="text-slate-500 text-base text-center mb-8 uppercase tracking-widest font-medium">Sign In</p>
+
+                            {!hasUsers && (
+                                <div
+                                    id="first-user-setup-alert"
+                                    role="alert"
+                                    className="mb-6 bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 flex items-start gap-3 text-left"
+                                >
+                                    <Info size={20} className="text-amber-400 shrink-0 mt-0.5" />
+                                    <div className="text-sm text-amber-200/90 leading-relaxed">
+                                        <p className="font-semibold text-amber-300 mb-1">Initial Setup</p>
+                                        <p>
+                                            No accounts have been set up yet. Sign in with any username and password
+                                            {oidcEnabled ? ' (or via SSO)' : ''} to create the administrator account.
+                                        </p>
+                                    </div>
+                                </div>
+                            )}
 
                             {showLocalLogin ? (
                                 <>

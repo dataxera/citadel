@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 # SPDX-License-Identifier: AGPLv3+
 
-import random
+import secrets
 import time
 from urllib.parse import urlencode
 
@@ -12,14 +12,24 @@ import jwt
 from sqlmodel import select
 
 from citadel.config import settings
+from citadel.fw.hash import get_password_hash
 from citadel.fw.model import AsyncSession
 from citadel.fw.permission import require
 
-from .model import LoginRequest, Token, User, UserProfileUpdate
+from .model import (
+    LoginRequest,
+    OidcCallbackResponse,
+    OidcRegisterRequest,
+    Token,
+    User,
+    UserProfileUpdate,
+)
 from .permission import Me, UpdateMe
 from .service import (
+    create_access_token,
     get_current_user,
     get_oidc_config,
+    has_any_users,
     redact_user,
     verify_password,
 )
@@ -29,7 +39,26 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 @router.post("/login", response_model=Token)
 async def login(credentials: LoginRequest, session: AsyncSession):
-    """Authenticate user with username and password."""
+    """Authenticate user with username and password, or create first admin if no users exist."""
+    if not await has_any_users(session):
+        username = credentials.username.strip()
+        if not username or not credentials.password:
+            raise HTTPException(
+                status_code=400, detail="Username and password are required"
+            )
+        user = User(
+            name=username,
+            title=username,
+            email=f"{username}@local",
+            password=get_password_hash(credentials.password),
+            display_name=username,
+            is_superadmin=True,
+        )
+        session.add(user)
+        await session.commit()
+        await session.refresh(user)
+        return create_access_token(user)
+
     statement = select(User).where(User.name == credentials.username)
     result = await session.exec(statement)
     user = result.first()
@@ -39,17 +68,7 @@ async def login(credentials: LoginRequest, session: AsyncSession):
     if not verify_password(credentials.password, user.password):
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
-    # Issue App Session Token
-    app_token_payload = {
-        "sub": user.email,
-        "user_id": user.id,
-        "exp": time.time() + 24 * 3600,  # 1 day
-    }
-    app_token = jwt.encode(
-        app_token_payload, settings.jwt_secret, algorithm="HS256"
-    )
-
-    return Token(access_token=app_token, token_type="bearer")
+    return create_access_token(user)
 
 
 @router.get("/login")
@@ -91,7 +110,7 @@ async def login_oidc(redirect_url: str):
     return RedirectResponse(url)
 
 
-@router.post("/callback", response_model=Token)
+@router.post("/callback", response_model=OidcCallbackResponse)
 async def callback(code: str, redirect_url: str, session: AsyncSession):
     """
     Exchange auth code for token.
@@ -147,51 +166,118 @@ async def callback(code: str, redirect_url: str, session: AsyncSession):
                 status_code=400, detail="Email not found in token"
             )
 
-        # Get or Create User
+        # Get User or prompt for username on first registration
         statement = select(User).where(User.email == email)
         result = await session.exec(statement)
         user = result.first()
         if not user:
             user_display_name = payload.get("name") or email.split("@")[0]
-            base_name = payload.get("preferred_username") or email.split("@")[0]
-            user_name = base_name
-
+            base_username = payload.get("preferred_username") or email.split("@")[0]
+            suggested_username = base_username
             while True:
-                statement = select(User).where(User.name == user_name)
-                result = await session.exec(statement)
-                if not result.first():
+                existing = (
+                    await session.exec(
+                        select(User.id).where(User.name == suggested_username)
+                    )
+                ).first()
+                if not existing:
                     break
-                user_name = f"{base_name}#{random.randint(1000, 9999)}"
+                suggested_username = f"{base_username}-{secrets.randbelow(9000) + 1000}"
+            is_first_user = not await has_any_users(session)
 
-            user = User(
-                name=user_name,
-                title=user_display_name,
+            reg_payload = {
+                "purpose": "oidc_registration",
+                "email": email,
+                "display_name": user_display_name,
+                "suggested_username": suggested_username,
+                "exp": time.time() + 600,  # 10 minutes
+            }
+            registration_token = jwt.encode(
+                reg_payload, settings.jwt_secret, algorithm="HS256"
+            )
+            return OidcCallbackResponse(
+                requires_registration=True,
+                registration_token=registration_token,
+                suggested_username=suggested_username,
                 email=email,
                 display_name=user_display_name,
+                is_first_user=is_first_user,
             )
+
+        changed = False
+        if payload.get("name") and user.display_name != payload.get("name"):
+            user.display_name = payload.get("name")
+            changed = True
+        if changed:
             session.add(user)
             await session.commit()
             await session.refresh(user)
-        else:
-            changed = False
-            if payload.get("name") and user.display_name != payload.get("name"):
-                user.display_name = payload.get("name")
-                changed = True
-            if changed:
-                session.add(user)
-                await session.commit()
-                await session.refresh(user)
 
-        app_token_payload = {
-            "sub": user.email,
-            "user_id": user.id,
-            "exp": time.time() + 24 * 3600,  # 1 day
-        }
-        app_token = jwt.encode(
-            app_token_payload, settings.jwt_secret, algorithm="HS256"
+        token = create_access_token(user)
+        return OidcCallbackResponse(
+            access_token=token.access_token,
+            token_type=token.token_type,
+            requires_registration=False,
         )
 
-        return Token(access_token=app_token, token_type="bearer")
+
+@router.post("/oidc/register", response_model=Token)
+async def oidc_register(payload: OidcRegisterRequest, session: AsyncSession):
+    """Complete first-time OIDC user registration with the user-chosen username."""
+    try:
+        reg_data = jwt.decode(
+            payload.registration_token,
+            settings.jwt_secret,
+            algorithms=["HS256"],
+        )
+    except Exception:
+        raise HTTPException(
+            status_code=400, detail="Invalid or expired registration token"
+        )
+
+    if reg_data.get("purpose") != "oidc_registration":
+        raise HTTPException(status_code=400, detail="Invalid registration token")
+
+    email = reg_data.get("email")
+    if not email:
+        raise HTTPException(status_code=400, detail="Invalid registration token")
+
+    username = payload.username.strip()
+    if not username:
+        raise HTTPException(status_code=400, detail="Username is required")
+
+    existing_email_user = (
+        await session.exec(select(User).where(User.email == email))
+    ).first()
+    if existing_email_user:
+        raise HTTPException(
+            status_code=409, detail="An account with this email already exists"
+        )
+
+    existing_name_user = (
+        await session.exec(select(User).where(User.name == username))
+    ).first()
+    if existing_name_user:
+        raise HTTPException(
+            status_code=409,
+            detail="Username is already taken. Please choose another username.",
+        )
+
+    display_name = reg_data.get("display_name") or username
+    is_first_user = not await has_any_users(session)
+
+    user = User(
+        name=username,
+        title=display_name,
+        email=email,
+        display_name=display_name,
+        is_superadmin=is_first_user,
+    )
+    session.add(user)
+    await session.commit()
+    await session.refresh(user)
+
+    return create_access_token(user)
 
 
 @router.get("/me", response_model=User, dependencies=[require(Me)])

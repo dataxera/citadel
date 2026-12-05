@@ -43,7 +43,7 @@ import asyncio
 from .crypto import _get_fernet_instance
 from .tasks.name_tracker import scan_and_clean_names
 from .tasks.k8s_cluster_status import recover_stuck_sync_tasks
-from .fw.model import get_engine
+from .fw.model import AsyncSession, get_engine
 from sqlmodel.ext.asyncio.session import AsyncSession as SQLModelAsyncSession
 from sqlmodel import select
 
@@ -200,10 +200,14 @@ async def health():
 
 
 @app.get("/feature-flags")
-async def feature_flags():
+async def feature_flags(session: AsyncSession):
+    """Return application feature flags and initial setup status."""
+    result = await session.exec(select(User.id).limit(1))
+    has_users = result.first() is not None
     return {
         "oidc_enabled": settings.oidc_issuer is not None,
         "enable_dex": settings.enable_dex,
+        "has_users": has_users,
     }
 
 

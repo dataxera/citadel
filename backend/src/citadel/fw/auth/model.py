@@ -45,3 +45,23 @@ class ChangePasswordRequest(BaseModel):
     """Payload schema for changing password."""
 
     password: str = PydanticField(min_length=8)
+
+
+class OidcCallbackResponse(BaseModel):
+    """Response schema for OIDC callback, returning a token or registration prompt."""
+
+    access_token: Optional[str] = None
+    token_type: Optional[str] = None
+    requires_registration: bool = False
+    registration_token: Optional[str] = None
+    suggested_username: Optional[str] = None
+    email: Optional[str] = None
+    display_name: Optional[str] = None
+    is_first_user: bool = False
+
+
+class OidcRegisterRequest(BaseModel):
+    """Payload schema for completing first-time OIDC user registration."""
+
+    registration_token: str
+    username: str
