@@ -303,7 +303,6 @@ def test_pgsql_immutable_fields(client: TestClient, test_project):
 
     # Try modifying immutable fields
     immutable_fields = {
-        "storage_size": "2Gi",
         "name": "new-name",
         "project_id": test_project["id"] + 1,
     }

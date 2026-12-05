@@ -32,6 +32,11 @@ class NifiPlatformService(PlatformService[NifiPlatform]):
         """Returns the base API path for this service."""
         return "/platform/nifi"
 
+    @classmethod
+    def storage_size_fields(cls) -> list[str]:
+        """Return storage size fields subject to non-shrinking validation."""
+        return ["storage_size"]
+
 
     @classmethod
     def fieldsets(cls) -> list[dict[str, Any]]:

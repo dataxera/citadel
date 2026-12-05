@@ -33,6 +33,11 @@ class KafkaPlatformService(PlatformService[KafkaPlatform]):
         """Returns the REST path prefix for this service."""
         return "/platform/kafka"
 
+    @classmethod
+    def storage_size_fields(cls) -> list[str]:
+        """Return storage size fields subject to non-shrinking validation."""
+        return ["storage_size"]
+
 
     @classmethod
     def fieldsets(cls) -> list[dict[str, Any]]:

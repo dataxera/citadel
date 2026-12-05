@@ -44,10 +44,9 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
         return "/platform/pgsql"
 
     @classmethod
-    def immutable_fields(cls) -> list[str]:
-        return super().immutable_fields() + [
-            "storage_size",
-        ]
+    def storage_size_fields(cls) -> list[str]:
+        """Return storage size fields subject to non-shrinking validation."""
+        return ["storage_size"]
 
     @classmethod
     def fieldsets(cls) -> list[dict[str, Any]]:

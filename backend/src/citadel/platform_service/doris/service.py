@@ -43,6 +43,11 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
         return ["admin_password", "operator_password"]
 
     @classmethod
+    def storage_size_fields(cls) -> list[str]:
+        """Return storage size fields subject to non-shrinking validation."""
+        return ["fe_storage_size", "be_storage_size"]
+
+    @classmethod
     def fieldsets(cls) -> list[dict[str, Any]]:
         """Return logical form fieldsets/tabs for Apache Doris configuration."""
         return [

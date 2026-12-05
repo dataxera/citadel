@@ -31,9 +31,16 @@ from citadel.service.k8s_cluster import K8sCluster, K8sClusterType, K8sClusterSt
 from citadel.service.k8s_cluster.model import DEFAULT_NODE_ROLES
 from citadel.service.k8s_cluster.service import (
     PROTECTED_NODE_ROLES,
+    parse_k8s_bytes_to_gib,
     validate_role_name,
 )
-from citadel.fw.service import after_update, before_delete, before_create, after_create
+from citadel.fw.service import (
+    after_create,
+    after_update,
+    before_create,
+    before_delete,
+    before_update,
+)
 from citadel.fw.state import BaseState
 from citadel.fw.cert_manager import reconcile_manifest_certificates
 from citadel.fw.permission import Execute, View, require
@@ -226,6 +233,11 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
         except Exception as e:
             logger.warning(f"Failed to fetch trusted certs: {e}")
             return []
+
+    @classmethod
+    def storage_size_fields(cls) -> list[str]:
+        """Return model field names representing Kubernetes PVC storage sizes."""
+        return []
 
     @classmethod
     def widgets(cls) -> dict[str, Any]:
@@ -729,6 +741,29 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
             action="create",
             change_summary="Initial configuration",
         )
+
+    @before_update()
+    async def _validate_storage_size_not_decreased(self, model: T, data: T):
+        """Ensure storage size fields are valid positive quantities and never decreased on update."""
+        storage_fields = self.storage_size_fields()
+        if not storage_fields:
+            return
+        update_data = data.model_dump(exclude_unset=True)
+        for field in storage_fields:
+            if field not in update_data:
+                continue
+            new_val = update_data[field]
+            old_val = getattr(model, field)
+            new_gib = parse_k8s_bytes_to_gib(new_val)
+            if new_gib <= 0:
+                raise ModelValidationError(
+                    message=f"Invalid storage size '{new_val}' for field '{field}': must be a positive Kubernetes quantity"
+                )
+            old_gib = parse_k8s_bytes_to_gib(old_val)
+            if old_gib > 0 and new_gib < old_gib:
+                raise ModelValidationError(
+                    message=f"Field '{field}' cannot be decreased from '{old_val}' to '{new_val}'"
+                )
 
     @after_update()
     async def _record_version_on_update(self, model: T):
