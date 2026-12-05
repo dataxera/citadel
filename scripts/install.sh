@@ -20,22 +20,36 @@ CITADEL_ADMIN_PASSWORD="${CITADEL_ADMIN_PASSWORD:-}"
 CITADEL_SKIP_CNPG="${CITADEL_SKIP_CNPG:-false}"
 CITADEL_BOOTSTRAP_K3S="${CITADEL_BOOTSTRAP_K3S:-auto}"
 CITADEL_VALUES_FILE="${CITADEL_VALUES_FILE:-}"
+CITADEL_CLUSTER="${CITADEL_CLUSTER:-false}"
+CITADEL_BACKUP_DESTINATION="${CITADEL_BACKUP_DESTINATION:-}"
+CITADEL_BACKUP_ENDPOINT="${CITADEL_BACKUP_ENDPOINT:-}"
+CITADEL_BACKUP_ACCESS_KEY="${CITADEL_BACKUP_ACCESS_KEY:-}"
+CITADEL_BACKUP_SECRET_KEY="${CITADEL_BACKUP_SECRET_KEY:-}"
+CITADEL_BACKUP_SCHEDULE="${CITADEL_BACKUP_SCHEDULE:-0 0 0 * * *}"
+CITADEL_BACKUP_RETENTION="${CITADEL_BACKUP_RETENTION:-30d}"
 
 usage() {
   cat <<EOF
 Citadel Kubernetes Installer
 
 Options:
-  -n, --namespace <ns>         Kubernetes namespace (default: citadel)
-  -r, --release <name>         Helm release name (default: citadel)
-  -v, --version <ver>          Citadel Helm chart version (default: ${CITADEL_VERSION})
-      --admin-user <user>      Initial superadmin username (default: admin)
-      --admin-password <pass>  Initial superadmin password (auto-generated if omitted)
-      --bootstrap-k3s          Install single-node K3s + Helm if not already present
-      --no-bootstrap-k3s       Never install K3s; require an existing Kubernetes cluster
-      --skip-cnpg              Skip installing CloudNativePG operator
-  -f, --values <file>          Additional Helm values YAML file
-  -h, --help                   Show this help message
+  -n, --namespace <ns>             Kubernetes namespace (default: citadel)
+  -r, --release <name>             Helm release name (default: citadel)
+  -v, --version <ver>              Citadel Helm chart version (default: ${CITADEL_VERSION})
+      --admin-user <user>          Initial superadmin username (default: admin)
+      --admin-password <pass>      Initial superadmin password (auto-generated if omitted)
+      --bootstrap-k3s              Install single-node K3s + Helm if not already present
+      --no-bootstrap-k3s           Never install K3s; require an existing Kubernetes cluster
+      --skip-cnpg                  Skip installing CloudNativePG operator
+      --cluster                    Deploy 3-node HA setup for PostgreSQL and Valkey
+      --backup-destination <uri>   Enable CNPG Barman backup to S3 URI (e.g. s3://bucket/path)
+      --backup-endpoint <url>      Optional S3-compatible endpoint URL for Barman backups
+      --backup-access-key <key>    S3 access key ID for Barman backups
+      --backup-secret-key <sec>    S3 secret access key for Barman backups
+      --backup-schedule <cron>     CNPG ScheduledBackup cron (default: "0 0 0 * * *")
+      --backup-retention <policy>  Barman backup retention policy (default: 30d)
+  -f, --values <file>              Additional Helm values YAML file
+  -h, --help                       Show this help message
 EOF
 }
 
@@ -57,6 +71,20 @@ while [[ $# -gt 0 ]]; do
       CITADEL_BOOTSTRAP_K3S="false"; shift ;;
     --skip-cnpg)
       CITADEL_SKIP_CNPG="true"; shift ;;
+    --cluster)
+      CITADEL_CLUSTER="true"; shift ;;
+    --backup-destination)
+      CITADEL_BACKUP_DESTINATION="$2"; shift 2 ;;
+    --backup-endpoint)
+      CITADEL_BACKUP_ENDPOINT="$2"; shift 2 ;;
+    --backup-access-key)
+      CITADEL_BACKUP_ACCESS_KEY="$2"; shift 2 ;;
+    --backup-secret-key)
+      CITADEL_BACKUP_SECRET_KEY="$2"; shift 2 ;;
+    --backup-schedule)
+      CITADEL_BACKUP_SCHEDULE="$2"; shift 2 ;;
+    --backup-retention)
+      CITADEL_BACKUP_RETENTION="$2"; shift 2 ;;
     -f|--values)
       CITADEL_VALUES_FILE="$2"; shift 2 ;;
     -h|--help)
@@ -194,8 +222,38 @@ HELM_ARGS=(
   --namespace "$CITADEL_NAMESPACE"
   --create-namespace
   --set "secret.existingSecret=${SECRET_NAME}"
+  --set "service.type=NodePort"
   --wait --timeout 10m
 )
+
+if [[ "$CITADEL_CLUSTER" == "true" ]]; then
+  HELM_ARGS+=(
+    --set "postgresql.instances=3"
+    --set "valkey.replica.enabled=true"
+    --set "valkey.replica.replicas=2"
+  )
+fi
+
+if [[ -n "$CITADEL_BACKUP_DESTINATION" ]]; then
+  HELM_ARGS+=(
+    --set "postgresql.backup.enabled=true"
+    --set-string "postgresql.backup.destinationPath=${CITADEL_BACKUP_DESTINATION}"
+    --set-string "postgresql.backup.retentionPolicy=${CITADEL_BACKUP_RETENTION}"
+    --set-string "postgresql.backup.schedule=${CITADEL_BACKUP_SCHEDULE}"
+  )
+  if [[ -n "$CITADEL_BACKUP_ENDPOINT" ]]; then
+    HELM_ARGS+=(--set-string "postgresql.backup.endpointURL=${CITADEL_BACKUP_ENDPOINT}")
+  fi
+  if [[ -n "$CITADEL_BACKUP_ACCESS_KEY" && -n "$CITADEL_BACKUP_SECRET_KEY" ]]; then
+    BACKUP_SECRET_NAME="${CITADEL_RELEASE}-db-backup-s3"
+    log "Configuring Barman S3 credentials in Secret '${BACKUP_SECRET_NAME}'..."
+    kubectl -n "$CITADEL_NAMESPACE" create secret generic "$BACKUP_SECRET_NAME" \
+      --from-literal=ACCESS_KEY_ID="$CITADEL_BACKUP_ACCESS_KEY" \
+      --from-literal=SECRET_ACCESS_KEY="$CITADEL_BACKUP_SECRET_KEY" \
+      --dry-run=client -o yaml | kubectl apply -f -
+    HELM_ARGS+=(--set "postgresql.backup.s3Credentials.existingSecret=${BACKUP_SECRET_NAME}")
+  fi
+fi
 
 if [[ -n "$CITADEL_VALUES_FILE" ]]; then
   HELM_ARGS+=(-f "$CITADEL_VALUES_FILE")
@@ -205,8 +263,10 @@ log "Deploying Citadel ${CITADEL_VERSION} into namespace '${CITADEL_NAMESPACE}'.
 helm "${HELM_ARGS[@]}"
 
 # 5. Print access instructions
-SERVICE_NAME=$(kubectl -n "$CITADEL_NAMESPACE" get svc -l "app.kubernetes.io/instance=${CITADEL_RELEASE},app.kubernetes.io/name=citadel" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || echo "${CITADEL_RELEASE}")
+SERVICE_NAME=$(kubectl -n "$CITADEL_NAMESPACE" get svc -l "app.kubernetes.io/instance=${CITADEL_RELEASE},app.kubernetes.io/name=citadel,app.kubernetes.io/component=api" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || echo "${CITADEL_RELEASE}")
 NODE_PORT=$(kubectl -n "$CITADEL_NAMESPACE" get svc "$SERVICE_NAME" -o jsonpath='{.spec.ports[0].nodePort}' 2>/dev/null || true)
+NODE_IP=$(kubectl get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}' 2>/dev/null || true)
+NODE_IP="${NODE_IP:-<node-ip>}"
 
 echo ""
 echo "============================================================"
@@ -215,7 +275,7 @@ echo "============================================================"
 echo "Namespace : ${CITADEL_NAMESPACE}"
 echo "Release   : ${CITADEL_RELEASE}"
 if [[ -n "$NODE_PORT" ]]; then
-  echo "Access    : http://<node-ip>:${NODE_PORT}"
+  echo "Access    : http://${NODE_IP}:${NODE_PORT}"
 fi
 echo "Port-Fwd  : kubectl -n ${CITADEL_NAMESPACE} port-forward svc/${SERVICE_NAME} 8080:80"
 if [[ -n "$GENERATED_PASSWORD" ]]; then

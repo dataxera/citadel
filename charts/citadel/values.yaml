@@ -68,6 +68,23 @@ httpRoute:
   parentRefs: []
   hostnames: []
 
+# Standard Kubernetes Ingress (networking.k8s.io/v1)
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+    # kubernetes.io/ingress.class: nginx
+    # kubernetes.io/tls-acme: "true"
+  hosts:
+    - host: citadel.local
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+  #  - secretName: citadel-tls
+  #    hosts:
+  #      - citadel.local
+
 livenessProbe:
   initialDelaySeconds: 15
   periodSeconds: 20
@@ -107,11 +124,19 @@ config:
     importStacks: true
   timezone: "Asia/Kuala_Lumpur"
   enableAuth: true
+  brand:
+    name: "Citadel"
+    logo: "citadel.svg"
+    bgcolor: "#fff"
   updateCheck:
     enabled: true
     chartOci: "oci://ghcr.io/dataxera/citadel/charts/citadel"
     channel: "stable" # "stable" | "rc" | "beta" | "alpha"
     ociInsecure: false
+
+# Additional environment variables or envFrom sources for api, worker, and beat pods
+extraEnv: []
+extraEnvFrom: []
 
 # Sensitive settings to be stored in Secret
 secret:
@@ -148,18 +173,38 @@ beat:
 
 postgresql:
   enabled: true
-  instances: 3
+  instances: 1
   storage:
     size: 1Gi
   database: citadel
   owner: citadel
+  backup:
+    enabled: false
+    # S3 destination path, e.g. s3://my-bucket/citadel-db
+    destinationPath: ""
+    # Optional S3-compatible endpoint URL (e.g. https://minio.example.com)
+    endpointURL: ""
+    # Retention policy for Barman backups (e.g. "30d")
+    retentionPolicy: "30d"
+    # Cron schedule (6-field CNPG format with seconds) for ScheduledBackup
+    schedule: "0 0 0 * * *"
+    wal:
+      compression: gzip
+    s3Credentials:
+      # Existing Kubernetes Secret containing S3 credentials
+      existingSecret: ""
+      accessKeyIdKey: "ACCESS_KEY_ID"
+      secretAccessKeyKey: "SECRET_ACCESS_KEY"
+      # Inline credentials (ignored when existingSecret is set)
+      accessKeyId: ""
+      secretAccessKey: ""
 
 valkey:
   enabled: true
   auth:
     enabled: false
   replica:
-    enabled: true
+    enabled: false
     replicas: 2
     persistence:
       enabled: true
