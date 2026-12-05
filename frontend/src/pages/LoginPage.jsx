@@ -4,7 +4,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../providers/AuthProvider';
-import { Layers, Rocket, LogIn, Loader2, WifiOff, RefreshCw, Info, UserCheck } from 'lucide-react';
+import { Layers, Rocket, LogIn, Loader2, WifiOff, RefreshCw, Info, UserCheck, Eye, EyeOff } from 'lucide-react';
 import apiClient from '../services/api';
 
 const LoginPage = () => {
@@ -14,6 +14,7 @@ const LoginPage = () => {
     const [password, setPassword] = useState('');
     const [email, setEmail] = useState('');
     const [showFirstUserSetup, setShowFirstUserSetup] = useState(false);
+    const [showPassword, setShowPassword] = useState(false);
     const [error, setError] = useState(null);
     const [submitting, setSubmitting] = useState(false);
     const [oidcEnabled, setOidcEnabled] = useState(null);
@@ -257,28 +258,44 @@ const LoginPage = () => {
                                     {/* Local login form */}
                                     <form onSubmit={handleLocalLogin} className="space-y-4 mb-6" id="local-login-form">
                                         <div>
+                                            <label htmlFor="login-username" className="block text-sm font-medium text-slate-300 mb-1.5">
+                                                Username
+                                            </label>
                                             <input
                                                 id="login-username"
                                                 type="text"
-                                                placeholder="Username"
+                                                placeholder="Enter your username"
                                                 value={username}
                                                 onChange={(e) => setUsername(e.target.value)}
-                                                className="w-full bg-slate-800/60 border border-slate-700/60 text-white placeholder-slate-500 px-4 py-3.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50 transition-all"
+                                                className="w-full bg-slate-800/60 border border-slate-700/60 text-white placeholder-slate-400 px-4 py-3.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50 transition-all"
                                                 required
                                                 disabled={submitting}
                                             />
                                         </div>
                                         <div>
-                                            <input
-                                                id="login-password"
-                                                type="password"
-                                                placeholder="Password"
-                                                value={password}
-                                                onChange={(e) => setPassword(e.target.value)}
-                                                className="w-full bg-slate-800/60 border border-slate-700/60 text-white placeholder-slate-500 px-4 py-3.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50 transition-all"
-                                                required
-                                                disabled={submitting}
-                                            />
+                                            <label htmlFor="login-password" className="block text-sm font-medium text-slate-300 mb-1.5">
+                                                Password
+                                            </label>
+                                            <div className="relative">
+                                                <input
+                                                    id="login-password"
+                                                    type={showPassword ? 'text' : 'password'}
+                                                    placeholder="Enter your password"
+                                                    value={password}
+                                                    onChange={(e) => setPassword(e.target.value)}
+                                                    className="w-full bg-slate-800/60 border border-slate-700/60 text-white placeholder-slate-400 pl-4 pr-12 py-3.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50 transition-all"
+                                                    required
+                                                    disabled={submitting}
+                                                />
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setShowPassword((prev) => !prev)}
+                                                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                                                    className="absolute right-2 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-700/60 transition-colors"
+                                                >
+                                                    {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                                                </button>
+                                            </div>
                                         </div>
 
                                         {error && (
@@ -306,7 +323,7 @@ const LoginPage = () => {
                                                 id="switch-to-sso-button"
                                                 type="button"
                                                 onClick={() => setShowLocalLogin(false)}
-                                                className="text-blue-500 hover:text-blue-400 text-sm font-medium transition-colors"
+                                                className="w-full min-h-[42px] px-4 py-2.5 rounded-xl border border-slate-700/60 bg-slate-800/40 hover:bg-slate-800 text-blue-400 hover:text-blue-300 text-sm font-medium transition-colors"
                                             >
                                                 Back to SSO Sign In
                                             </button>
@@ -319,7 +336,7 @@ const LoginPage = () => {
                                         <button
                                             id="oidc-login-button"
                                             onClick={() => login()}
-                                            className="w-full bg-slate-800/60 hover:bg-slate-700/60 border border-slate-700/60 text-white font-bold py-4 rounded-2xl flex items-center justify-center gap-3 transition-all active:scale-[0.98] group mb-6"
+                                            className="w-full bg-slate-800/60 hover:bg-slate-700/60 border border-slate-700/60 text-white font-bold py-4 rounded-2xl flex items-center justify-center gap-3 transition-all active:scale-[0.98] group mb-4"
                                         >
                                             <Rocket size={18} className="group-hover:translate-x-1 group-hover:-translate-y-1 transition-transform" />
                                             CONTINUE WITH SSO
@@ -330,7 +347,7 @@ const LoginPage = () => {
                                                 id="switch-to-local-button"
                                                 type="button"
                                                 onClick={() => setShowLocalLogin(true)}
-                                                className="text-blue-500 hover:text-blue-400 text-sm font-medium transition-colors"
+                                                className="w-full min-h-[42px] px-4 py-2.5 rounded-xl border border-slate-700/60 bg-slate-800/30 hover:bg-slate-800 text-blue-400 hover:text-blue-300 text-sm font-medium transition-colors"
                                             >
                                                 Sign in with username/password
                                             </button>

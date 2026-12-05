@@ -31,16 +31,16 @@ const FleetAlertsPanel = ({ alerts = [], alertmanagerAvailable = false }) => {
                 </div>
 
                 {alerts.length > 0 && (
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-2">
                         {['all', 'critical', 'warning'].map((sev) => (
                             <button
                                 key={sev}
                                 type="button"
                                 onClick={() => setSeverityFilter(sev)}
-                                className={`px-2.5 py-1 rounded-lg text-xs font-semibold capitalize border transition-colors ${
+                                className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-sm font-semibold capitalize border transition-colors ${
                                     severityFilter === sev
                                         ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
-                                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700 dark:hover:bg-slate-700'
+                                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700 dark:hover:bg-slate-700'
                                 }`}
                             >
                                 {sev}

@@ -6,6 +6,7 @@ import { cn } from '../utils/cn';
 import { useProjects } from '../hooks/useResources';
 import { NotificationProvider } from '../providers/NotificationProvider';
 import GuidedTourModal from '../components/GuidedTourModal';
+import CommandPalette from '../components/CommandPalette';
 
 const MainLayout = () => {
     const [darkMode, setDarkMode] = useState(() => {
@@ -31,6 +32,18 @@ const MainLayout = () => {
     const [refreshKey, setRefreshKey] = useState(0);
     const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
     const [isTourOpen, setIsTourOpen] = useState(false);
+    const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
+
+    useEffect(() => {
+        const handleGlobalKeyDown = (e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+                e.preventDefault();
+                setIsCommandPaletteOpen((prev) => !prev);
+            }
+        };
+        window.addEventListener('keydown', handleGlobalKeyDown);
+        return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+    }, []);
 
     useEffect(() => {
         localStorage.setItem('citadel-dark-mode', JSON.stringify(darkMode));
@@ -98,9 +111,10 @@ const MainLayout = () => {
                         projects={projects}
                         onOpenMobileMenu={() => setIsMobileSidebarOpen(true)}
                         onOpenTour={() => setIsTourOpen(true)}
+                        onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
                     />
 
-                    <main className="flex-1 min-w-0 p-4 sm:p-6 md:p-8 overflow-y-auto">
+                    <main className="flex-1 min-w-0 p-4 sm:p-5 md:p-6 overflow-y-auto">
                         <Outlet key={`${selectedProject?.id || 'all'}-${refreshKey}`} context={{ darkMode, selectedProject, projects, refreshProjects: fetchProjects }} />
                     </main>
 
@@ -116,8 +130,8 @@ const MainLayout = () => {
                                 </span>
                             </div>
                         </div>
-                        <div className="text-xs sm:text-sm font-mono text-slate-500 flex gap-3 sm:gap-4">
-                            <span>Nodes: 8</span>
+                        <div className="text-xs sm:text-sm font-mono text-slate-600 dark:text-slate-400 flex gap-3 sm:gap-4">
+                            <span>{selectedProject ? `Project: ${selectedProject.title || selectedProject.name}` : 'All Projects'}</span>
                             <span className={darkMode ? 'border-slate-800' : 'border-slate-200'}>|</span>
                             <span>{darkMode ? 'Dark' : 'Light'} Mode Active</span>
                         </div>
@@ -128,6 +142,13 @@ const MainLayout = () => {
                 isOpen={isTourOpen}
                 onClose={() => setIsTourOpen(false)}
                 darkMode={darkMode}
+            />
+            <CommandPalette
+                isOpen={isCommandPaletteOpen}
+                onClose={() => setIsCommandPaletteOpen(false)}
+                darkMode={darkMode}
+                projects={projects}
+                onSelectProject={handleProjectChange}
             />
         </NotificationProvider>
     );

@@ -9,13 +9,14 @@ import {
     ChevronDown,
     LayoutGrid,
     Menu,
-    HelpCircle
+    HelpCircle,
+    Search
 } from 'lucide-react';
 import { cn } from '../utils/cn';
 import { useAuth } from '../providers/AuthProvider';
 import QuickHelpDrawer from './QuickHelpDrawer';
 
-const Header = ({ darkMode, setDarkMode, selectedProject, setSelectedProject, projects = [], onOpenMobileMenu, onOpenTour }) => {
+const Header = ({ darkMode, setDarkMode, selectedProject, setSelectedProject, projects = [], onOpenMobileMenu, onOpenTour, onOpenCommandPalette }) => {
     const [showProjectDropdown, setShowProjectDropdown] = useState(false);
     const [showHelpDrawer, setShowHelpDrawer] = useState(false);
     const { user } = useAuth();
@@ -48,7 +49,7 @@ const Header = ({ darkMode, setDarkMode, selectedProject, setSelectedProject, pr
                     placement="bottom"
                     darkMode={darkMode}
                     activeBg={darkMode ? "bg-[#08090b]" : "bg-white"}
-                    className="w-full max-w-[210px] sm:max-w-[260px] min-w-0"
+                    className="w-full max-w-[210px] sm:max-w-[300px] min-w-0"
                     trigger={
                         <div className="dxc-search-box flex items-center w-full min-w-0 px-2.5 sm:px-4">
                             <div className={cn(
@@ -59,7 +60,7 @@ const Header = ({ darkMode, setDarkMode, selectedProject, setSelectedProject, pr
                             </div>
                             <div className="flex-1 text-left min-w-0">
                                 <p className={cn(
-                                    "text-sm sm:text-lg font-bold truncate",
+                                    "text-sm font-semibold truncate",
                                     darkMode ? 'text-white' : 'text-slate-900'
                                 )}>
                                     <span className="hidden sm:inline text-slate-500 font-normal mr-2">Context:</span>
@@ -104,12 +105,31 @@ const Header = ({ darkMode, setDarkMode, selectedProject, setSelectedProject, pr
                 </Drawer>
             </div>
 
-            <div className="flex items-center gap-2 sm:gap-4 shrink-0">
+            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+                {onOpenCommandPalette && (
+                    <button
+                        id="header-command-palette-btn"
+                        type="button"
+                        onClick={onOpenCommandPalette}
+                        title="Quick Jump (Ctrl+K)"
+                        aria-label="Open quick navigation"
+                        className={cn(
+                            "min-h-[38px] px-3 py-1.5 rounded-lg border flex items-center gap-2 text-sm transition-all",
+                            darkMode ? 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50 shadow-sm'
+                        )}
+                    >
+                        <Search size={16} />
+                        <span className="hidden lg:inline">Quick Jump</span>
+                        <kbd className="hidden xl:inline-flex items-center px-1.5 py-0.5 text-xs font-mono rounded border border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400">
+                            Ctrl+K
+                        </kbd>
+                    </button>
+                )}
                 {user && (
                     <div
                         id="user-role-indicator"
                         className={cn(
-                            "dxc-role-indicator flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-1.5 rounded-lg border text-xs sm:text-sm font-bold tracking-wide",
+                            "dxc-role-indicator min-h-[38px] flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 rounded-lg border text-xs sm:text-sm font-bold tracking-wide",
                             user.is_superadmin
                                 ? (darkMode
                                     ? "bg-rose-500/10 border-rose-500/30 text-rose-400"
@@ -131,7 +151,7 @@ const Header = ({ darkMode, setDarkMode, selectedProject, setSelectedProject, pr
                     title="Quick Help & Getting Started"
                     aria-label="Open quick help"
                     className={cn(
-                        "p-2 rounded-lg border transition-all",
+                        "min-w-[38px] min-h-[38px] p-2 inline-flex items-center justify-center rounded-lg border transition-all",
                         darkMode ? 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50 shadow-sm'
                     )}
                 >
@@ -139,9 +159,10 @@ const Header = ({ darkMode, setDarkMode, selectedProject, setSelectedProject, pr
                 </button>
                 <button
                     id="theme-toggle-btn"
+                    aria-label={darkMode ? "Switch to light mode" : "Switch to dark mode"}
                     onClick={() => setDarkMode(!darkMode)}
                     className={cn(
-                        "p-2 rounded-lg border transition-all",
+                        "min-w-[38px] min-h-[38px] p-2 inline-flex items-center justify-center rounded-lg border transition-all",
                         darkMode ? 'bg-slate-900 border-slate-800 text-amber-400 hover:bg-slate-800' : 'bg-white border-slate-200 text-blue-600 hover:bg-slate-50 shadow-sm'
                     )}
                 >

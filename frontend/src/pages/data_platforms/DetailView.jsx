@@ -185,10 +185,10 @@ const DetailView = ({ platformId, onBack }) => {
                             type="button"
                             onClick={handleDeployAll}
                             disabled={actionLoading || isDeployInProgress}
-                            className="dxc-btn-primary px-4 py-2 sm:px-6 sm:py-2.5 text-sm sm:text-base flex items-center gap-2"
+                            className="dxc-btn-primary px-4 py-2 text-sm flex items-center gap-2"
                         >
-                            <Zap size={16} />
-                            {isDeployInProgress ? 'DEPLOYING...' : 'DEPLOY ALL'}
+                            <Zap size={15} />
+                            {isDeployInProgress ? 'Deploying...' : 'Deploy All'}
                         </button>
                     ) : null
                 }

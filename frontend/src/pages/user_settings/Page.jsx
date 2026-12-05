@@ -4,12 +4,13 @@ SPDX-License-Identifier: AGPLv3+
 */
 import React, { useState, useEffect } from 'react';
 import { useOutletContext } from 'react-router-dom';
-import { User, Key, Save, CheckCircle2, XCircle, Mail, Shield, Briefcase } from 'lucide-react';
+import { User, Key, Save, CheckCircle2, XCircle, Mail, Shield, Briefcase, Lock } from 'lucide-react';
 import { cn } from '../../utils/cn';
 import apiClient from '../../services/api';
 import { useAuth } from '../../providers/AuthProvider';
 import { useNotification } from '../../providers/NotificationProvider';
 import { ServiceViewTabs } from '../../components/service_tabs';
+import PanelCard from '../../components/PanelCard';
 
 const extractErrorMessage = (err, fallback) => {
     const detail = err?.response?.data?.detail;
@@ -99,29 +100,17 @@ const UserSettingsPage = () => {
     };
 
     const profileTabContent = (
-        <section className="dxc-panel animate-in fade-in slide-in-from-top-4 duration-500">
-            <div
-                className={cn(
-                    'p-4 border-b flex items-center justify-between',
-                    darkMode ? 'border-slate-800 bg-slate-950/30' : 'border-slate-200 bg-slate-50'
-                )}
-            >
-                <div className="flex items-center gap-3">
-                    <div className="p-2 bg-blue-500/10 text-blue-400 rounded-lg">
-                        <User size={18} />
-                    </div>
-                    <div>
-                        <h4 className="text-base font-bold tracking-wider leading-none text-slate-900 dark:text-white">
-                            Profile Information
-                        </h4>
-                        <p className="text-xs text-slate-500 mt-1">
-                            Update your display name and title shown across the platform.
-                        </p>
-                    </div>
-                </div>
-            </div>
-
-            <div className="p-8">
+        <PanelCard
+            as="section"
+            darkMode={darkMode}
+            icon={User}
+            iconColorClass="text-blue-400"
+            iconBgClass="bg-blue-500/10"
+            title="Profile Information"
+            subtitle="Update your display name and title shown across the platform."
+            className="animate-in fade-in slide-in-from-top-4 duration-500"
+            bodyClassName="p-5 sm:p-6"
+        >
                 <form onSubmit={handleProfileSubmit} className="space-y-5">
                 {profileError && (
                     <div className="p-4 rounded-xl border flex items-center gap-3 text-sm font-bold bg-rose-500/10 border-rose-500/20 text-rose-600 dark:text-rose-400">
@@ -132,27 +121,37 @@ const UserSettingsPage = () => {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div className="space-y-2">
-                        <label className="dxc-label" htmlFor="user-settings-username">
-                            Username
-                        </label>
+                        <div className="flex items-center justify-between gap-2">
+                            <label className="dxc-label" htmlFor="user-settings-username">
+                                Username
+                            </label>
+                            <span className="inline-flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
+                                <Lock size={12} /> Read-only
+                            </span>
+                        </div>
                         <input
                             id="user-settings-username"
                             type="text"
                             value={user?.name || ''}
                             disabled
-                            className="dxc-input opacity-60 cursor-not-allowed"
+                            className="dxc-input opacity-70 cursor-not-allowed"
                         />
                     </div>
                     <div className="space-y-2">
-                        <label className="dxc-label" htmlFor="user-settings-email">
-                            Email
-                        </label>
+                        <div className="flex items-center justify-between gap-2">
+                            <label className="dxc-label" htmlFor="user-settings-email">
+                                Email
+                            </label>
+                            <span className="inline-flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
+                                <Lock size={12} /> Read-only
+                            </span>
+                        </div>
                         <input
                             id="user-settings-email"
                             type="email"
                             value={user?.email || ''}
                             disabled
-                            className="dxc-input opacity-60 cursor-not-allowed"
+                            className="dxc-input opacity-70 cursor-not-allowed"
                         />
                     </div>
                 </div>
@@ -197,34 +196,21 @@ const UserSettingsPage = () => {
                     </button>
                 </div>
             </form>
-            </div>
-        </section>
+            </PanelCard>
     );
 
     const securityTabContent = (
-        <section className="dxc-panel animate-in fade-in slide-in-from-top-4 duration-500">
-            <div
-                className={cn(
-                    'p-4 border-b flex items-center justify-between',
-                    darkMode ? 'border-slate-800 bg-slate-950/30' : 'border-slate-200 bg-slate-50'
-                )}
-            >
-                <div className="flex items-center gap-3">
-                    <div className="p-2 bg-amber-500/10 text-amber-400 rounded-lg">
-                        <Key size={18} />
-                    </div>
-                    <div>
-                        <h4 className="text-base font-bold tracking-wider leading-none text-slate-900 dark:text-white">
-                            Change Password
-                        </h4>
-                        <p className="text-xs text-slate-500 mt-1">
-                            Choose a strong password with at least 8 characters.
-                        </p>
-                    </div>
-                </div>
-            </div>
-
-            <div className="p-8">
+        <PanelCard
+            as="section"
+            darkMode={darkMode}
+            icon={Key}
+            iconColorClass="text-amber-400"
+            iconBgClass="bg-amber-500/10"
+            title="Change Password"
+            subtitle="Choose a strong password with at least 8 characters."
+            className="animate-in fade-in slide-in-from-top-4 duration-500"
+            bodyClassName="p-5 sm:p-6"
+        >
                 <form onSubmit={handlePasswordSubmit} className="space-y-5">
                 {passwordError && (
                     <div className="p-4 rounded-xl border flex items-center gap-3 text-sm font-bold bg-rose-500/10 border-rose-500/20 text-rose-600 dark:text-rose-400">
@@ -275,22 +261,21 @@ const UserSettingsPage = () => {
                     </button>
                 </div>
             </form>
-            </div>
-        </section>
+        </PanelCard>
     );
 
     const headerTitle = user?.display_name || user?.name || 'User Settings';
 
     return (
-        <div className="space-y-8 animate-in fade-in duration-500">
+        <div className="space-y-5 animate-in fade-in duration-500">
             <div className="dxc-page-header">
-                <div className="flex gap-4 items-center min-w-0">
-                    <div className={cn('dxc-icon-box w-12 h-12 sm:w-16 sm:h-16 shrink-0 text-blue-400')}>
-                        <User size={28} />
+                <div className="flex gap-3 items-center min-w-0">
+                    <div className={cn('dxc-icon-box w-10 h-10 shrink-0 text-blue-400')}>
+                        <User size={20} />
                     </div>
                     <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-                            <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold tracking-tight text-slate-900 dark:text-white break-words">
+                        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+                            <h2 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white break-words">
                                 {headerTitle}
                             </h2>
                             <span className={user?.is_superadmin ? 'dxc-badge-danger' : 'dxc-badge-info'}>

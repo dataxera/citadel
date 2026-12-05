@@ -33,14 +33,14 @@ const PageLayout = ({
     const CreateIcon = createConfig?.icon || Plus;
 
     return (
-        <div className={cn("space-y-8 animate-in fade-in slide-in-from-bottom-2 duration-300", className)}>
+        <div className={cn("space-y-5 animate-in fade-in slide-in-from-bottom-2 duration-300", className)}>
             <div className="dxc-page-header">
                 <div className="min-w-0">
-                    <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold tracking-tight text-slate-900 dark:text-white break-words">
+                    <h2 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white break-words">
                         {title}
                     </h2>
                     {description && (
-                        <p className="text-slate-500 mt-1 text-sm sm:text-base">
+                        <p className="text-slate-500 dark:text-slate-400 mt-1 text-sm">
                             {description}
                         </p>
                     )}
@@ -59,7 +59,7 @@ const PageLayout = ({
             </div>
 
             {onSearchChange && (
-                <div className="flex items-center gap-4 mb-8">
+                <div className="flex items-center gap-4 mb-4">
                     <div className="dxc-search-box flex-1">
                         <Search size={18} className="text-slate-500" />
                         <input

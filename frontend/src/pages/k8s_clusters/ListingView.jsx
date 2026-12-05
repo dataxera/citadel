@@ -56,8 +56,9 @@ const ListingView = ({ context, clustersHook, onSelectCluster }) => {
                                 setSelectedClusterForEdit(cluster);
                                 setIsEditModalOpen(true);
                             }}
-                            className="dxc-btn-icon p-2"
+                            className="dxc-btn-icon"
                             title="Edit Cluster"
+                            aria-label="Edit Cluster"
                         >
                             <Edit2 size={18} />
                         </button>
@@ -65,8 +66,9 @@ const ListingView = ({ context, clustersHook, onSelectCluster }) => {
                     {canDelete && onDelete && (
                         <button
                             onClick={(e) => onDelete(e, cluster)}
-                            className="dxc-btn-icon-danger p-2"
+                            className="dxc-btn-icon-danger"
                             title="Delete Cluster"
+                            aria-label="Delete Cluster"
                         >
                             <Trash2 size={18} />
                         </button>

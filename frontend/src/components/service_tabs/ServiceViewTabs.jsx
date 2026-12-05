@@ -56,10 +56,10 @@ const ServiceViewTabs = ({
     }
 
     return (
-        <div className={cn('dxc-service-tabs space-y-6', className)}>
+        <div className={cn('dxc-service-tabs space-y-4', className)}>
             <div
                 className={cn(
-                    'dxc-service-tab-bar flex items-center gap-4 border-b p-1 overflow-x-auto',
+                    'dxc-service-tab-bar flex items-center gap-2 border-b overflow-x-auto',
                     darkMode ? 'border-slate-800' : 'border-slate-200'
                 )}
                 role="tablist"
@@ -74,10 +74,10 @@ const ServiceViewTabs = ({
                             aria-selected={isActive}
                             onClick={() => setActiveTab(tab.id)}
                             className={cn(
-                                'dxc-service-tab-btn px-4 py-2 text-sm font-bold uppercase tracking-widest transition-all border-b-2 whitespace-nowrap',
+                                'dxc-service-tab-btn min-h-[40px] px-3.5 py-2 text-sm font-semibold tracking-wide transition-all border-b-2 whitespace-nowrap',
                                 isActive
                                     ? 'border-blue-500 text-blue-500'
-                                    : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-slate-100'
+                                    : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                             )}
                         >
                             {tab.label}

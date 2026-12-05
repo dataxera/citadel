@@ -41,7 +41,7 @@ const ClusterHealthGrid = ({ clusters = [] }) => {
                 <button
                     type="button"
                     onClick={() => navigate('/k8s-clusters')}
-                    className="text-xs font-semibold text-blue-500 hover:text-blue-600"
+                    className="min-h-[36px] px-3 py-1.5 rounded-lg inline-flex items-center text-sm font-semibold text-blue-500 hover:text-blue-400 hover:bg-blue-500/10 transition-colors"
                 >
                     Manage Clusters &rarr;
                 </button>

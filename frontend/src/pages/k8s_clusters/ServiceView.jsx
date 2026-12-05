@@ -321,14 +321,14 @@ const ServiceView = ({
                         onClick={() => handleInstallAction('sync_core_integrations')}
                         disabled={isSyncInProgress}
                         className={cn(
-                            "px-4 py-2 sm:px-6 sm:py-2.5 text-sm sm:text-base flex items-center gap-2 disabled:opacity-60",
+                            "px-4 py-2 text-sm flex items-center gap-2 disabled:opacity-60",
                             needsIntegrationSync
                                 ? "bg-amber-500 hover:bg-amber-600 text-white font-bold rounded-xl shadow-lg shadow-amber-500/25 transition-all"
                                 : "dxc-btn-secondary"
                         )}
                     >
                         <RefreshCw size={16} className={isSyncInProgress ? "animate-spin" : ""} />
-                        {isSyncInProgress ? 'SYNCING...' : 'SYNC INTEGRATIONS'}
+                        {isSyncInProgress ? 'Syncing...' : 'Sync Integrations'}
                     </button>
                 }
             />
@@ -358,7 +358,7 @@ const ServiceView = ({
                         className="bg-amber-500 hover:bg-amber-600 text-white font-bold px-5 py-2.5 rounded-xl text-xs flex items-center gap-2 shrink-0 shadow-md shadow-amber-500/20 transition-all disabled:opacity-60"
                     >
                         <RefreshCw size={14} className={isSyncInProgress ? "animate-spin" : ""} />
-                        {isSyncInProgress ? 'SYNCING...' : 'SYNC INTEGRATIONS'}
+                        {isSyncInProgress ? 'Syncing...' : 'Sync Integrations'}
                     </button>
                 </div>
             )}

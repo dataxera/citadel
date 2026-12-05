@@ -271,10 +271,10 @@ const ServiceOverviewTab = ({
                     type="button"
                     onClick={() => fetchOverview(true)}
                     disabled={loading}
-                    className="dxc-overview-refresh-btn dxc-btn-secondary px-4 py-2 text-xs flex items-center gap-2"
+                    className="dxc-overview-refresh-btn dxc-btn-secondary min-h-[38px] px-4 py-2 text-sm flex items-center gap-2"
                 >
-                    <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
-                    <span>REFRESH OVERVIEW</span>
+                    <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
+                    <span>Refresh Live Metrics</span>
                 </button>
             </div>
 

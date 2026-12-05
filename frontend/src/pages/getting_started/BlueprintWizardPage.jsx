@@ -202,10 +202,10 @@ const BlueprintWizardPage = () => {
                                             type="button"
                                             onClick={() => setSelectedCategory(cat)}
                                             className={cn(
-                                                'px-3 py-1.5 rounded-xl text-xs font-semibold capitalize border transition-colors',
+                                                'min-h-[36px] px-3.5 py-1.5 rounded-xl text-sm font-semibold capitalize border transition-colors',
                                                 selectedCategory === cat
                                                     ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
-                                                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 dark:bg-slate-900/60 dark:text-slate-300 dark:border-slate-800 dark:hover:bg-slate-800'
+                                                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50 dark:bg-slate-900/60 dark:text-slate-200 dark:border-slate-800 dark:hover:bg-slate-800'
                                             )}
                                         >
                                             {cat === 'all' ? 'All' : cat}
@@ -232,7 +232,12 @@ const BlueprintWizardPage = () => {
                                 </button>
                             </div>
                         ) : (
-                            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 auto-rows-fr gap-4">
+                            <div className={cn(
+                                'grid auto-rows-fr gap-4',
+                                filteredBlueprints.length <= 4
+                                    ? 'grid-cols-1 md:grid-cols-2'
+                                    : 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3'
+                            )}>
                                 {filteredBlueprints.map((bp) => {
                                     const selected = bp.id === selectedBlueprintId;
                                     const est = bp.estimated_resources?.[sizePreset] || bp.estimated_resources?.dev;

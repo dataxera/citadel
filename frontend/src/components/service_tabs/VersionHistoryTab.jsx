@@ -17,6 +17,7 @@ import apiClient from '../../services/api';
 import { cn } from '../../utils/cn';
 import { useNotification } from '../../providers/NotificationProvider';
 import Modal from '../Modal';
+import PanelCard from '../PanelCard';
 
 const ACTION_BADGES = {
     create: {
@@ -165,29 +166,17 @@ const VersionHistoryTab = ({
     };
 
     return (
-        <div className="dxc-version-history-tab dxc-panel animate-in fade-in slide-in-from-top-4 duration-500">
-            <div
-                className={cn(
-                    'p-4 border-b flex items-center justify-between',
-                    darkMode ? 'border-slate-800 bg-slate-950/30' : 'border-slate-200 bg-slate-50'
-                )}
-            >
-                <div className="flex items-center gap-3">
-                    <div className="p-2 bg-blue-500/10 text-blue-400 rounded-lg">
-                        <History size={18} />
-                    </div>
-                    <div>
-                        <h4 className="text-base font-bold tracking-wider leading-none text-slate-900 dark:text-white">
-                            Version History
-                        </h4>
-                        <p className="text-xs text-slate-500 mt-1">
-                            Inspect configuration edits and roll back to a previous version.
-                        </p>
-                    </div>
-                </div>
-            </div>
-
-            <div className="p-6">
+        <>
+        <PanelCard
+            darkMode={darkMode}
+            icon={History}
+            iconColorClass="text-blue-400"
+            iconBgClass="bg-blue-500/10"
+            title="Version History"
+            subtitle="Inspect configuration edits and roll back to a previous version."
+            className="dxc-version-history-tab animate-in fade-in slide-in-from-top-4 duration-500"
+            bodyClassName="p-4 sm:p-5"
+        >
                 {loading ? (
                     <div className="flex items-center justify-center py-12 gap-3 text-slate-500">
                         <Loader2 size={20} className="animate-spin text-blue-500" />
@@ -370,7 +359,7 @@ const VersionHistoryTab = ({
                         })}
                     </div>
                 )}
-            </div>
+        </PanelCard>
 
             {confirmVersion && (
                 <Modal
@@ -425,7 +414,7 @@ const VersionHistoryTab = ({
                     </div>
                 </Modal>
             )}
-        </div>
+        </>
     );
 };
 

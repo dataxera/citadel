@@ -41,7 +41,7 @@ const ResourceCard = ({
                         </div>
                     )}
                     <div className="min-w-0">
-                        <h4 className="text-lg font-bold truncate text-slate-900 dark:text-white leading-tight">
+                        <h4 className="text-[0.9375rem] sm:text-base font-bold truncate text-slate-900 dark:text-white leading-tight">
                             {title}
                         </h4>
                         {subtitle && (

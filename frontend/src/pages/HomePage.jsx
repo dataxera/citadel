@@ -167,7 +167,7 @@ const HomePage = () => {
             headerActions={headerActions}
             isLoading={loading && !overview}
         >
-            <div className="space-y-8">
+            <div className="space-y-6">
                 {error && (
                     <div
                         id="fleet-error-banner"
@@ -202,7 +202,7 @@ const HomePage = () => {
                         <h3 className="text-lg font-bold tracking-tight text-slate-950 dark:text-white">
                             Platform Services Health
                         </h3>
-                        <span className="text-xs text-slate-500 dark:text-slate-400">
+                        <span className="text-sm text-slate-600 dark:text-slate-400">
                             {summary.services_online ?? 0} of {summary.services_total ?? 0} online
                         </span>
                     </div>
@@ -227,12 +227,12 @@ const HomePage = () => {
                                             <IconComponent className="w-5 h-5" />
                                         </div>
                                         <div className="min-w-0">
-                                            <h4 className="text-sm font-bold truncate text-slate-900 dark:text-white">
+                                            <h4 className="text-base font-bold truncate text-slate-900 dark:text-white">
                                                 {pf.label}
                                             </h4>
-                                            <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[11px] font-semibold">
+                                            <div className="flex flex-wrap items-center gap-1.5 mt-1 text-xs font-semibold">
                                                 {pf.total === 0 ? (
-                                                    <span className="text-slate-400 dark:text-slate-500">
+                                                    <span className="text-slate-600 dark:text-slate-400">
                                                         0 deployed
                                                     </span>
                                                 ) : (

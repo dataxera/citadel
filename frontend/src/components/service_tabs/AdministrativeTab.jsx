@@ -5,6 +5,7 @@ import React, { useState } from 'react';
 import { AlertCircle } from 'lucide-react';
 import { cn } from '../../utils/cn';
 import ResourceConfirmModal from '../ResourceConfirmModal';
+import PanelCard from '../PanelCard';
 
 /**
  * Common "Administrative" tab for service views.
@@ -17,12 +18,12 @@ const AdministrativeTab = ({
     icon,
     onDecommission,
     decommissionTitle = 'Decommission Cluster',
-    decommissionButtonText = 'DECOMMISSION CLUSTER',
+    decommissionButtonText = 'Decommission Cluster',
     decommissionModalTitle = 'Confirm Decommissioning',
     decommissionWarningText = 'Decommissioning this cluster will permanently delete all associated Kubernetes resources and data. This action cannot be undone.',
     onDelete,
     deleteTitle = 'Delete Cluster',
-    deleteButtonText = 'DELETE CLUSTER',
+    deleteButtonText = 'Delete Cluster',
     deleteModalTitle = 'Confirm Deletion',
     deleteWarningText = 'Permanently delete this cluster and all associated configurations. The cluster must be decommissioned before it can be deleted. This action cannot be undone.',
 }) => {
@@ -31,16 +32,17 @@ const AdministrativeTab = ({
 
     return (
         <div className="dxc-administrative-tab space-y-6 animate-in fade-in slide-in-from-top-4 duration-500">
-            <div className="dxc-panel overflow-hidden border-rose-500/20">
-                <div className="p-4 border-b bg-rose-500/5 border-rose-500/10 flex items-center gap-3">
-                    <AlertCircle className="text-rose-500" size={20} />
-                    <h4 className="text-base font-bold tracking-wider text-rose-500 uppercase">Danger Zone</h4>
-                </div>
-                <div className="p-8 space-y-6">
+            <PanelCard
+                darkMode={darkMode}
+                icon={AlertCircle}
+                title="Danger Zone"
+                variant="danger"
+                bodyClassName="p-5 sm:p-6 space-y-5"
+            >
                     {onDecommission && (
-                        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
+                        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6">
                             <div className="space-y-1">
-                                <h5 className="text-lg font-bold text-slate-900 dark:text-white">{decommissionTitle}</h5>
+                                <h5 className="text-[0.9375rem] sm:text-base font-bold text-slate-900 dark:text-white">{decommissionTitle}</h5>
                                 <p className="text-sm text-slate-500 dark:text-slate-400 max-w-xl">
                                     {decommissionWarningText}
                                 </p>
@@ -50,10 +52,10 @@ const AdministrativeTab = ({
                                 onClick={() => setIsDecommissionModalOpen(true)}
                                 disabled={!isActive}
                                 className={cn(
-                                    'dxc-decommission-btn px-8 py-3 rounded-xl font-bold text-sm transition-all border shrink-0',
+                                    'dxc-decommission-btn min-h-[40px] px-6 py-2.5 rounded-xl font-semibold text-sm transition-all border shrink-0',
                                     isActive
                                         ? 'bg-rose-500 text-white hover:bg-rose-600 border-rose-600 shadow-lg shadow-rose-500/20'
-                                        : 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+                                        : 'bg-slate-100 text-slate-400 border-slate-200 dark:bg-slate-800/60 dark:text-slate-500 dark:border-slate-700 cursor-not-allowed'
                                 )}
                             >
                                 {decommissionButtonText}
@@ -64,12 +66,12 @@ const AdministrativeTab = ({
                     {onDelete && (
                         <div
                             className={cn(
-                                'flex flex-col md:flex-row md:items-center justify-between gap-6',
-                                onDecommission && 'pt-6 border-t border-rose-500/10'
+                                'flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6',
+                                onDecommission && 'pt-5 border-t border-rose-500/10'
                             )}
                         >
                             <div className="space-y-1">
-                                <h5 className="text-lg font-bold text-slate-900 dark:text-white">{deleteTitle}</h5>
+                                <h5 className="text-[0.9375rem] sm:text-base font-bold text-slate-900 dark:text-white">{deleteTitle}</h5>
                                 <p className="text-sm text-slate-500 dark:text-slate-400 max-w-xl">
                                     {deleteWarningText}
                                 </p>
@@ -79,18 +81,17 @@ const AdministrativeTab = ({
                                 onClick={() => setIsDeleteModalOpen(true)}
                                 disabled={isActive}
                                 className={cn(
-                                    'dxc-delete-btn px-8 py-3 rounded-xl font-bold text-sm transition-all border shrink-0',
+                                    'dxc-delete-btn min-h-[40px] px-6 py-2.5 rounded-xl font-semibold text-sm transition-all border shrink-0',
                                     !isActive
                                         ? 'bg-rose-500 text-white hover:bg-rose-600 border-rose-600 shadow-lg shadow-rose-500/20'
-                                        : 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+                                        : 'bg-slate-100 text-slate-400 border-slate-200 dark:bg-slate-800/60 dark:text-slate-500 dark:border-slate-700 cursor-not-allowed'
                                 )}
                             >
                                 {deleteButtonText}
                             </button>
                         </div>
                     )}
-                </div>
-            </div>
+                </PanelCard>
 
             {isDecommissionModalOpen && onDecommission && (
                 <ResourceConfirmModal

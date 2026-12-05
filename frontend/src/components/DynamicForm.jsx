@@ -588,41 +588,55 @@ const DynamicForm = ({
         );
     };
 
-    const renderPropertyGrid = (propsList) => (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {propsList.map(([name, prop]) => {
-                const widget = schema.widgets?.[name] || DEFAULT_WIDGET;
-                const colSpan = widget.column_span ?? 2;
-                const isFullWidth = colSpan === 2;
+    const renderPropertyGrid = (propsList) => {
+        let colCursor = 0;
+        return (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {propsList.map(([name, prop], idx) => {
+                    const widget = schema.widgets?.[name] || DEFAULT_WIDGET;
+                    const colSpan = widget.column_span ?? 2;
+                    let isFullWidth = colSpan === 2;
 
-                const label = widget.label || prop.title || name.charAt(0).toUpperCase() + name.slice(1).replace(/_/g, ' ');
-                const hasError = !!fieldErrors[name];
+                    // Prevent an awkward half-empty row when a colSpan=1 field precedes a full-width field or is last in row
+                    if (!isFullWidth) {
+                        const nextProp = propsList[idx + 1];
+                        const nextColSpan = nextProp ? (schema.widgets?.[nextProp[0]]?.column_span ?? 2) : 2;
+                        if (colCursor === 0 && nextColSpan === 2) {
+                            isFullWidth = true;
+                        }
+                    }
 
-                return (
-                    <div key={name} className={cn(
-                        "space-y-2",
-                        isFullWidth ? "md:col-span-2" : "md:col-span-1"
-                    )}>
-                        <label className={cn(
-                            "dxc-label",
-                            hasError ? "text-rose-500" : ""
+                    colCursor = isFullWidth ? 0 : (colCursor + 1) % 2;
+
+                    const label = widget.label || prop.title || name.charAt(0).toUpperCase() + name.slice(1).replace(/_/g, ' ');
+                    const hasError = !!fieldErrors[name];
+
+                    return (
+                        <div key={name} className={cn(
+                            "space-y-2",
+                            isFullWidth ? "md:col-span-2" : "md:col-span-1"
                         )}>
-                            {label} {prop.required ? '*' : ''}
-                        </label>
+                            <label className={cn(
+                                "dxc-label block",
+                                hasError ? "text-rose-500" : ""
+                            )}>
+                                {label} {prop.required ? '*' : ''}
+                            </label>
 
-                        {renderField(name, prop, widget)}
+                            {renderField(name, prop, widget)}
 
-                        {hasError && (
-                            <p className="text-sm text-rose-500 px-1 font-medium">{fieldErrors[name]}</p>
-                        )}
-                        {prop.description && (
-                            <p className="text-sm text-slate-500 px-1 italic">{prop.description}</p>
-                        )}
-                    </div>
-                );
-            })}
-        </div>
-    );
+                            {hasError && (
+                                <p className="text-sm text-rose-500 px-1 font-medium">{fieldErrors[name]}</p>
+                            )}
+                            {prop.description && (
+                                <p className="text-sm text-slate-600 dark:text-slate-400 px-1 italic">{prop.description}</p>
+                            )}
+                        </div>
+                    );
+                })}
+            </div>
+        );
+    };
 
     const currentFieldsetId = activeFieldset || groupedFieldsets[0]?.id;
 
@@ -677,10 +691,10 @@ const DynamicForm = ({
                                     aria-selected={isActive}
                                     onClick={() => setActiveFieldset(fs.id)}
                                     className={cn(
-                                        "dxc-form-tab-btn px-4 py-2.5 text-xs font-bold uppercase tracking-wider transition-all border-b-2 whitespace-nowrap flex items-center gap-2",
+                                        "dxc-form-tab-btn min-h-[42px] px-4 py-2.5 text-sm font-semibold tracking-wide transition-all border-b-2 whitespace-nowrap flex items-center gap-2",
                                         isActive
                                             ? "border-blue-500 text-blue-500"
-                                            : "border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"
+                                            : "border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
                                     )}
                                 >
                                     <span>{fs.label}</span>
@@ -712,23 +726,28 @@ const DynamicForm = ({
                 </div>
             )}
 
-            <div className="sticky bottom-0 z-10 flex items-center gap-4 pt-4 pb-2 mt-4 border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#0c0e12]/95 backdrop-blur-sm">
+            <div className={cn(
+                "flex items-center gap-4 pt-4 mt-5 border-t border-slate-200 dark:border-slate-800",
+                mode === 'create'
+                    ? "sticky bottom-0 z-10 pb-3 bg-white dark:bg-[#0c0e12]"
+                    : "pb-1 bg-transparent"
+            )}>
                 <button
                     type="submit"
                     disabled={saving}
-                    className="dxc-btn-primary flex-1 py-4"
+                    className="dxc-btn-primary flex-1 py-3"
                 >
-                    {saving ? <RefreshCcw size={18} className="animate-spin" /> : <Save size={18} />}
-                    {saving ? 'SAVING CHANGES...' : (mode === 'create' ? 'CREATE RESOURCE' : 'SAVE CHANGES')}
+                    {saving ? <RefreshCcw size={16} className="animate-spin" /> : <Save size={16} />}
+                    {saving ? 'Saving Changes...' : (mode === 'create' ? 'Create Resource' : 'Save Changes')}
                 </button>
                 {renderExtraActions && renderExtraActions(formData)}
                 {onCancel && (
                     <button
                         type="button"
                         onClick={onCancel}
-                        className="dxc-btn-secondary px-8 py-4"
+                        className="dxc-btn-secondary px-6 py-3"
                     >
-                        <X size={18} /> CANCEL
+                        <X size={16} /> Cancel
                     </button>
                 )}
             </div>

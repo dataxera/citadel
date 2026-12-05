@@ -4,6 +4,7 @@
 import React, { useState } from 'react';
 import { Server, Lock, Eye, EyeOff, Copy, AlertCircle, ExternalLink, ChevronDown } from 'lucide-react';
 import { cn } from '../utils/cn';
+import PanelCard from './PanelCard';
 
 /**
  * Renders a string containing simple <strong>...</strong> tags safely as React elements without dangerouslySetInnerHTML.
@@ -22,34 +23,25 @@ const renderSafeGuideText = (text) => {
 /**
  * Renders a titled section panel for service connection details.
  */
-export const ServiceBlock = ({ darkMode, icon, iconColorClass = "text-emerald-500", iconBgClass = "bg-emerald-500/10", title, headerRight, children }) => {
-    const IconComponent = icon;
-    return (
-        <div className="dxc-panel">
-            <div className={cn("p-4 border-b flex items-center justify-between gap-4 flex-wrap", darkMode ? 'border-slate-800 bg-slate-950/30' : 'border-slate-200 bg-slate-50')}>
-                <div className="flex items-center gap-3">
-                    <div className={cn("p-2 rounded-lg", iconBgClass, iconColorClass)}><IconComponent size={18} /></div>
-                    <h4 className="text-base font-bold tracking-wider leading-none text-slate-900 dark:text-white">{title}</h4>
-                </div>
-                {headerRight && (
-                    <div className="flex items-center gap-2">
-                        {headerRight}
-                    </div>
-                )}
-            </div>
-            <div className="p-4 sm:p-6">
-                {children}
-            </div>
-        </div>
-    );
-};
+export const ServiceBlock = ({ darkMode, icon, iconColorClass = "text-emerald-500", iconBgClass = "bg-emerald-500/10", title, headerRight, children }) => (
+    <PanelCard
+        darkMode={darkMode}
+        icon={icon}
+        iconColorClass={iconColorClass}
+        iconBgClass={iconBgClass}
+        title={title}
+        headerRight={headerRight}
+    >
+        {children}
+    </PanelCard>
+);
 
 export const EndpointCard = ({ title, subtitle, code, description, copyValue, codeClassName = "text-emerald-600 dark:text-emerald-400" }) => (
     <div className="p-4 sm:p-5 border rounded-2xl bg-slate-50 border-slate-200 dark:bg-slate-950/50 dark:border-slate-800 flex flex-col group/item relative h-full min-w-0">
         <div className="flex items-center justify-between mb-2">
             <div>
                 {subtitle && <p className="text-xs text-slate-500 font-bold uppercase tracking-widest leading-none mb-1">{subtitle}</p>}
-                <h5 className="text-lg font-bold text-slate-900 dark:text-white leading-none">{title}</h5>
+                <h5 className="text-[0.9375rem] sm:text-base font-bold text-slate-900 dark:text-white leading-none">{title}</h5>
             </div>
         </div>
         <div className="mt-2 p-2 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
@@ -217,7 +209,7 @@ export const ExternalNetworkAccessBlock = ({
                                 <div className="flex items-center justify-between gap-2 mb-2">
                                     <div className="min-w-0">
                                         <p className="text-xs text-slate-500 font-bold uppercase tracking-widest leading-none mb-1">Service Type</p>
-                                        <h5 className="text-lg font-bold text-slate-900 dark:text-white leading-none truncate">{np.label}</h5>
+                                        <h5 className="text-[0.9375rem] sm:text-base font-bold text-slate-900 dark:text-white leading-none truncate">{np.label}</h5>
                                     </div>
                                     <div className="px-2 py-1 rounded text-[10px] font-bold bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 uppercase tracking-tighter shrink-0">
                                         {isLoadBalancer ? `LoadBalancer: ${np.port}` : `NodePort: ${np.node_port}`}
