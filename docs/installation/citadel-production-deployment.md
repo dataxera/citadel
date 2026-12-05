@@ -15,8 +15,9 @@ curl -fsSL https://raw.githubusercontent.com/dataxera/citadel/v0.2.0/scripts/ins
 The installer automatically:
 1. **Bootstraps single-node K3s + Helm** on a fresh Linux VM if no Kubernetes cluster or `kubectl` is detected (or pass `--bootstrap-k3s` explicitly, or `--no-bootstrap-k3s` to require an existing cluster). For multi-node production clusters with Cilium CNI and OpenEBS LVM storage, see [K3s Quickstart Setup](k3s-quickstart.md) first.
 2. Installs the **CloudNativePG** operator if not already present (`--skip-cnpg` to skip).
-3. Generates `CITADEL_FERNET_KEY`, `CITADEL_JWT_SECRET`, and a random initial admin password in a persistent Kubernetes `Secret` (`citadel-secrets`) so future `helm upgrade` runs never overwrite your encryption key.
-4. Deploys Citadel (`0.2.0`), CloudNativePG PostgreSQL (3 instances), and Valkey (HA cache/broker) via Helm.
+3. Installs **cert-manager** if not already present (`--skip-cert-manager` to skip) and provisions a self-signed CA certificate for Citadel HTTPS (`--no-tls` to disable, `--tls-san <host-or-ip>` to add extra SANs).
+4. Generates `CITADEL_FERNET_KEY`, `CITADEL_JWT_SECRET`, and a random initial admin password in a persistent Kubernetes `Secret` (`citadel-secrets`) so future `helm upgrade` runs never overwrite your encryption key.
+5. Deploys Citadel (`0.2.0`), CloudNativePG PostgreSQL, and Valkey via Helm with HTTPS enabled on port `443` (`NodePort` `31280`).
 
 ### Common Installer Flags
 
@@ -46,6 +47,7 @@ curl -fsSL https://raw.githubusercontent.com/dataxera/citadel/v0.2.0/scripts/ins
 - **Kubernetes** 1.28+ (see [K3s Quickstart Setup](k3s-quickstart.md) and [Hardware Requirements](production-hardware-requirements.md))
 - **Helm** `v3.14+`
 - **CloudNativePG Operator** (required when `postgresql.enabled: true`, the default)
+- **cert-manager** (required when `tls.enabled: true`, the default; install via `helm upgrade --install cert-manager jetstack/cert-manager --namespace cert-manager --create-namespace --set crds.enabled=true --wait`)
 - **Gateway API CRDs & Envoy Gateway** (optional, required when exposing Citadel via `gateway.enabled: true` or `httpRoute.enabled: true`)
 
 Install the CloudNativePG operator if not already present:
@@ -142,8 +144,9 @@ valkey:
 ```
 
 > [!TIP]
-> **Using an Existing Gateway or OIDC/SSO**:
-> - To attach `HTTPRoute` to an existing shared `Gateway`, set `gateway.enabled: false` and configure `httpRoute.parentRefs` to reference your Gateway name and namespace.
+> **Using an Existing Gateway, Custom TLS Issuer, or OIDC/SSO**:
+> - To terminate TLS at an existing shared `Gateway` or `Ingress` instead of the Citadel pod, set `tls.enabled: false` and `service.port: 80` in `values-prod.yaml` (and set `gateway.enabled: false` / `httpRoute.parentRefs` as needed).
+> - To use an existing `cert-manager` `Issuer` or `ClusterIssuer` (such as Let's Encrypt or a corporate CA), set `tls.certManager.existingIssuer` and `tls.certManager.existingIssuerKind` (and add your domain to `tls.dnsNames`).
 > - To enable OIDC/SSO, add `CITADEL_OIDC_ISSUER`, `CITADEL_OIDC_CLIENT_ID`, and `CITADEL_OIDC_CLIENT_SECRET` to `citadel-secrets` (see [Configuration, Authentication & Security](../admin/configuration-and-security.md)).
 > - To use an external PostgreSQL or Redis instance, set `postgresql.enabled: false` / `valkey.enabled: false` and provide `CITADEL_DB_*` / `CITADEL_CELERY_*` keys in `citadel-secrets`.
 
@@ -177,8 +180,8 @@ helm -n citadel test citadel
 Check the `/health` endpoint via port-forward or your Gateway hostname:
 
 ```bash
-kubectl -n citadel port-forward svc/citadel 8080:80
-curl -fsS http://localhost:8080/health
+kubectl -n citadel port-forward svc/citadel 8443:443
+curl -kfsS https://localhost:8443/health
 ```
 
 ---

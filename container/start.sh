@@ -9,9 +9,15 @@ echo "Starting Uvicorn..."
 uvicorn citadel.app:app --host 127.0.0.1 --port 8000 &
 UVICORN_PID=$!
 
-# Start Nginx
-echo "Starting Nginx..."
-nginx -g "daemon off;" &
+# Start Nginx (enable TLS on port 8443 when certificate files are mounted)
+NGINX_CONF="/etc/nginx/nginx.conf"
+if [[ -f /etc/nginx/tls/tls.crt && -f /etc/nginx/tls/tls.key ]]; then
+    NGINX_CONF="/etc/nginx/nginx-tls.conf"
+    echo "TLS certificates detected; starting Nginx with SSL on port 8443..."
+else
+    echo "Starting Nginx on port 8080..."
+fi
+nginx -c "$NGINX_CONF" -g "daemon off;" &
 NGINX_PID=$!
 
 cleanup() {

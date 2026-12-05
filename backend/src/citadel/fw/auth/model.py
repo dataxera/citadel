@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPLv3+
 
 from typing import Optional
-from pydantic import BaseModel, Field as PydanticField
+from pydantic import BaseModel, EmailStr, Field as PydanticField
 from sqlmodel import Field
 from citadel.fw.model import NamedBase
 
@@ -32,6 +32,7 @@ class LoginRequest(BaseModel):
 
     username: str
     password: str
+    email: Optional[EmailStr] = None
 
 
 class UserProfileUpdate(BaseModel):

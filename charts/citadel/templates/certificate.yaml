@@ -1,0 +1,97 @@
+# SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
+# SPDX-License-Identifier: AGPLv3+
+
+{{- if and .Values.tls.enabled .Values.tls.certManager.enabled (not .Values.tls.secretName) }}
+{{- $fullname := include "citadel.fullname" . }}
+{{- $useExistingIssuer := ne (.Values.tls.certManager.existingIssuer | default "") "" }}
+{{- if and .Values.tls.certManager.createIssuer (not $useExistingIssuer) }}
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: {{ $fullname }}-bootstrap-issuer
+  labels:
+    {{- include "citadel.labels" . | nindent 4 }}
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ $fullname }}-ca-cert
+  labels:
+    {{- include "citadel.labels" . | nindent 4 }}
+spec:
+  isCA: true
+  commonName: {{ $fullname }}-ca
+  secretName: {{ $fullname }}-ca-secret
+  duration: {{ .Values.tls.certManager.caDuration | quote }}
+  renewBefore: {{ .Values.tls.certManager.caRenewBefore | quote }}
+  privateKey:
+    algorithm: RSA
+    encoding: PKCS1
+    size: 2048
+  issuerRef:
+    name: {{ $fullname }}-bootstrap-issuer
+    kind: Issuer
+    group: cert-manager.io
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: {{ $fullname }}-selfsigned-issuer
+  labels:
+    {{- include "citadel.labels" . | nindent 4 }}
+spec:
+  ca:
+    secretName: {{ $fullname }}-ca-secret
+---
+{{- end }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ $fullname }}-tls
+  labels:
+    {{- include "citadel.labels" . | nindent 4 }}
+spec:
+  secretName: {{ $fullname }}-tls
+  duration: {{ .Values.tls.duration | quote }}
+  renewBefore: {{ .Values.tls.renewBefore | quote }}
+  privateKey:
+    algorithm: RSA
+    encoding: PKCS8
+    size: 2048
+  dnsNames:
+    - {{ $fullname | quote }}
+    - {{ printf "%s.%s.svc" $fullname .Release.Namespace | quote }}
+    - {{ printf "%s.%s.svc.cluster.local" $fullname .Release.Namespace | quote }}
+    - "localhost"
+    {{- range .Values.tls.dnsNames }}
+    - {{ . | quote }}
+    {{- end }}
+    {{- if .Values.ingress.enabled }}
+    {{- range .Values.ingress.hosts }}
+    {{- if .host }}
+    - {{ .host | quote }}
+    {{- end }}
+    {{- end }}
+    {{- end }}
+    {{- if .Values.httpRoute.enabled }}
+    {{- range .Values.httpRoute.hostnames }}
+    - {{ . | quote }}
+    {{- end }}
+    {{- end }}
+  ipAddresses:
+    - "127.0.0.1"
+    {{- range .Values.tls.ipAddresses }}
+    - {{ . | quote }}
+    {{- end }}
+  issuerRef:
+    {{- if $useExistingIssuer }}
+    name: {{ .Values.tls.certManager.existingIssuer | quote }}
+    kind: {{ .Values.tls.certManager.existingIssuerKind | default "Issuer" | quote }}
+    {{- else }}
+    name: {{ $fullname }}-selfsigned-issuer
+    kind: Issuer
+    {{- end }}
+    group: cert-manager.io
+{{- end }}

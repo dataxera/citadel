@@ -317,6 +317,7 @@ const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, isMobileOpen = false, o
                 user={user}
                 darkMode={darkMode}
                 isCollapsed={effectiveCollapsed}
+                onNavigate={onCloseMobile}
             />
         </aside>
         </>

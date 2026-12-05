@@ -191,3 +191,68 @@ class TestCLISeparateAndFullSteps:
             )
             assert res_post.exit_code == 0, res_post.output
             assert "Skipping next development cycle bump" in res_post.output
+
+
+class TestCitadelChartPackagingAndPush:
+    """Tests that CitadelReleaser packages and pushes using chart_version, not app_version."""
+
+    def test_citadel_push_uses_chart_version_for_tgz(self, tmp_path, monkeypatch):
+        from dxc_releaser.citadel import CitadelReleaser
+
+        releaser = CitadelReleaser(dry_run=True, yes=True, chart_version="0.2.0")
+        monkeypatch.setattr("dxc_releaser.citadel.os.path.exists", lambda p: p == "citadel-0.2.0.tgz")
+        commands = []
+        monkeypatch.setattr(releaser, "run_command", lambda cmd, **kw: commands.append(cmd) or True)
+
+        releaser.push(version="0.2.2")
+
+        assert ["helm", "push", "citadel-0.2.0.tgz", releaser.chart_registry] in commands
+
+    def test_citadel_post_bumps_chart_version_and_app_version(self, monkeypatch):
+        from dxc_releaser.citadel import CitadelReleaser
+
+        releaser = CitadelReleaser(
+            dry_run=True,
+            yes=True,
+            force=True,
+            chart_version="0.2.0",
+            next_version="0.2.3-alpha",
+            next_chart_version="0.2.1-alpha",
+        )
+        monkeypatch.setattr(releaser, "git_ops", lambda **kw: None)
+        monkeypatch.setattr(releaser, "git_commit", lambda **kw: None)
+        monkeypatch.setattr(releaser, "set_version", lambda *a, **kw: None)
+        monkeypatch.setattr(releaser, "update_changelog", lambda *a, **kw: None)
+        monkeypatch.setattr(releaser, "get_chart_version", lambda *a, **kw: "0.2.0")
+
+        chart_updates = []
+        monkeypatch.setattr(
+            releaser,
+            "update_chart",
+            lambda path, version=None, app_version=None: chart_updates.append((version, app_version)),
+        )
+
+        releaser.post(version="0.2.2")
+
+        assert ("0.2.1-alpha", "0.2.3-alpha") in chart_updates
+
+    def test_citadel_prep_bumps_chart_version_when_not_alpha(self, monkeypatch):
+        from dxc_releaser.citadel import CitadelReleaser
+
+        releaser = CitadelReleaser(dry_run=True, yes=True, force=True)
+        monkeypatch.setattr(releaser, "ensure_clean_working_tree", lambda **kw: None)
+        monkeypatch.setattr(releaser, "get_version", lambda *a, **kw: "0.2.2-alpha")
+        monkeypatch.setattr(releaser, "get_chart_version", lambda *a, **kw: "0.2.0")
+        monkeypatch.setattr(releaser, "set_version", lambda *a, **kw: None)
+        monkeypatch.setattr(releaser, "run_command", lambda *a, **kw: True)
+
+        chart_updates = []
+        monkeypatch.setattr(
+            releaser,
+            "update_chart",
+            lambda path, version=None, app_version=None: chart_updates.append((version, app_version)),
+        )
+
+        releaser.prep()
+
+        assert ("0.2.1", "0.2.2") in chart_updates

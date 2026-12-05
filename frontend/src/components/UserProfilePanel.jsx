@@ -1,13 +1,23 @@
 import React, { useState } from 'react';
-import { LogOut } from 'lucide-react';
+import { LogOut, Settings } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { cn } from '../utils/cn';
 import { useAuth } from '../providers/AuthProvider';
 
 import Drawer from './Drawer';
 
-const UserProfilePanel = ({ user, darkMode, isCollapsed }) => {
+const UserProfilePanel = ({ user, darkMode, isCollapsed, onNavigate }) => {
     const { logout } = useAuth();
+    const navigate = useNavigate();
     const [isOpen, setIsOpen] = useState(false);
+
+    const handleUserSettingsClick = () => {
+        setIsOpen(false);
+        navigate('/user-settings');
+        if (onNavigate) {
+            onNavigate();
+        }
+    };
 
     return (
         <div className="p-4 border-t border-slate-200 dark:border-slate-800/50">
@@ -44,18 +54,38 @@ const UserProfilePanel = ({ user, darkMode, isCollapsed }) => {
                     </div>
                 }
             >
-                <button
-                    onClick={logout}
-                    className={cn(
-                        "w-full flex items-center gap-3 px-3 py-2.5 rounded-xl transition-colors text-sm font-bold",
-                        darkMode
-                            ? "text-slate-400 hover:text-rose-400 hover:bg-rose-500/10"
-                            : "text-slate-600 hover:text-rose-600 hover:bg-rose-50"
-                    )}
-                >
-                    <LogOut size={18} />
-                    {!isCollapsed && <span>Log Out</span>}
-                </button>
+                <div className="space-y-1">
+                    <button
+                        type="button"
+                        onClick={handleUserSettingsClick}
+                        title="User Settings"
+                        className={cn(
+                            "dxc-user-settings-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl transition-colors text-sm font-bold",
+                            isCollapsed && "justify-center px-0",
+                            darkMode
+                                ? "text-slate-300 hover:text-white hover:bg-slate-800/80"
+                                : "text-slate-700 hover:text-slate-900 hover:bg-slate-100"
+                        )}
+                    >
+                        <Settings size={18} />
+                        {!isCollapsed && <span>User Settings</span>}
+                    </button>
+                    <button
+                        type="button"
+                        onClick={logout}
+                        title="Log Out"
+                        className={cn(
+                            "dxc-logout-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl transition-colors text-sm font-bold",
+                            isCollapsed && "justify-center px-0",
+                            darkMode
+                                ? "text-slate-400 hover:text-rose-400 hover:bg-rose-500/10"
+                                : "text-slate-600 hover:text-rose-600 hover:bg-rose-50"
+                        )}
+                    >
+                        <LogOut size={18} />
+                        {!isCollapsed && <span>Log Out</span>}
+                    </button>
+                </div>
             </Drawer>
         </div>
     );

@@ -106,23 +106,33 @@ export const AuthProvider = ({ children }) => {
         }
     };
 
-    const loginLocal = async (username, password) => {
+    const loginLocal = async (username, password, email = null) => {
         setLoading(true);
         setError(null);
         try {
-            const response = await apiClient.post('/auth/login', {
+            const payload = {
                 username,
                 password,
-            });
+            };
+            if (email) {
+                payload.email = email;
+            }
+            const response = await apiClient.post('/auth/login', payload);
             const { access_token } = response.data;
             localStorage.setItem('citadel-token', access_token);
             await checkAuth();
-            return true;
+            return { success: true };
         } catch (err) {
             console.error('Local login failed:', err);
             setError(err);
             setLoading(false);
-            return false;
+            const detail = err.response?.data?.detail;
+            const message = typeof detail === 'string'
+                ? detail
+                : Array.isArray(detail) && detail.length > 0
+                    ? detail[0]?.msg || 'Login failed. Please try again.'
+                    : 'Invalid username or password.';
+            return { success: false, detail: message };
         }
     };
 
