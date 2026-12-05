@@ -17,9 +17,28 @@ from citadel.platform_service.superset.model import (
     SupersetPlatform,
     SupersetPlatformState,
 )
-from citadel.platform_service.trino.model import TrinoPlatform
+from citadel.platform_service.trino.model import TrinoPlatform, TrinoPlatformState
 from citadel.service.data_platform.model import DataPlatform
 from citadel.service.name_tracker.model import NameTracker
+from citadel.service.s3_storage.model import S3Storage
+
+
+def _create_s3_storage(name: str) -> int:
+    """Insert an S3Storage record for data platform tests and return its ID."""
+    engine = _get_sync_engine()
+    with Session(engine) as session:
+        s3 = S3Storage(
+            name=name,
+            title=f"S3 {name}",
+            region="us-east-1",
+            access_key="minioadmin",
+            secret_key="minioadmin",
+            endpoint_url="http://minio.local:9000",
+        )
+        session.add(s3)
+        session.commit()
+        session.refresh(s3)
+        return s3.id
 
 
 def _get_sync_engine():
@@ -56,6 +75,7 @@ def test_data_platform_status_aggregates_services_and_uris(
     client: TestClient, test_project: dict
 ):
     """GET /api/v1/data-platforms/{id}/_status aggregates live service statuses and quick-access URIs."""
+    s3_id = _create_s3_storage("lhstatus-s3")
     resp = client.post(
         "/api/v1/fleet/_provision-blueprint",
         json={
@@ -64,6 +84,7 @@ def test_data_platform_status_aggregates_services_and_uris(
             "name_prefix": "lhstatus",
             "size_preset": "dev",
             "deploy_immediately": False,
+            "s3_storage_id": s3_id,
         },
     )
     assert resp.status_code == 200, resp.text
@@ -80,6 +101,7 @@ def test_data_platform_status_aggregates_services_and_uris(
                 active=True,
                 db_name="hms_db",
                 db_user="hms_user",
+                extra_data={"load_balancer_ips": ["10.0.0.50"]},
             )
         )
         session.add(
@@ -89,6 +111,14 @@ def test_data_platform_status_aggregates_services_and_uris(
                 active=True,
                 hms_uri="thrift://lhstatus-hms:9083",
                 iceberg_uri="http://lhstatus-hms:8181",
+            )
+        )
+        session.add(
+            TrinoPlatformState(
+                platform_id=services_by_key["trino"]["id"],
+                status="online",
+                active=True,
+                trino_uri="https://trino.example.com",
             )
         )
         session.add(
@@ -106,21 +136,55 @@ def test_data_platform_status_aggregates_services_and_uris(
     status_data = status_resp.json()["data"]
 
     assert status_data["summary"]["total"] == 5
-    assert status_data["summary"]["online"] == 2
+    assert status_data["summary"]["online"] == 3
     assert status_data["summary"]["pending"] == 1
-    assert status_data["summary"]["offline"] == 2
+    assert status_data["summary"]["offline"] == 1
 
     svc_map = {s["step_key"]: s for s in status_data["services"]}
+    assert svc_map["pgsql_hms"]["endpoints"] == {"load_balancer": "10.0.0.50:5432"}
+    assert "db_name" not in svc_map["pgsql_hms"]["endpoints"]
+    assert "db_user" not in svc_map["pgsql_hms"]["endpoints"]
     assert svc_map["hms"]["status"] == "online"
-    assert svc_map["hms"]["endpoints"]["hms_uri"] == "thrift://lhstatus-hms:9083"
+    assert svc_map["hms"]["endpoints"] == {}
+    assert svc_map["trino"]["external_url"] == "https://trino.example.com"
     assert svc_map["superset"]["status"] == "pending"
     assert svc_map["superset"]["external_url"] == "https://superset.example.com"
+
+
+def test_data_platform_refresh_polls_all_linked_services(
+    client: TestClient, test_project: dict
+):
+    """POST /api/v1/data-platforms/{id}/_refresh polls status of all linked services and returns updated _status."""
+    resp = client.post(
+        "/api/v1/fleet/_provision-blueprint",
+        json={
+            "blueprint_id": "pgsql-starter",
+            "project_id": test_project["id"],
+            "name_prefix": "lhrefresh",
+            "size_preset": "dev",
+            "deploy_immediately": False,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    dp_id = resp.json()["data"]["data_platform_id"]
+
+    with patch.object(
+        PlatformService, "poll_status", new_callable=AsyncMock
+    ) as mock_poll:
+        refresh_resp = client.post(f"/api/v1/data-platforms/{dp_id}/_refresh")
+
+    assert refresh_resp.status_code == 200, refresh_resp.text
+    assert mock_poll.call_count == 1
+    data = refresh_resp.json()["data"]
+    assert data["id"] == dp_id
+    assert len(data["services"]) == 1
 
 
 def test_data_platform_deploy_and_decommission_order(
     client: TestClient, test_project: dict
 ):
     """_deploy initializes deploy_state and enqueues background task; _decommission runs in reverse order."""
+    s3_id = _create_s3_storage("lhops-s3")
     resp = client.post(
         "/api/v1/fleet/_provision-blueprint",
         json={
@@ -129,6 +193,7 @@ def test_data_platform_deploy_and_decommission_order(
             "name_prefix": "lhops",
             "size_preset": "dev",
             "deploy_immediately": False,
+            "s3_storage_id": s3_id,
         },
     )
     assert resp.status_code == 200, resp.text
@@ -185,6 +250,7 @@ async def test_data_platform_task_waits_for_dependencies_and_skips_completed(
     from citadel.tasks.resiliency import clear_memory_locks
 
     clear_memory_locks()
+    s3_id = _create_s3_storage("taskwait-s3")
     resp = client.post(
         "/api/v1/fleet/_provision-blueprint",
         json={
@@ -193,6 +259,7 @@ async def test_data_platform_task_waits_for_dependencies_and_skips_completed(
             "name_prefix": "taskwait",
             "size_preset": "dev",
             "deploy_immediately": False,
+            "s3_storage_id": s3_id,
         },
     )
     assert resp.status_code == 200, resp.text
@@ -305,6 +372,7 @@ async def test_data_platform_task_tolerates_transient_dependency_error_before_tr
     from citadel.tasks.resiliency import clear_memory_locks
 
     clear_memory_locks()
+    s3_id = _create_s3_storage("transienterr-s3")
 
     resp = client.post(
         "/api/v1/fleet/_provision-blueprint",
@@ -314,6 +382,7 @@ async def test_data_platform_task_tolerates_transient_dependency_error_before_tr
             "name_prefix": "transienterr",
             "size_preset": "dev",
             "deploy_immediately": False,
+            "s3_storage_id": s3_id,
         },
     )
     assert resp.status_code == 200
@@ -426,6 +495,7 @@ def test_delete_data_platform_deletes_linked_services(
     client: TestClient, test_project: dict
 ):
     """Deleting a DataPlatform deletes all linked services in reverse order and frees their names."""
+    s3_id = _create_s3_storage("deltest-s3")
     resp = client.post(
         "/api/v1/fleet/_provision-blueprint",
         json={
@@ -434,6 +504,7 @@ def test_delete_data_platform_deletes_linked_services(
             "name_prefix": "deltest",
             "size_preset": "dev",
             "deploy_immediately": False,
+            "s3_storage_id": s3_id,
         },
     )
     assert resp.status_code == 200, resp.text

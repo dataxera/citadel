@@ -17,6 +17,16 @@ async def get_data_platform_status(
     return {"data": data}
 
 
+@DataPlatformService.model_view("POST", "/_refresh", dependencies=[require(View)])
+async def refresh_data_platform(
+    id: int,
+    svc: DataPlatformService = Depends(DataPlatformService.get_service),
+):
+    """Poll live status for all services linked to this DataPlatform and return updated _status."""
+    data = await svc.refresh_all(id)
+    return {"data": data}
+
+
 @DataPlatformService.model_view("POST", "/_deploy", dependencies=[require(Execute)])
 async def deploy_data_platform(
     id: int,

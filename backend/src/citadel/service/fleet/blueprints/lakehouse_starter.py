@@ -9,6 +9,7 @@ LAKEHOUSE_STARTER = BlueprintDefinition(
     description="Full open-source lakehouse stack: dedicated PostgreSQL DBs for Hive Metastore and Superset, Trino SQL engine, and Apache Superset BI.",
     category="Lakehouse",
     recommended=False,
+    requires_s3_storage=True,
     estimated_resources={
         "dev": BlueprintResourceEstimate(
             cpu="1.75–6 vCPU",

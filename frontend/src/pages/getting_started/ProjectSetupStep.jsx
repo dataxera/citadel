@@ -70,6 +70,7 @@ const ProjectSetupStep = ({
     darkMode,
     onBack,
     onNext,
+    nextLabel = 'Next: Configure',
 }) => {
     const [showCreateFlow, setShowCreateFlow] = useState(false);
     const isCreating = projects.length === 0 || showCreateFlow;
@@ -383,7 +384,7 @@ const ProjectSetupStep = ({
                             onClick={onNext}
                             className="dxc-btn-primary px-5 py-2.5 text-sm font-semibold flex items-center gap-2"
                         >
-                            Next: Configure
+                            {nextLabel}
                             <ArrowRight size={16} />
                         </button>
                     </div>

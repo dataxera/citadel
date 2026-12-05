@@ -9,6 +9,7 @@ import {
     AlertCircle,
     ArrowLeft,
     ArrowRight,
+    Check,
     CheckCircle2,
     Cpu,
     ExternalLink,
@@ -23,18 +24,13 @@ import apiClient from '../../services/api';
 import PageLayout from '../../components/PageLayout';
 import SyncProgressAccordion from '../../components/SyncProgressAccordion';
 import WizardStepper from '../../components/WizardStepper';
-import { useK8sClusters, useLdapConfigs, useProjects, useSmtpConfigs, useStacks } from '../../hooks/useResources';
+import { useK8sClusters, useLdapConfigs, useProjects, useS3Storages, useSmtpConfigs, useStacks } from '../../hooks/useResources';
 import { useVisibilityPolling } from '../../hooks/useStatePolling';
 import { useNotification } from '../../providers/NotificationProvider';
 import { cn } from '../../utils/cn';
 import ProjectSetupStep from './ProjectSetupStep';
-
-const WIZARD_STEPS = [
-    { id: 1, label: 'Choose Blueprint' },
-    { id: 2, label: 'Target Project' },
-    { id: 3, label: 'Configure' },
-    { id: 4, label: 'Provision & Deploy' },
-];
+import ResourceAllocationTable from './ResourceAllocationTable';
+import S3StorageSetupStep from './S3StorageSetupStep';
 
 /**
  * Multi-step Quickstart Blueprint Wizard for deploying a starter data platform in one click,
@@ -63,6 +59,11 @@ const BlueprintWizardPage = () => {
         fetchConfigs: fetchSmtpConfigs,
     } = useSmtpConfigs();
     const {
+        storages: s3Storages,
+        loading: loadingS3Storages,
+        fetchStorages: fetchS3Storages,
+    } = useS3Storages();
+    const {
         stacks,
     } = useStacks();
     const {
@@ -84,7 +85,7 @@ const BlueprintWizardPage = () => {
         ]);
     }, [refreshProjects, fetchHookProjects]);
 
-    const [currentStep, setCurrentStep] = useState(1);
+    const [currentStepKey, setCurrentStepKey] = useState('blueprint');
     const [blueprints, setBlueprints] = useState([]);
     const [loadingBlueprints, setLoadingBlueprints] = useState(true);
     const [fetchError, setFetchError] = useState(null);
@@ -110,6 +111,7 @@ const BlueprintWizardPage = () => {
 
     const [selectedLdapId, setSelectedLdapId] = useState('');
     const [selectedSmtpId, setSelectedSmtpId] = useState('');
+    const [selectedS3StorageId, setSelectedS3StorageId] = useState('');
     const [selectedStackId, setSelectedStackId] = useState('');
 
     const [targetProjectId, setTargetProjectId] = useState(() =>
@@ -123,7 +125,7 @@ const BlueprintWizardPage = () => {
         () => `starter-${Math.random().toString(36).slice(2, 6)}`
     );
     const [sizePreset, setSizePreset] = useState('dev');
-    const [deployImmediately, setDeployImmediately] = useState(true);
+    const [stepOverrides, setStepOverrides] = useState({});
 
     const [provisioning, setProvisioning] = useState(false);
     const [provisionError, setProvisionError] = useState(null);
@@ -146,6 +148,12 @@ const BlueprintWizardPage = () => {
             setSelectedStackId(String(stacks[0].id));
         }
     }, [stacks, selectedStackId]);
+
+    useEffect(() => {
+        if (!selectedS3StorageId && s3Storages.length > 0) {
+            setSelectedS3StorageId(String(s3Storages[0].id));
+        }
+    }, [s3Storages, selectedS3StorageId]);
 
     useEffect(() => {
         if (!targetProjectId && projects.length > 0) {
@@ -181,6 +189,63 @@ const BlueprintWizardPage = () => {
         };
     }, [selectedBlueprintId]);
 
+    const selectedBlueprint = blueprints.find((b) => b.id === selectedBlueprintId) || null;
+    const requiresS3Storage = Boolean(selectedBlueprint?.requires_s3_storage);
+    const wizardSteps = useMemo(() => {
+        const list = [
+            { key: 'blueprint', label: 'Choose Blueprint' },
+            { key: 'project', label: 'Target Project' },
+        ];
+        if (requiresS3Storage) {
+            list.push({ key: 's3', label: 'S3 Connection' });
+        }
+        list.push(
+            { key: 'configure', label: 'Configure' },
+            { key: 'provision', label: 'Provision & Deploy' },
+        );
+        return list.map((step, index) => ({ ...step, id: index + 1 }));
+    }, [requiresS3Storage]);
+
+    const activeStep = wizardSteps.find((s) => s.key === currentStepKey) || wizardSteps[0];
+    const selectedS3Storage = s3Storages.find((s) => String(s.id) === String(selectedS3StorageId)) || null;
+    const targetProject = projects.find((p) => String(p.id) === String(targetProjectId)) || null;
+    const isNameValid = /^[a-z0-9][a-z0-9-]{0,20}$/.test(namePrefix.trim().toLowerCase());
+
+    const updateStepOverride = useCallback((stepKey, field, value) => {
+        setStepOverrides((prev) => ({
+            ...prev,
+            [stepKey]: {
+                ...(prev[stepKey] || {}),
+                [field]: value,
+            },
+        }));
+    }, []);
+
+    const hasAllocationErrors = useMemo(() => {
+        return (selectedBlueprint?.steps || []).some((step) => {
+            const cfg = { ...(step.presets?.[sizePreset] || {}), ...(stepOverrides[step.step_key] || {}) };
+            if (cfg.cpu_request != null && cfg.cpu_limit != null && Number(cfg.cpu_request) > Number(cfg.cpu_limit)) {
+                return true;
+            }
+            if (cfg.mem_request != null && cfg.mem_limit != null && Number(cfg.mem_request) > Number(cfg.mem_limit)) {
+                return true;
+            }
+            if (cfg.fe_cpu_request != null && cfg.fe_cpu_limit != null && Number(cfg.fe_cpu_request) > Number(cfg.fe_cpu_limit)) {
+                return true;
+            }
+            if (cfg.be_cpu_request != null && cfg.be_cpu_limit != null && Number(cfg.be_cpu_request) > Number(cfg.be_cpu_limit)) {
+                return true;
+            }
+            if (cfg.fe_mem_request != null && cfg.fe_mem_limit != null && Number(cfg.fe_mem_request) > Number(cfg.fe_mem_limit)) {
+                return true;
+            }
+            if (cfg.be_mem_request != null && cfg.be_mem_limit != null && Number(cfg.be_mem_request) > Number(cfg.be_mem_limit)) {
+                return true;
+            }
+            return false;
+        });
+    }, [selectedBlueprint?.steps, sizePreset, stepOverrides]);
+
     const pollSelectedClusterState = useCallback(() => {
         if (!selectedClusterId || !getClusterState) return;
         const clusterKey = String(selectedClusterId);
@@ -196,7 +261,7 @@ const BlueprintWizardPage = () => {
     }, [selectedClusterId, getClusterState]);
 
     useEffect(() => {
-        if (currentStep !== 2 || createStage !== 'cluster' || !getClusterState || clusters.length === 0) {
+        if (activeStep.key !== 'project' || createStage !== 'cluster' || !getClusterState || clusters.length === 0) {
             return;
         }
         clusters.forEach((c) => {
@@ -207,11 +272,11 @@ const BlueprintWizardPage = () => {
                 })
                 .catch(console.error);
         });
-    }, [currentStep, createStage, clusters, getClusterState]);
+    }, [activeStep.key, createStage, clusters, getClusterState]);
 
     useVisibilityPolling(
         pollSelectedClusterState,
-        Boolean(currentStep === 2 && createStage === 'cluster' && selectedClusterId && getClusterState)
+        Boolean(activeStep.key === 'project' && createStage === 'cluster' && selectedClusterId && getClusterState)
     );
 
     const pollSelectedProjectState = useCallback(() => {
@@ -222,14 +287,14 @@ const BlueprintWizardPage = () => {
     }, [targetProjectId, getProjectState]);
 
     useEffect(() => {
-        if (currentStep === 2 && targetProjectId) {
+        if (activeStep.key === 'project' && targetProjectId) {
             pollSelectedProjectState();
         }
-    }, [currentStep, targetProjectId, pollSelectedProjectState]);
+    }, [activeStep.key, targetProjectId, pollSelectedProjectState]);
 
     useVisibilityPolling(
         pollSelectedProjectState,
-        Boolean(currentStep === 2 && targetProjectId && getProjectState)
+        Boolean(activeStep.key === 'project' && targetProjectId && getProjectState)
     );
 
     const handleSyncCluster = async () => {
@@ -318,10 +383,6 @@ const BlueprintWizardPage = () => {
         });
     }, [blueprints, blueprintSearch, selectedCategory]);
 
-    const selectedBlueprint = blueprints.find((b) => b.id === selectedBlueprintId) || null;
-    const targetProject = projects.find((p) => String(p.id) === String(targetProjectId)) || null;
-    const isNameValid = /^[a-z0-9][a-z0-9-]{0,20}$/.test(namePrefix.trim().toLowerCase());
-
     const pollProvisionedPlatformStatus = useCallback(() => {
         const dpId = provisionResult?.data_platform_id;
         if (!dpId) return;
@@ -341,7 +402,7 @@ const BlueprintWizardPage = () => {
 
     useVisibilityPolling(
         pollProvisionedPlatformStatus,
-        Boolean(currentStep === 4 && provisionResult?.data_platform_id),
+        Boolean(activeStep.key === 'provision' && provisionResult?.data_platform_id),
         isPlatformDeployInProgress ? 3000 : 10000
     );
 
@@ -365,15 +426,22 @@ const BlueprintWizardPage = () => {
         setProvisionError(null);
         setPlatformStatus(null);
         try {
+            const payload = {
+                blueprint_id: selectedBlueprintId,
+                project_id: Number(targetProjectId),
+                name_prefix: namePrefix.trim().toLowerCase(),
+                size_preset: sizePreset,
+                deploy_immediately: true,
+            };
+            if (requiresS3Storage && selectedS3StorageId) {
+                payload.s3_storage_id = Number(selectedS3StorageId);
+            }
+            if (Object.keys(stepOverrides).length > 0) {
+                payload.step_overrides = stepOverrides;
+            }
             const res = await apiClient.post(
                 '/fleet/_provision-blueprint',
-                {
-                    blueprint_id: selectedBlueprintId,
-                    project_id: Number(targetProjectId),
-                    name_prefix: namePrefix.trim().toLowerCase(),
-                    size_preset: sizePreset,
-                    deploy_immediately: deployImmediately,
-                },
+                payload,
                 {
                     headers: { 'X-Project-ID': String(targetProjectId) },
                 }
@@ -409,17 +477,17 @@ const BlueprintWizardPage = () => {
 
                 {/* Stepper */}
                 <WizardStepper
-                    steps={WIZARD_STEPS}
-                    currentStep={currentStep}
+                    steps={wizardSteps}
+                    currentStep={activeStep.id}
                     isCompletedAll={Boolean(
-                        provisionResult && (!deployImmediately || liveDeployState?.status === 'completed')
+                        provisionResult && liveDeployState?.status === 'completed'
                     )}
                     disabled={provisioning}
-                    onStepClick={(step) => setCurrentStep(step.id)}
+                    onStepClick={(step) => setCurrentStepKey(step.key)}
                 />
 
                 {/* Step 1: Choose Blueprint */}
-                {currentStep === 1 && (
+                {activeStep.key === 'blueprint' && (
                     <div className="space-y-5">
                         {/* Search & Category Filter Bar */}
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -486,7 +554,10 @@ const BlueprintWizardPage = () => {
                                             key={bp.id}
                                             id={`blueprint-card-${bp.id}`}
                                             type="button"
-                                            onClick={() => setSelectedBlueprintId(bp.id)}
+                                            onClick={() => {
+                                                setSelectedBlueprintId(bp.id);
+                                                setStepOverrides({});
+                                            }}
                                             className={cn(
                                                 'h-full text-left p-5 rounded-2xl border transition-all flex flex-col justify-between gap-4',
                                                 selected
@@ -549,7 +620,7 @@ const BlueprintWizardPage = () => {
                                 id="wizard-next-step1"
                                 type="button"
                                 disabled={!selectedBlueprint}
-                                onClick={() => setCurrentStep(2)}
+                                onClick={() => setCurrentStepKey('project')}
                                 className="dxc-btn-primary px-5 py-2.5 text-sm font-semibold flex items-center gap-2"
                             >
                                 Next: Target Project
@@ -560,7 +631,7 @@ const BlueprintWizardPage = () => {
                 )}
 
                 {/* Step 2: Target Project (or New Project -> Cluster -> LDAP -> Project) */}
-                {currentStep === 2 && (
+                {activeStep.key === 'project' && (
                     <ProjectSetupStep
                         projects={projects}
                         targetProjectId={targetProjectId}
@@ -631,13 +702,34 @@ const BlueprintWizardPage = () => {
                         createStage={createStage}
                         onCreateStageChange={setCreateStage}
                         darkMode={darkMode}
-                        onBack={() => setCurrentStep(1)}
-                        onNext={() => setCurrentStep(3)}
+                        onBack={() => setCurrentStepKey('blueprint')}
+                        onNext={() => setCurrentStepKey(requiresS3Storage ? 's3' : 'configure')}
+                        nextLabel={requiresS3Storage ? 'Next: S3 Connection' : 'Next: Configure'}
                     />
                 )}
 
-                {/* Step 3: Configure */}
-                {currentStep === 3 && (
+                {/* Optional Blueprint Step: Compulsory S3 Connection (e.g. Lakehouse Hive Metastore) */}
+                {activeStep.key === 's3' && (
+                    <S3StorageSetupStep
+                        storages={s3Storages}
+                        loading={loadingS3Storages}
+                        selectedS3StorageId={selectedS3StorageId}
+                        onSelectS3Storage={setSelectedS3StorageId}
+                        onS3StorageCreated={async (created) => {
+                            await fetchS3Storages();
+                            if (created?.id) {
+                                setSelectedS3StorageId(String(created.id));
+                            }
+                            showSuccess('S3 storage connection created');
+                        }}
+                        darkMode={darkMode}
+                        onBack={() => setCurrentStepKey('project')}
+                        onNext={() => setCurrentStepKey('configure')}
+                    />
+                )}
+
+                {/* Configure */}
+                {activeStep.key === 'configure' && (
                     <div className="dxc-card p-6 border border-slate-200 dark:border-slate-800 space-y-6">
                         <div>
                             <h3 className="text-lg font-bold text-slate-900 dark:text-white">
@@ -692,7 +784,10 @@ const BlueprintWizardPage = () => {
                                                 key={preset}
                                                 id={`wizard-preset-${preset}`}
                                                 type="button"
-                                                onClick={() => setSizePreset(preset)}
+                                                onClick={() => {
+                                                    setSizePreset(preset);
+                                                    setStepOverrides({});
+                                                }}
                                                 className={cn(
                                                     'p-4 rounded-xl border text-left transition-all',
                                                     sizePreset === preset
@@ -704,9 +799,16 @@ const BlueprintWizardPage = () => {
                                                     {preset === 'dev' ? 'Dev / Evaluation' : 'Standard'}
                                                 </div>
                                                 {est && (
-                                                    <div className="text-xs text-slate-500 mt-1">
-                                                        {est.cpu} &bull; {est.ram}
-                                                    </div>
+                                                    <>
+                                                        <div className="text-xs text-slate-500 mt-1">
+                                                            {est.cpu} &bull; {est.ram}
+                                                        </div>
+                                                        {est.summary && (
+                                                            <div className="text-[11px] text-slate-400 mt-1 leading-snug">
+                                                                {est.summary}
+                                                            </div>
+                                                        )}
+                                                    </>
                                                 )}
                                             </button>
                                         );
@@ -715,28 +817,20 @@ const BlueprintWizardPage = () => {
                             </div>
                         </div>
 
-                        <label className="flex items-center gap-3 p-4 rounded-xl border border-slate-200 dark:border-slate-800 cursor-pointer">
-                            <input
-                                id="wizard-deploy-immediately"
-                                type="checkbox"
-                                checked={deployImmediately}
-                                onChange={(e) => setDeployImmediately(e.target.checked)}
-                                className="w-4 h-4 rounded accent-blue-600"
-                            />
-                            <div>
-                                <div className="text-base font-bold text-slate-900 dark:text-white">
-                                    Deploy immediately to Kubernetes
-                                </div>
-                                <div className="text-sm text-slate-500">
-                                    When enabled, Citadel will also trigger ArgoCD deployment for all created services in one go.
-                                </div>
-                            </div>
-                        </label>
+                        <ResourceAllocationTable
+                            steps={selectedBlueprint?.steps || []}
+                            namePrefix={namePrefix}
+                            sizePreset={sizePreset}
+                            stepOverrides={stepOverrides}
+                            hasAllocationErrors={hasAllocationErrors}
+                            onUpdateOverride={updateStepOverride}
+                            onResetOverrides={() => setStepOverrides({})}
+                        />
 
                         <div className="flex justify-between pt-2">
                             <button
                                 type="button"
-                                onClick={() => setCurrentStep(2)}
+                                onClick={() => setCurrentStepKey(requiresS3Storage ? 's3' : 'project')}
                                 className="dxc-btn-secondary px-4 py-2 text-sm font-semibold flex items-center gap-2"
                             >
                                 <ArrowLeft size={16} />
@@ -745,8 +839,8 @@ const BlueprintWizardPage = () => {
                             <button
                                 id="wizard-next-step3"
                                 type="button"
-                                disabled={!isNameValid}
-                                onClick={() => setCurrentStep(4)}
+                                disabled={!isNameValid || hasAllocationErrors}
+                                onClick={() => setCurrentStepKey('provision')}
                                 className="dxc-btn-primary px-5 py-2.5 text-sm font-semibold flex items-center gap-2"
                             >
                                 Review &amp; Provision
@@ -756,8 +850,8 @@ const BlueprintWizardPage = () => {
                     </div>
                 )}
 
-                {/* Step 4: Review & One-Off Provision */}
-                {currentStep === 4 && (
+                {/* Review & One-Off Provision */}
+                {activeStep.key === 'provision' && (
                     <div className="dxc-card p-6 border border-slate-200 dark:border-slate-800 space-y-6">
                         {!provisionResult ? (
                             <>
@@ -770,7 +864,10 @@ const BlueprintWizardPage = () => {
                                     </p>
                                 </div>
 
-                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 text-sm">
+                                <div className={cn(
+                                    'grid grid-cols-1 gap-4 p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 text-sm',
+                                    requiresS3Storage ? 'sm:grid-cols-4' : 'sm:grid-cols-3'
+                                )}>
                                     <div>
                                         <span className="text-slate-500 block text-xs">Blueprint</span>
                                         <span className="font-bold text-base">{selectedBlueprint?.title}</span>
@@ -779,10 +876,18 @@ const BlueprintWizardPage = () => {
                                         <span className="text-slate-500 block text-xs">Target Project</span>
                                         <span className="font-bold text-base">{targetProject?.title}</span>
                                     </div>
+                                    {requiresS3Storage && (
+                                        <div>
+                                            <span className="text-slate-500 block text-xs">S3 Connection</span>
+                                            <span className="font-bold text-base">
+                                                {selectedS3Storage?.title || selectedS3Storage?.name}
+                                            </span>
+                                        </div>
+                                    )}
                                     <div>
                                         <span className="text-slate-500 block text-xs">Preset &amp; Action</span>
                                         <span className="font-bold text-base capitalize">
-                                            {sizePreset} &bull; {deployImmediately ? 'Create + Deploy' : 'Create Only'}
+                                            {sizePreset} &bull; Create + Deploy
                                         </span>
                                     </div>
                                 </div>
@@ -827,7 +932,7 @@ const BlueprintWizardPage = () => {
                                     <button
                                         type="button"
                                         disabled={provisioning}
-                                        onClick={() => setCurrentStep(3)}
+                                        onClick={() => setCurrentStepKey('configure')}
                                         className="dxc-btn-secondary px-4 py-2 text-sm font-semibold flex items-center gap-2"
                                     >
                                         <ArrowLeft size={16} />
@@ -848,7 +953,7 @@ const BlueprintWizardPage = () => {
                                         ) : (
                                             <>
                                                 <Rocket size={16} />
-                                                {deployImmediately ? 'Provision & Deploy' : 'Provision Services'}
+                                                Provision &amp; Deploy
                                             </>
                                         )}
                                     </button>
@@ -945,35 +1050,72 @@ const BlueprintWizardPage = () => {
                                         )}
 
                                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                            {liveServices.map((svc) => {
+                                            {liveServices.map((svc, index) => {
                                                 const stepInfo = deploySteps[svc.step_key];
-                                                const stepStatusLabel =
-                                                    stepInfo?.status === 'completed'
-                                                        ? svc.status === 'online'
-                                                            ? 'Online'
-                                                            : 'Deployed'
-                                                        : stepInfo?.status === 'running'
-                                                        ? 'Deploying...'
-                                                        : stepInfo?.status === 'error' || stepInfo?.status === 'failed'
-                                                        ? 'Failed'
-                                                        : stepInfo?.status === 'pending'
-                                                        ? 'Queued'
-                                                        : svc.deployed
-                                                        ? 'Deployment queued'
-                                                        : 'Created (not deployed)';
+                                                const stepState = stepInfo?.status;
+                                                const isSvcCompleted =
+                                                    stepState === 'completed' ||
+                                                    (!stepState && (svc.status === 'online' || svc.deployed));
+                                                const isSvcRunning = stepState === 'running';
+                                                const isSvcFailed = stepState === 'error' || stepState === 'failed';
+                                                const stepStatusLabel = isSvcCompleted
+                                                    ? svc.status === 'online'
+                                                        ? 'Online'
+                                                        : 'Deployed'
+                                                    : isSvcRunning
+                                                    ? 'Deploying...'
+                                                    : isSvcFailed
+                                                    ? 'Failed'
+                                                    : stepState === 'pending'
+                                                    ? 'Queued'
+                                                    : 'Created (not deployed)';
                                                 return (
                                                     <button
                                                         key={svc.id}
                                                         type="button"
                                                         onClick={() => navigate(svc.route)}
-                                                        className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-blue-500/50 text-left flex items-center justify-between transition-all"
+                                                        className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-blue-500/50 text-left flex items-center justify-between gap-3 transition-all"
                                                     >
-                                                        <div>
-                                                            <div className="text-sm font-bold text-slate-900 dark:text-white">
-                                                                {svc.title}
-                                                            </div>
-                                                            <div className="text-xs text-slate-500 mt-0.5">
-                                                                {svc.label} &bull; {stepStatusLabel}
+                                                        <div className="flex items-center gap-3 min-w-0">
+                                                            <span
+                                                                id={`wizard-service-badge-${svc.step_key}`}
+                                                                data-status={
+                                                                    isSvcCompleted
+                                                                        ? 'completed'
+                                                                        : isSvcRunning
+                                                                        ? 'running'
+                                                                        : isSvcFailed
+                                                                        ? 'failed'
+                                                                        : 'pending'
+                                                                }
+                                                                className={cn(
+                                                                    'w-7 h-7 rounded-full font-bold text-xs flex items-center justify-center shrink-0 transition-colors',
+                                                                    isSvcCompleted
+                                                                        ? 'bg-emerald-500 text-white'
+                                                                        : isSvcRunning
+                                                                        ? 'bg-blue-500/15 text-blue-500'
+                                                                        : isSvcFailed
+                                                                        ? 'bg-red-500/15 text-red-500'
+                                                                        : 'bg-blue-500/15 text-blue-500'
+                                                                )}
+                                                            >
+                                                                {isSvcCompleted ? (
+                                                                    <Check size={14} strokeWidth={3} />
+                                                                ) : isSvcRunning ? (
+                                                                    <Loader2 size={14} className="animate-spin" />
+                                                                ) : isSvcFailed ? (
+                                                                    <AlertCircle size={14} />
+                                                                ) : (
+                                                                    index + 1
+                                                                )}
+                                                            </span>
+                                                            <div className="min-w-0">
+                                                                <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                                                                    {svc.title}
+                                                                </div>
+                                                                <div className="text-xs text-slate-500 mt-0.5">
+                                                                    {svc.label} &bull; {stepStatusLabel}
+                                                                </div>
                                                             </div>
                                                         </div>
                                                         <ExternalLink size={15} className="text-blue-500 shrink-0" />

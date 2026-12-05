@@ -1,0 +1,145 @@
+// SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
+// SPDX-License-Identifier: AGPLv3+
+
+import React from 'react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import DetailView from '../data_platforms/DetailView';
+import apiClient from '../../services/api';
+
+const mockShowSuccess = vi.fn();
+const mockShowError = vi.fn();
+
+vi.mock('react-router-dom', async () => {
+    const actual = await vi.importActual('react-router-dom');
+    return {
+        ...actual,
+        useOutletContext: () => ({
+            darkMode: false,
+            projects: [{ id: 1, name: 'analytics', title: 'Analytics' }],
+        }),
+    };
+});
+
+vi.mock('../../services/api', () => ({
+    default: {
+        get: vi.fn(),
+        post: vi.fn(),
+        delete: vi.fn(),
+    },
+}));
+
+vi.mock('../../hooks/useStatePolling', () => ({
+    useVisibilityPolling: (cb, enabled) => {
+        React.useEffect(() => {
+            if (enabled) cb();
+        }, [cb, enabled]);
+    },
+}));
+
+vi.mock('../../hooks/usePermissions', () => ({
+    useResourcePermissions: () => ({
+        canUpdate: true,
+        canDelete: true,
+        canExecute: true,
+    }),
+}));
+
+vi.mock('../../providers/NotificationProvider', () => ({
+    useNotification: () => ({
+        showSuccess: mockShowSuccess,
+        showError: mockShowError,
+    }),
+}));
+
+describe('DataPlatform DetailView', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
+    it('shows Deploy All button when services are offline and hides it once deployed', async () => {
+        apiClient.get.mockImplementation((url) => {
+            if (url === '/data-platforms/10') {
+                return Promise.resolve({ data: { data: { id: 10, name: 'lh', title: 'LH' } } });
+            }
+            if (url === '/data-platforms/10/_status') {
+                return Promise.resolve({
+                    data: {
+                        data: {
+                            id: 10,
+                            name: 'lh',
+                            title: 'LH',
+                            project_id: 1,
+                            blueprint_id: 'lakehouse-starter',
+                            deploy_state: {},
+                            summary: { total: 2, online: 0, pending: 0, offline: 2, health: 'offline' },
+                            services: [
+                                { id: 1, step_key: 'pgsql_hms', label: 'HMS PG', title: 'LH PG', name: 'lh-pg', route: '/platform/pgsql/1', status: 'offline', endpoints: {} },
+                            ],
+                        },
+                    },
+                });
+            }
+            return Promise.resolve({ data: {} });
+        });
+
+        render(
+            <MemoryRouter>
+                <DetailView platformId={10} onBack={vi.fn()} />
+            </MemoryRouter>
+        );
+
+        await waitFor(() => {
+            expect(document.getElementById('dp-deploy-all-btn')).toBeInTheDocument();
+        });
+
+        // Now simulate deployed state returned by refresh
+        apiClient.post.mockResolvedValueOnce({
+            data: {
+                data: {
+                    id: 10,
+                    name: 'lh',
+                    title: 'LH',
+                    project_id: 1,
+                    blueprint_id: 'lakehouse-starter',
+                    deploy_state: { status: 'completed', steps: { pgsql_hms: { status: 'completed' } } },
+                    summary: { total: 2, online: 2, pending: 0, offline: 0, health: 'healthy' },
+                    services: [
+                        {
+                            id: 1,
+                            step_key: 'pgsql_hms',
+                            label: 'HMS PG',
+                            title: 'LH PG',
+                            name: 'lh-pg',
+                            route: '/platform/pgsql/1',
+                            status: 'online',
+                            endpoints: { load_balancer: '10.0.0.50:5432' },
+                        },
+                        {
+                            id: 2,
+                            step_key: 'superset',
+                            label: 'Apache Superset',
+                            title: 'LH Superset',
+                            name: 'lh-superset',
+                            route: '/platform/superset/2',
+                            status: 'online',
+                            endpoints: {},
+                            external_url: 'https://superset.example.com',
+                        },
+                    ],
+                },
+            },
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: /Refresh/i }));
+
+        await waitFor(() => {
+            expect(apiClient.post).toHaveBeenCalledWith('/data-platforms/10/_refresh');
+            expect(document.getElementById('dp-deploy-all-btn')).not.toBeInTheDocument();
+            expect(screen.getByText('10.0.0.50:5432')).toBeInTheDocument();
+            const uiLink = screen.getByRole('link', { name: /Open Service UI/i });
+            expect(uiLink).toHaveAttribute('href', 'https://superset.example.com');
+        });
+    });
+});

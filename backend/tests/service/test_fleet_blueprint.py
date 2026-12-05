@@ -13,6 +13,25 @@ from citadel.platform_service.pgsql.model import PgSqlPlatform
 from citadel.platform_service.superset.model import SupersetPlatform
 from citadel.platform_service.trino.model import TrinoPlatform
 from citadel.service.name_tracker.model import NameTracker
+from citadel.service.s3_storage.model import S3Storage
+
+
+def _create_s3_storage(name: str = "test-lakehouse-s3") -> int:
+    """Insert an S3Storage record for blueprint tests and return its ID."""
+    engine = _get_sync_engine()
+    with Session(engine) as session:
+        s3 = S3Storage(
+            name=name,
+            title="Test Lakehouse S3",
+            region="us-east-1",
+            access_key="minioadmin",
+            secret_key="minioadmin",
+            endpoint_url="http://minio.local:9000",
+        )
+        session.add(s3)
+        session.commit()
+        session.refresh(s3)
+        return s3.id
 
 
 def _get_sync_engine():
@@ -39,6 +58,10 @@ def test_list_blueprints(client: TestClient):
     ]
     assert "dev" in lakehouse["estimated_resources"]
     assert "standard" in lakehouse["estimated_resources"]
+    assert lakehouse["requires_s3_storage"] is True
+
+    pgsql = next(bp for bp in data if bp["id"] == "pgsql-starter")
+    assert pgsql["requires_s3_storage"] is False
 
 
 def test_blueprints_never_share_postgresql_across_metadata_services(client: TestClient):
@@ -93,6 +116,7 @@ def test_provision_blueprint_lakehouse_wires_fks_and_deploys(
     client: TestClient, test_project: dict
 ):
     """Provisioning lakehouse-starter wires FKs across all 5 services and enqueues background deploy."""
+    s3_id = _create_s3_storage("lh-s3")
     with patch(
         "citadel.service.fleet.blueprint_service.celery_app.send_task"
     ) as mock_send_task:
@@ -104,6 +128,7 @@ def test_provision_blueprint_lakehouse_wires_fks_and_deploys(
                 "name_prefix": "lh",
                 "size_preset": "dev",
                 "deploy_immediately": True,
+                "s3_storage_id": s3_id,
             },
         )
 
@@ -133,6 +158,7 @@ def test_provision_blueprint_lakehouse_wires_fks_and_deploys(
             select(HiveMetastorePlatform).where(HiveMetastorePlatform.id == hms_id)
         ).one()
         assert hms.database_id == pg_hms_id
+        assert hms.s3_storage_id == s3_id
 
         trino = session.exec(
             select(TrinoPlatform).where(TrinoPlatform.id == trino_id)
@@ -144,6 +170,41 @@ def test_provision_blueprint_lakehouse_wires_fks_and_deploys(
         ).one()
         assert superset.platform_pgsql_id == pg_superset_id
         assert superset.trino_ids == [trino_id]
+
+
+def test_provision_blueprint_lakehouse_requires_s3_storage(
+    client: TestClient, test_project: dict
+):
+    """Provisioning lakehouse-starter without s3_storage_id returns 422."""
+    resp = client.post(
+        "/api/v1/fleet/_provision-blueprint",
+        json={
+            "blueprint_id": "lakehouse-starter",
+            "project_id": test_project["id"],
+            "name_prefix": "nos3",
+            "size_preset": "dev",
+            "deploy_immediately": False,
+        },
+    )
+    assert resp.status_code == 422
+
+
+def test_provision_blueprint_lakehouse_missing_s3_storage(
+    client: TestClient, test_project: dict
+):
+    """Provisioning lakehouse-starter with a non-existent s3_storage_id returns 404."""
+    resp = client.post(
+        "/api/v1/fleet/_provision-blueprint",
+        json={
+            "blueprint_id": "lakehouse-starter",
+            "project_id": test_project["id"],
+            "name_prefix": "bads3",
+            "size_preset": "dev",
+            "deploy_immediately": False,
+            "s3_storage_id": 999999,
+        },
+    )
+    assert resp.status_code == 404
 
 
 def test_provision_blueprint_unknown_blueprint(client: TestClient, test_project: dict):
@@ -180,6 +241,7 @@ def test_provision_blueprint_rollback_on_failure(
     client: TestClient, test_project: dict
 ):
     """If a step fails during provisioning, the entire transaction rolls back cleanly."""
+    s3_id = _create_s3_storage("failtest-s3")
     with patch(
         "citadel.service.fleet.blueprint_service.celery_app.send_task",
         side_effect=RuntimeError("Simulated broker error"),
@@ -193,6 +255,7 @@ def test_provision_blueprint_rollback_on_failure(
                     "name_prefix": "failtest",
                     "size_preset": "dev",
                     "deploy_immediately": True,
+                    "s3_storage_id": s3_id,
                 },
             )
 
@@ -208,6 +271,7 @@ def test_provision_blueprint_name_conflict_returns_409(
     client: TestClient, test_project: dict
 ):
     """If any generated service name is already in NameTracker, return 409 without creating records."""
+    s3_id = _create_s3_storage("taken-s3")
     engine = _get_sync_engine()
     with Session(engine) as session:
         session.add(NameTracker(name="taken-hms", module="dxc_hive_metastore_platform"))
@@ -221,6 +285,7 @@ def test_provision_blueprint_name_conflict_returns_409(
             "name_prefix": "taken",
             "size_preset": "dev",
             "deploy_immediately": False,
+            "s3_storage_id": s3_id,
         },
     )
     assert resp.status_code == 409
@@ -257,3 +322,89 @@ def test_provision_blueprint_ignores_mismatched_x_project_id_header(
             select(PgSqlPlatform).where(PgSqlPlatform.name == "taken-hms-pg")
         ).all()
         assert pgs == []
+
+
+def test_provision_blueprint_with_step_overrides(
+    client: TestClient, test_project: dict
+):
+    """step_overrides customizes resource allocations (replicas, CPU, RAM, storage) per step."""
+    s3_id = _create_s3_storage("ovr-s3")
+    resp = client.post(
+        "/api/v1/fleet/_provision-blueprint",
+        json={
+            "blueprint_id": "lakehouse-starter",
+            "project_id": test_project["id"],
+            "name_prefix": "ovr",
+            "size_preset": "dev",
+            "deploy_immediately": False,
+            "s3_storage_id": s3_id,
+            "step_overrides": {
+                "pgsql_hms": {
+                    "instances": 3,
+                    "storage_size": "50Gi",
+                    "cpu_limit": 2.0,
+                    "mem_limit": 4.0,
+                },
+                "hms": {
+                    "replica_count": 3,
+                    "cpu_request": 1.0,
+                    "cpu_limit": 4.0,
+                    "mem_request": 2.0,
+                    "mem_limit": 8.0,
+                },
+            },
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    services_by_key = {s["step_key"]: s["id"] for s in resp.json()["data"]["services"]}
+
+    engine = _get_sync_engine()
+    with Session(engine) as session:
+        pg_hms = session.exec(
+            select(PgSqlPlatform).where(PgSqlPlatform.id == services_by_key["pgsql_hms"])
+        ).one()
+        assert pg_hms.instances == 3
+        assert pg_hms.storage_size == "50Gi"
+        assert pg_hms.cpu_limit == 2.0
+        assert pg_hms.mem_limit == 4.0
+
+        hms = session.exec(
+            select(HiveMetastorePlatform).where(HiveMetastorePlatform.id == services_by_key["hms"])
+        ).one()
+        assert hms.replica_count == 3
+        assert hms.cpu_request == 1.0
+        assert hms.cpu_limit == 4.0
+        assert hms.mem_request == 2.0
+        assert hms.mem_limit == 8.0
+
+
+def test_provision_blueprint_step_overrides_ignores_non_resource_fields(
+    client: TestClient, test_project: dict
+):
+    """step_overrides must not allow overriding project_id, name, or FK wiring."""
+    resp = client.post(
+        "/api/v1/fleet/_provision-blueprint",
+        json={
+            "blueprint_id": "pgsql-starter",
+            "project_id": test_project["id"],
+            "name_prefix": "ovrsafe",
+            "size_preset": "dev",
+            "deploy_immediately": False,
+            "step_overrides": {
+                "pgsql": {
+                    "project_id": test_project["id"] + 9999,
+                    "name": "hijacked-name",
+                    "instances": 3,
+                },
+            },
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    pg_id = resp.json()["data"]["services"][0]["id"]
+
+    engine = _get_sync_engine()
+    with Session(engine) as session:
+        pg = session.exec(select(PgSqlPlatform).where(PgSqlPlatform.id == pg_id)).one()
+        assert pg.project_id == test_project["id"]
+        assert pg.name == "ovrsafe-pg"
+        assert pg.instances == 3

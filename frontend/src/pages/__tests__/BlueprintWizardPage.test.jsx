@@ -18,6 +18,7 @@ const mockGetClusterState = vi.fn();
 const mockExecuteClusterAction = vi.fn();
 const mockFetchLdapConfigs = vi.fn();
 const mockFetchSmtpConfigs = vi.fn();
+const mockFetchS3Storages = vi.fn();
 const mockFetchHookProjects = vi.fn();
 const mockGetProjectState = vi.fn();
 const mockExecuteProjectAction = vi.fn();
@@ -25,6 +26,7 @@ const mockExecuteProjectAction = vi.fn();
 let mockClusters = [];
 let mockLdapConfigs = [];
 let mockSmtpConfigs = [];
+let mockS3Storages = [];
 let mockStacks = [];
 let mockHookProjects = [];
 
@@ -69,6 +71,11 @@ vi.mock('../../hooks/useResources', () => ({
         loading: false,
         fetchConfigs: mockFetchSmtpConfigs,
     }),
+    useS3Storages: () => ({
+        storages: mockS3Storages,
+        loading: false,
+        fetchStorages: mockFetchS3Storages,
+    }),
     useStacks: () => ({
         stacks: mockStacks,
         loading: false,
@@ -104,6 +111,8 @@ vi.mock('../../components/DynamicForm', () => ({
                             ? 20
                             : entityPath === '/smtp_configs'
                             ? 25
+                            : entityPath === '/s3_storages'
+                            ? 40
                             : 30;
                     onSuccess?.({ data: { id: createdId, title: `Created ${entityPath}` } });
                 }}
@@ -132,6 +141,38 @@ const SAMPLE_BLUEPRINTS = [
             standard: { cpu: '4 vCPU', ram: '8 GiB' },
         },
     },
+    {
+        id: 'lakehouse-starter',
+        title: 'SQL Lakehouse Starter',
+        category: 'Lakehouse',
+        recommended: false,
+        requires_s3_storage: true,
+        description: 'Full open-source lakehouse stack.',
+        steps: [
+            {
+                step_key: 'pgsql_hms',
+                label: 'HMS PostgreSQL',
+                name_suffix: '-hms-pg',
+                presets: {
+                    dev: { instances: 1, storage_size: '5Gi', cpu_request: 0.25, cpu_limit: 1, mem_request: 0.5, mem_limit: 1 },
+                    standard: { instances: 3, storage_size: '20Gi', cpu_request: 0.5, cpu_limit: 2, mem_request: 1, mem_limit: 2 },
+                },
+            },
+            {
+                step_key: 'hms',
+                label: 'Hive Metastore',
+                name_suffix: '-hms',
+                presets: {
+                    dev: { replica_count: 1, cpu_request: 0.25, cpu_limit: 1, mem_request: 1, mem_limit: 2 },
+                    standard: { replica_count: 2, cpu_request: 0.5, cpu_limit: 1, mem_request: 1, mem_limit: 2 },
+                },
+            },
+        ],
+        estimated_resources: {
+            dev: { cpu: '1.75–6 vCPU', ram: '4–8 GiB' },
+            standard: { cpu: '3.5–11 vCPU', ram: '7–14 GiB' },
+        },
+    },
 ];
 
 describe('BlueprintWizardPage', () => {
@@ -140,6 +181,7 @@ describe('BlueprintWizardPage', () => {
         mockClusters = [];
         mockLdapConfigs = [];
         mockSmtpConfigs = [];
+        mockS3Storages = [];
         mockStacks = [{ id: 5, name: 'citadel-1.0', title: 'Citadel Stack', version: '1.0.0', configuration: { components: { pgsql: {} } } }];
         mockHookProjects = [];
         mockOutletContext = {
@@ -217,6 +259,7 @@ describe('BlueprintWizardPage', () => {
             );
             expect(screen.getByText('Deploying Data Platform Services...')).toBeInTheDocument();
             expect(screen.getByText('Background Deployment in Progress')).toBeInTheDocument();
+            expect(document.getElementById('wizard-service-badge-pgsql')).toHaveAttribute('data-status', 'running');
         });
     });
 
@@ -304,5 +347,159 @@ describe('BlueprintWizardPage', () => {
         expect(initialJson).toContain('"ldap_config_id":20');
         expect(initialJson).toContain('"smtp_config_id":25');
         expect(initialJson).toContain('"stack_id":5');
+    });
+
+    it('requires an S3 storage connection step for lakehouse-starter and sends s3_storage_id on provision', async () => {
+        mockClusters = [{ id: 1, title: 'Prod Cluster', type: 'remote' }];
+        mockHookProjects = [{ id: 3, title: 'Analytics', name: 'analytics', k8s_cluster_id: 1 }];
+
+        render(
+            <MemoryRouter>
+                <BlueprintWizardPage />
+            </MemoryRouter>
+        );
+
+        await waitFor(() => {
+            expect(screen.getByText('SQL Lakehouse Starter')).toBeInTheDocument();
+        });
+
+        // Select Lakehouse blueprint
+        fireEvent.click(document.getElementById('blueprint-card-lakehouse-starter'));
+        expect(screen.getAllByText('S3 Connection').length).toBeGreaterThan(0);
+
+        // Step 1 -> Step 2 (Target Project)
+        fireEvent.click(screen.getByRole('button', { name: /Next: Target Project/i }));
+        expect(screen.getByText('Select Target Project')).toBeInTheDocument();
+
+        // Step 2 -> Step 3 (S3 Connection)
+        fireEvent.click(screen.getByRole('button', { name: /Next: S3 Connection/i }));
+        expect(screen.getByText('Register S3 Storage Connection')).toBeInTheDocument();
+        expect(screen.getByTestId('dynamic-form-/s3_storages')).toBeInTheDocument();
+        expect(document.getElementById('wizard-next-s3')).toBeDisabled();
+
+        // Register new S3 storage
+        mockS3Storages = [{ id: 40, title: 'Lakehouse MinIO', region: 'us-east-1', endpoint_url: 'http://minio:9000' }];
+        fireEvent.click(screen.getByTestId('submit-form-/s3_storages'));
+        await waitFor(() => {
+            expect(mockFetchS3Storages).toHaveBeenCalled();
+            expect(mockShowSuccess).toHaveBeenCalledWith('S3 storage connection created');
+        });
+
+        // Next: Configure is now enabled
+        await waitFor(() => {
+            expect(document.getElementById('wizard-next-s3')).not.toBeDisabled();
+        });
+        fireEvent.click(document.getElementById('wizard-next-s3'));
+
+        // Configure stage shows per-service resource breakdown and allows editing allocations
+        const presetDetails = document.getElementById('wizard-preset-details');
+        expect(presetDetails).toHaveTextContent('HMS PostgreSQL');
+        expect(document.getElementById('wizard-alloc-pgsql_hms-cpu-req')).toHaveValue(0.25);
+        expect(document.getElementById('wizard-alloc-pgsql_hms-storage')).toHaveValue('5Gi');
+
+        fireEvent.click(document.getElementById('wizard-preset-standard'));
+        expect(document.getElementById('wizard-alloc-pgsql_hms-storage')).toHaveValue('20Gi');
+        expect(document.getElementById('wizard-alloc-pgsql_hms-cpu-req')).toHaveValue(0.5);
+
+        // Modify allocation
+        fireEvent.change(document.getElementById('wizard-alloc-pgsql_hms-storage'), { target: { value: '50Gi' } });
+        fireEvent.change(document.getElementById('wizard-alloc-hms-replicas'), { target: { value: '3' } });
+
+        apiClient.post.mockResolvedValueOnce({
+            data: {
+                data: {
+                    data_platform_id: 2,
+                    data_platform_route: '/data-platforms/2',
+                    deploy_state: {
+                        status: 'in_progress',
+                        steps: {
+                            pgsql_hms: { status: 'completed' },
+                            hms: { status: 'pending' },
+                        },
+                    },
+                    services: [
+                        { id: 201, step_key: 'pgsql_hms', label: 'HMS PostgreSQL', title: 'STARTER HMS PG', route: '/platform/pgsql/201' },
+                        { id: 202, step_key: 'hms', label: 'Hive Metastore', title: 'STARTER HMS', route: '/platform/hive-metastore/202' },
+                    ],
+                },
+            },
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: /Review & Provision/i }));
+        fireEvent.click(document.getElementById('wizard-provision-submit-btn'));
+
+        await waitFor(() => {
+            expect(apiClient.post).toHaveBeenCalledWith(
+                '/fleet/_provision-blueprint',
+                expect.objectContaining({
+                    blueprint_id: 'lakehouse-starter',
+                    project_id: 3,
+                    s3_storage_id: 40,
+                    size_preset: 'standard',
+                    step_overrides: {
+                        pgsql_hms: { storage_size: '50Gi' },
+                        hms: { replica_count: 3 },
+                    },
+                }),
+                { headers: { 'X-Project-ID': '3' } }
+            );
+            expect(document.getElementById('wizard-service-badge-pgsql_hms')).toHaveAttribute('data-status', 'completed');
+            expect(document.getElementById('wizard-service-badge-pgsql_hms')).not.toHaveTextContent('1');
+            expect(document.getElementById('wizard-service-badge-hms')).toHaveAttribute('data-status', 'pending');
+            expect(document.getElementById('wizard-service-badge-hms')).toHaveTextContent('2');
+        });
+    });
+
+    it('allows selecting an existing S3 storage connection for lakehouse-starter', async () => {
+        mockClusters = [{ id: 1, title: 'Prod Cluster', type: 'remote' }];
+        mockHookProjects = [{ id: 3, title: 'Analytics', name: 'analytics', k8s_cluster_id: 1 }];
+        mockS3Storages = [
+            { id: 7, title: 'Primary S3', region: 'us-east-1', endpoint_url: 'https://s3.example.com' },
+            { id: 8, title: 'Archive S3', region: 'eu-west-1', endpoint_url: 'https://s3-eu.example.com' },
+        ];
+
+        render(
+            <MemoryRouter>
+                <BlueprintWizardPage />
+            </MemoryRouter>
+        );
+
+        await waitFor(() => {
+            expect(screen.getByText('SQL Lakehouse Starter')).toBeInTheDocument();
+        });
+
+        fireEvent.click(document.getElementById('blueprint-card-lakehouse-starter'));
+        fireEvent.click(screen.getByRole('button', { name: /Next: Target Project/i }));
+        fireEvent.click(screen.getByRole('button', { name: /Next: S3 Connection/i }));
+
+        expect(screen.getByText('Select S3 Storage Connection')).toBeInTheDocument();
+        fireEvent.click(document.getElementById('wizard-s3-8'));
+        fireEvent.click(document.getElementById('wizard-next-s3'));
+
+        // Configure stage shows per-service resource breakdown and updates on preset switch
+        const presetDetails = document.getElementById('wizard-preset-details');
+        expect(presetDetails).toHaveTextContent('HMS PostgreSQL');
+        expect(document.getElementById('wizard-alloc-pgsql_hms-cpu-req')).toHaveValue(0.25);
+        expect(document.getElementById('wizard-alloc-pgsql_hms-storage')).toHaveValue('5Gi');
+
+        fireEvent.click(document.getElementById('wizard-preset-standard'));
+        expect(document.getElementById('wizard-alloc-pgsql_hms-storage')).toHaveValue('20Gi');
+        expect(document.getElementById('wizard-alloc-pgsql_hms-cpu-req')).toHaveValue(0.5);
+
+        fireEvent.click(screen.getByRole('button', { name: /Review & Provision/i }));
+        expect(screen.getByText('Archive S3')).toBeInTheDocument();
+
+        fireEvent.click(document.getElementById('wizard-provision-submit-btn'));
+        await waitFor(() => {
+            expect(apiClient.post).toHaveBeenCalledWith(
+                '/fleet/_provision-blueprint',
+                expect.objectContaining({
+                    blueprint_id: 'lakehouse-starter',
+                    project_id: 3,
+                    s3_storage_id: 8,
+                }),
+                { headers: { 'X-Project-ID': '3' } }
+            );
+        });
     });
 });

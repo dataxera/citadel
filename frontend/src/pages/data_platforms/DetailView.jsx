@@ -80,6 +80,19 @@ const DetailView = ({ platformId, onBack }) => {
         isDeployInProgress ? ACTIVE_POLL_INTERVAL_MS : IDLE_POLL_INTERVAL_MS
     );
 
+    const handleRefresh = useCallback(async () => {
+        setRefreshing(true);
+        try {
+            const res = await apiClient.post(`/data-platforms/${platformId}/_refresh`);
+            setStatusData(res.data?.data || null);
+            setError(null);
+        } catch (err) {
+            setError(err?.response?.data?.detail || 'Failed to refresh data platform status');
+        } finally {
+            setRefreshing(false);
+        }
+    }, [platformId]);
+
     const handleDeployAll = async () => {
         setActionLoading(true);
         try {
@@ -142,6 +155,8 @@ const DetailView = ({ platformId, onBack }) => {
 
     const summary = statusData?.summary || { total: 0, online: 0, pending: 0, health: 'offline' };
     const isAnyActive = (summary.online ?? 0) > 0 || (summary.pending ?? 0) > 0;
+    const isAlreadyDeployed =
+        isAnyActive || isDeployInProgress || statusData?.deploy_state?.status === 'completed';
     const overallStatus =
         summary.health === 'healthy'
             ? 'online'
@@ -169,7 +184,7 @@ const DetailView = ({ platformId, onBack }) => {
                 status={overallStatus}
                 instanceName={statusData?.name || suiteRecord?.name}
                 projectLabel={projectLabel}
-                onRefresh={() => fetchStatus(true)}
+                onRefresh={handleRefresh}
                 isRefreshing={refreshing}
                 onBack={onBack}
                 metaContent={
@@ -179,16 +194,16 @@ const DetailView = ({ platformId, onBack }) => {
                     </span>
                 }
                 extraActions={
-                    canExecute ? (
+                    canExecute && !isAlreadyDeployed ? (
                         <button
                             id="dp-deploy-all-btn"
                             type="button"
                             onClick={handleDeployAll}
-                            disabled={actionLoading || isDeployInProgress}
+                            disabled={actionLoading}
                             className="dxc-btn-primary px-4 py-2 text-sm flex items-center gap-2"
                         >
                             <Zap size={15} />
-                            {isDeployInProgress ? 'Deploying...' : 'Deploy All'}
+                            Deploy All
                         </button>
                     ) : null
                 }

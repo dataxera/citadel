@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 # SPDX-License-Identifier: AGPLv3+
 
+import logging
 from typing import Any
 from fastapi import HTTPException
 from sqlmodel import select
@@ -39,20 +40,27 @@ _REGISTRY_BY_KEY = {
 }
 
 _ENDPOINT_FIELDS = (
-    "hms_uri",
-    "iceberg_uri",
-    "kafka_url",
     "kafka_external_url",
-    "superset_uri",
-    "db_name",
-    "db_user",
+    "query_uri",
 )
 
 _EXTERNAL_URL_FIELDS = (
     "superset_uri",
     "superset_uri_ipv6",
-    "kafka_external_url",
+    "trino_uri",
+    "fe_http_uri",
+    "nifi_uri",
+    "airflow_uri",
+    "airflow_uri_ipv6",
+    "app_uri",
 )
+
+_LB_PORT_BY_SERVICE = {
+    "pgsql": 5432,
+    "doris": 9030,
+}
+
+logger = logging.getLogger(__name__)
 
 
 class DataPlatformService(Service[DataPlatform]):
@@ -180,6 +188,20 @@ class DataPlatformService(Service[DataPlatform]):
                         if val:
                             endpoints[field] = val
 
+                    extra_data = getattr(state, "extra_data", None) or {}
+                    lb_ips = (
+                        list(getattr(state, "load_balancer_ips", None) or [])
+                        or list(extra_data.get("load_balancer_ips") or [])
+                    )
+                    if lb_ips and "load_balancer" not in endpoints:
+                        lb_port = _LB_PORT_BY_SERVICE.get(svc_key)
+                        if lb_port:
+                            endpoints["load_balancer"] = ", ".join(
+                                f"{ip}:{lb_port}" for ip in lb_ips
+                            )
+                        else:
+                            endpoints["load_balancer"] = ", ".join(str(ip) for ip in lb_ips)
+
                     for url_field in _EXTERNAL_URL_FIELDS:
                         val = getattr(state, url_field, None)
                         if val:
@@ -234,6 +256,35 @@ class DataPlatformService(Service[DataPlatform]):
             },
             "services": services_status,
         }
+
+    async def refresh_all(self, model_id: int) -> dict[str, Any]:
+        """Poll live status for all services linked to this DataPlatform and return updated _status."""
+        suite = await self.get(model_id)
+        if not suite:
+            raise HTTPException(status_code=404, detail="Data platform not found")
+
+        for entry in suite.services or []:
+            svc_key = entry.get("service_key", "")
+            svc_id = entry.get("id") or entry.get("service_id")
+            service_cls = PLATFORM_SERVICE_MAP.get(svc_key)
+            if not service_cls or svc_id is None:
+                continue
+
+            svc = service_cls(self.request, self.session)
+            try:
+                model = await svc.get(svc_id)
+                if model:
+                    await svc.poll_status(model)
+            except Exception as exc:
+                logger.warning(
+                    "Failed to refresh %s(%s) for DataPlatform %s: %s",
+                    svc_key,
+                    svc_id,
+                    model_id,
+                    exc,
+                )
+
+        return await self.get_status(model_id)
 
     async def deploy_all(self, model_id: int) -> dict[str, Any]:
         """Initialize deploy_state and enqueue background dependency-ordered deployment."""

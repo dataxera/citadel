@@ -34,6 +34,12 @@ const DEPLOY_STEP_LABEL = {
     failed: 'Failed',
 };
 
+const ENDPOINT_LABELS = {
+    load_balancer: 'Load Balancer',
+    kafka_external_url: 'Kafka Load Balancer',
+    query_uri: 'MySQL Load Balancer',
+};
+
 /**
  * Generic Overview tab content for a deployed Data Platform suite,
  * showing live background deployment progress, service cards, and quick-access endpoints.
@@ -159,13 +165,14 @@ const GenericDataPlatformOverview = ({
                                     <div className="space-y-1.5">
                                         {endpointEntries.map(([field, val]) => {
                                             const copyId = `${svc.step_key}-${field}`;
+                                            const label = ENDPOINT_LABELS[field] || field;
                                             return (
                                                 <div
                                                     key={copyId}
                                                     className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-slate-100/80 dark:bg-slate-900 text-xs"
                                                 >
                                                     <div className="min-w-0 truncate" title={String(val)}>
-                                                        <span className="text-slate-500 mr-2">{field}:</span>
+                                                        <span className="text-slate-500 mr-2">{label}:</span>
                                                         <code className="font-mono text-slate-800 dark:text-slate-200">
                                                             {String(val)}
                                                         </code>
@@ -186,11 +193,11 @@ const GenericDataPlatformOverview = ({
                                             );
                                         })}
                                     </div>
-                                ) : (
+                                ) : !svc.external_url ? (
                                     <p className="text-xs text-slate-400 dark:text-slate-500 italic">
-                                        No exposed endpoints
+                                        No Load Balancer endpoints exposed
                                     </p>
-                                )}
+                                ) : null}
                             </div>
 
                             <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">

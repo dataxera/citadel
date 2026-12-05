@@ -36,5 +36,6 @@ class BlueprintDefinition(BaseModel):
     description: str
     category: str
     recommended: bool = False
+    requires_s3_storage: bool = False
     estimated_resources: dict[Literal["dev", "standard"], BlueprintResourceEstimate]
     steps: list[BlueprintStep]

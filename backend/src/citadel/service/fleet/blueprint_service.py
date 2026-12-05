@@ -5,7 +5,7 @@ import re
 from typing import Any, Literal
 
 from fastapi import HTTPException, Request
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -28,6 +28,7 @@ from citadel.service.data_platform.model import (
 from citadel.service.fleet.blueprints import BLUEPRINT_CATALOG, BlueprintDefinition
 from citadel.service.name_tracker.model import NameTracker
 from citadel.service.project.model import Project
+from citadel.service.s3_storage.model import S3Storage
 
 PLATFORM_SERVICE_MAP: dict[str, type[PlatformService[Any]]] = {
     "pgsql": PgSqlPlatformService,
@@ -41,6 +42,28 @@ PLATFORM_SERVICE_MAP: dict[str, type[PlatformService[Any]]] = {
 
 NAME_PREFIX_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{0,20}$")
 
+ALLOWED_OVERRIDE_FIELDS: set[str] = {
+    "instances",
+    "replica_count",
+    "storage_size",
+    "cpu_request",
+    "cpu_limit",
+    "mem_request",
+    "mem_limit",
+    "fe_replicas",
+    "be_replicas",
+    "fe_storage_size",
+    "be_storage_size",
+    "fe_cpu_request",
+    "fe_cpu_limit",
+    "fe_mem_request",
+    "fe_mem_limit",
+    "be_cpu_request",
+    "be_cpu_limit",
+    "be_mem_request",
+    "be_mem_limit",
+}
+
 
 class BlueprintProvisionRequest(BaseModel):
     """Request payload for one-off blueprint provisioning."""
@@ -50,6 +73,8 @@ class BlueprintProvisionRequest(BaseModel):
     name_prefix: str = "starter"
     size_preset: Literal["dev", "standard"] = "dev"
     deploy_immediately: bool = True
+    s3_storage_id: int | None = None
+    step_overrides: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
     @field_validator("name_prefix")
     @classmethod
@@ -98,6 +123,19 @@ async def provision_blueprint(
         raise HTTPException(
             status_code=404, detail=f"Project {payload.project_id} not found"
         )
+
+    if blueprint.requires_s3_storage:
+        if payload.s3_storage_id is None:
+            raise HTTPException(
+                status_code=422,
+                detail="An S3 storage connection is required for this blueprint",
+            )
+        s3_storage = await session.get(S3Storage, payload.s3_storage_id)
+        if not s3_storage:
+            raise HTTPException(
+                status_code=404,
+                detail=f"S3 storage {payload.s3_storage_id} not found",
+            )
 
     user = await get_current_user(request, session) if settings.enable_auth else None
 
@@ -162,7 +200,17 @@ async def provision_blueprint(
             "title": f"{payload.name_prefix.upper()} {step.title_suffix}",
         }
         step_data.update(step.presets.get(payload.size_preset, {}))
+        raw_overrides = payload.step_overrides.get(step.step_key, {})
+        for field_key, field_val in raw_overrides.items():
+            if field_key in ALLOWED_OVERRIDE_FIELDS and field_val is not None:
+                step_data[field_key] = field_val
         step_data.update(_resolve_fk_wiring(step.fk_wiring, created_ids))
+        if (
+            blueprint.requires_s3_storage
+            and step.service_key == "hive_metastore"
+            and payload.s3_storage_id is not None
+        ):
+            step_data["s3_storage_id"] = payload.s3_storage_id
 
         model_instance = model_cls(**step_data)
         created = await svc.create(model_instance)
