@@ -1,0 +1,63 @@
+# SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
+# SPDX-License-Identifier: AGPLv3+
+
+from fastapi.testclient import TestClient
+
+
+def test_pgsql_form_fieldsets(client: TestClient):
+    """Verify PostgreSQL _create-form and _edit-form expose grouped fieldsets."""
+    for endpoint in (
+        "/api/v1/platform/pgsql/_create-form",
+        "/api/v1/platform/pgsql/_edit-form",
+    ):
+        resp = client.get(endpoint)
+        assert resp.status_code == 200
+        data = resp.json()["data"]
+
+        fieldsets = data["fieldsets"]
+        assert [fs["id"] for fs in fieldsets] == [
+            "general",
+            "resources",
+            "storage",
+            "backup",
+            "networking",
+        ]
+
+        by_id = {fs["id"]: fs for fs in fieldsets}
+        assert set(["project_id", "name", "title", "description"]).issubset(
+            set(by_id["general"]["fields"])
+        )
+        assert set(
+            [
+                "instances",
+                "cpu_request",
+                "cpu_limit",
+                "mem_request",
+                "mem_limit",
+                "cluster_role",
+                "deployment_method",
+            ]
+        ).issubset(set(by_id["resources"]["fields"]))
+        assert "storage_size" in by_id["storage"]["fields"]
+        assert set(
+            [
+                "enable_backup",
+                "s3_storage_id",
+                "backup_schedule",
+                "backup_destination",
+                "backup_retention_policy",
+            ]
+        ).issubset(set(by_id["backup"]["fields"]))
+        assert set(
+            [
+                "pgbouncer_pool_mode",
+                "pgbouncer_pool_size",
+                "enable_loadbalancer",
+            ]
+        ).issubset(set(by_id["networking"]["fields"]))
+
+        # Every non-internal schema property should be assigned to at least one fieldset
+        internal = set(data["internal_fields"])
+        schema_fields = set(data["jsonschema"]["properties"].keys()) - internal
+        assigned_fields = {f for fs in fieldsets for f in fs["fields"]}
+        assert schema_fields.issubset(assigned_fields)
