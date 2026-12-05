@@ -43,6 +43,17 @@ const MainLayout = () => {
         localStorage.setItem('citadel-sidebar-collapsed', JSON.stringify(isSidebarCollapsed));
     }, [isSidebarCollapsed]);
 
+    useEffect(() => {
+        const mediaQuery = window.matchMedia('(min-width: 768px)');
+        const handleMediaChange = (e) => {
+            if (e.matches) {
+                setIsMobileSidebarOpen(false);
+            }
+        };
+        mediaQuery.addEventListener('change', handleMediaChange);
+        return () => mediaQuery.removeEventListener('change', handleMediaChange);
+    }, []);
+
     const { projects, fetchProjects } = useProjects();
 
     const handleProjectChange = (project) => {

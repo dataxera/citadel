@@ -72,6 +72,8 @@ describe('Mobile layout responsiveness', () => {
         const asideOpen = container.querySelector('aside');
         expect(asideOpen.className).toContain('translate-x-0');
         expect(screen.getByText('Citadel')).toBeInTheDocument();
+        expect(screen.getByText('Fleet Overview')).toBeInTheDocument();
+        expect(screen.getByText('K8s Clusters')).toBeInTheDocument();
 
         const closeBtn = screen.getByRole('button', { name: /close navigation menu/i });
         fireEvent.click(closeBtn);
