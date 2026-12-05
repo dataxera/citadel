@@ -256,3 +256,85 @@ class TestCitadelChartPackagingAndPush:
         releaser.prep()
 
         assert ("0.2.1", "0.2.2") in chart_updates
+
+class TestCitadelPyprojectUpdate:
+    """Tests for updating backend/pyproject.toml in CitadelReleaser."""
+
+    def test_update_pyproject_updates_only_project_version(self, tmp_path):
+        pyproject = tmp_path / "pyproject.toml"
+        pyproject.write_text(
+            '[project]\nname = "citadel"\nversion = "0.2.4"\n\n'
+            '[tool.ruff]\ntarget-version = "py313"\n'
+        )
+        releaser = BaseReleaser(dry_run=False, yes=True)
+        releaser.update_pyproject(str(pyproject), "0.2.5-alpha")
+
+        content = pyproject.read_text()
+        assert 'version = "0.2.5-alpha"' in content
+        assert 'target-version = "py313"' in content
+
+    def test_update_pyproject_dry_run_does_not_modify_file(self, tmp_path):
+        pyproject = tmp_path / "pyproject.toml"
+        original = '[project]\nname = "citadel"\nversion = "0.2.4"\n'
+        pyproject.write_text(original)
+        releaser = BaseReleaser(dry_run=True, yes=True)
+        releaser.update_pyproject(str(pyproject), "0.2.5-alpha")
+
+        assert pyproject.read_text() == original
+
+    def test_citadel_full_updates_backend_pyproject_for_release_and_next_version(self):
+        runner = CliRunner()
+        with patch(
+            "dxc_releaser.base.subprocess.run",
+            return_value=_completed(0, stdout=""),
+        ):
+            result = runner.invoke(
+                cli,
+                [
+                    "--dry-run",
+                    "-y",
+                    "citadel",
+                    "full",
+                    "1.2.3",
+                    "--chart-version",
+                    "1.2.3",
+                    "--next-version",
+                    "1.2.4-alpha",
+                ],
+            )
+            assert result.exit_code == 0, result.output
+            assert "Updating backend/pyproject.toml version to 1.2.3 ..." in result.output
+            assert "Updating backend/pyproject.toml version to 1.2.4-alpha ..." in result.output
+
+    def test_citadel_post_commits_backend_pyproject_with_custom_next_version(self):
+        runner = CliRunner()
+        with (
+            patch(
+                "dxc_releaser.base.subprocess.run",
+                return_value=_completed(0, stdout=" M backend/pyproject.toml\n"),
+            ),
+            patch("dxc_releaser.citadel.CitadelReleaser.git_commit") as mock_git_commit,
+        ):
+            result = runner.invoke(
+                cli,
+                [
+                    "--dry-run",
+                    "-y",
+                    "citadel",
+                    "post",
+                    "1.2.3",
+                    "--next-version",
+                    "1.3.0-rc1",
+                ],
+            )
+            assert result.exit_code == 0, result.output
+            assert "Updating backend/pyproject.toml version to 1.3.0-rc1 ..." in result.output
+            mock_git_commit.assert_called_once_with(
+                files=[
+                    "VERSION.txt",
+                    "charts/citadel/Chart.yaml",
+                    "CHANGELOG.md",
+                    "backend/pyproject.toml",
+                ],
+                message="bump version to 1.3.0-rc1",
+            )

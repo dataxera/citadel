@@ -258,6 +258,28 @@ class BaseReleaser:
             with open(chart_file, "w") as f:
                 f.write(content)
 
+    def update_pyproject(self, pyproject_file, version):
+        """Update pyproject.toml with new project version."""
+        if not os.path.exists(pyproject_file):
+            print(f"Warning: {pyproject_file} not found, skipping pyproject.toml update.")
+            return
+
+        print(f"Updating {pyproject_file} version to {version} ...")
+        if not self.dry_run:
+            with open(pyproject_file, "r") as f:
+                content = f.read()
+
+            content = re.sub(
+                r'^version\s*=\s*["\'][^"\']*["\']',
+                f'version = "{version}"',
+                content,
+                count=1,
+                flags=re.MULTILINE,
+            )
+
+            with open(pyproject_file, "w") as f:
+                f.write(content)
+
     def update_changelog(self, changelog_file, version):
         """Update CHANGELOG.md with new version section."""
         if not os.path.exists(changelog_file):

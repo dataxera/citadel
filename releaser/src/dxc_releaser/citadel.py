@@ -9,6 +9,7 @@ VERSION_FILE = "VERSION.txt"
 CHART_FILE = "charts/citadel/Chart.yaml"
 IMAGE_NAME = "citadel"
 CHANGELOG_FILE = "CHANGELOG.md"
+BACKEND_PYPROJECT_FILE = "backend/pyproject.toml"
 
 
 class CitadelReleaser(BaseReleaser):
@@ -46,6 +47,7 @@ class CitadelReleaser(BaseReleaser):
         )
         self.set_version(VERSION_FILE, version)
         self.update_chart(CHART_FILE, version=new_chart_version, app_version=version)
+        self.update_pyproject(BACKEND_PYPROJECT_FILE, version)
 
         # Build Container Image
         image_tag = f"{self.registry}/{IMAGE_NAME}:{version}"
@@ -90,7 +92,7 @@ class CitadelReleaser(BaseReleaser):
     def post(self, version=None):
         """Post-release: git commit/tag/push current state, then bump version for next cycle."""
         self.ensure_clean_working_tree(
-            allowed_files=[VERSION_FILE, CHART_FILE, CHANGELOG_FILE]
+            allowed_files=[VERSION_FILE, CHART_FILE, CHANGELOG_FILE, BACKEND_PYPROJECT_FILE]
         )
         if not version:
             version = self.get_version(VERSION_FILE)
@@ -98,7 +100,7 @@ class CitadelReleaser(BaseReleaser):
         # 1. Commit and tag the release first
         # These files should have been updated in 'prep' to the release version
         self.git_ops(
-            version_files=[VERSION_FILE, CHART_FILE, CHANGELOG_FILE],
+            version_files=[VERSION_FILE, CHART_FILE, CHANGELOG_FILE, BACKEND_PYPROJECT_FILE],
             tag=f"v{version}",
             message=f"release {version}",
         )
@@ -134,6 +136,7 @@ class CitadelReleaser(BaseReleaser):
         print(f"Starting next development cycle {next_version} (Chart: {next_chart_version}) ...")
         self.set_version(VERSION_FILE, next_version)
         self.update_chart(CHART_FILE, version=next_chart_version, app_version=next_version)
+        self.update_pyproject(BACKEND_PYPROJECT_FILE, next_version)
         self.update_changelog(CHANGELOG_FILE, next_version)
 
         # 3. Commit the bump
@@ -144,7 +147,7 @@ class CitadelReleaser(BaseReleaser):
         )
         if confirm:
             self.git_commit(
-                files=[VERSION_FILE, CHART_FILE, CHANGELOG_FILE],
+                files=[VERSION_FILE, CHART_FILE, CHANGELOG_FILE, BACKEND_PYPROJECT_FILE],
                 message=f"bump version to {next_version}",
             )
 
