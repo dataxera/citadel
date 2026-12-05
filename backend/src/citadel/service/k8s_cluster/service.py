@@ -482,6 +482,33 @@ class K8sClusterService(Service[K8sCluster]):
     def model_class(cls) -> type[K8sCluster]:
         return K8sCluster
 
+    @classmethod
+    def fieldsets(cls) -> list[dict[str, Any]]:
+        """Return logical form fieldsets/tabs for Kubernetes cluster configuration."""
+        return [
+            {
+                "id": "general",
+                "label": "General",
+                "description": "Cluster identity and description.",
+                "order": 0,
+                "fields": ["name", "title", "description"],
+            },
+            {
+                "id": "connection",
+                "label": "Connection & Credentials",
+                "description": "Cluster connection type and kubeconfig credentials.",
+                "order": 1,
+                "fields": ["type", "kubeconfig"],
+            },
+            {
+                "id": "topology",
+                "label": "Topology",
+                "description": "Node topology hierarchy levels and placement configuration.",
+                "order": 2,
+                "fields": ["topology_config"],
+            },
+        ]
+
     async def on_state_requested(self, model: K8sCluster):
         """Trigger a deduplicated background poll when cluster state is viewed."""
         await schedule_k8s_cluster_poll(model.id)

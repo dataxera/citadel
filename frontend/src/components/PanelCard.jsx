@@ -10,6 +10,7 @@ import { cn } from '../utils/cn';
  */
 const PanelCard = ({
     as = 'div',
+    id,
     darkMode = true,
     icon: Icon,
     iconColorClass = 'text-emerald-500',
@@ -20,7 +21,7 @@ const PanelCard = ({
     variant = 'default',
     className,
     headerClassName,
-    bodyClassName = 'p-4 sm:p-5',
+    bodyClassName = 'p-4',
     children,
 }) => {
     const isDanger = variant === 'danger';
@@ -28,6 +29,7 @@ const PanelCard = ({
     return React.createElement(
         as,
         {
+            id,
             className: cn(
                 'dxc-panel',
                 isDanger && 'border-rose-500/20',
@@ -46,7 +48,7 @@ const PanelCard = ({
                     headerClassName
                 )}
             >
-                <div className="flex items-center gap-2.5 min-w-0">
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
                     {Icon && (
                         <div
                             className={cn(
@@ -67,7 +69,7 @@ const PanelCard = ({
                             {title}
                         </h4>
                         {subtitle && (
-                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 truncate">
                                 {subtitle}
                             </p>
                         )}

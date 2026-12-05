@@ -23,13 +23,14 @@ const renderSafeGuideText = (text) => {
 /**
  * Renders a titled section panel for service connection details.
  */
-export const ServiceBlock = ({ darkMode, icon, iconColorClass = "text-emerald-500", iconBgClass = "bg-emerald-500/10", title, headerRight, children }) => (
+export const ServiceBlock = ({ darkMode, icon, iconColorClass = "text-emerald-500", iconBgClass = "bg-emerald-500/10", title, subtitle, headerRight, children }) => (
     <PanelCard
         darkMode={darkMode}
         icon={icon}
         iconColorClass={iconColorClass}
         iconBgClass={iconBgClass}
         title={title}
+        subtitle={subtitle}
         headerRight={headerRight}
     >
         {children}
@@ -138,6 +139,9 @@ export const ExternalNetworkAccessBlock = ({
     cliLanguage = "bash",
     cliTitle = "CLI Example",
     icon = Server,
+    title = "External Network Access",
+    subtitle,
+    headerRight,
     iconColorClass = "text-indigo-500",
     iconBgClass = "bg-indigo-500/10"
 }) => {
@@ -193,11 +197,12 @@ export const ExternalNetworkAccessBlock = ({
             icon={icon}
             iconColorClass={iconColorClass}
             iconBgClass={iconBgClass}
-            title="External Network Access"
-            headerRight={nodeSelector}
+            title={title}
+            subtitle={subtitle}
+            headerRight={headerRight || nodeSelector}
         >
-            <div className="space-y-8">
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+            <div className="space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                     {ports.map((np, i) => {
                         const isLoadBalancer = np.load_balancer_ips !== undefined || Boolean(np.url);
                         const lbTargets = np.load_balancer_ips !== undefined
@@ -205,7 +210,7 @@ export const ExternalNetworkAccessBlock = ({
                             : (np.url ? [np.url] : []);
 
                         return (
-                            <div key={i} className="p-5 border rounded-2xl bg-slate-50 border-slate-200 dark:bg-slate-950/50 dark:border-slate-800 flex flex-col justify-between h-full external-port-card">
+                            <div key={i} className="p-4 border rounded-xl bg-slate-50 border-slate-200 dark:bg-slate-950/50 dark:border-slate-800 flex flex-col justify-between h-full external-port-card">
                                 <div className="flex items-center justify-between gap-2 mb-2">
                                     <div className="min-w-0">
                                         <p className="text-xs text-slate-500 font-bold uppercase tracking-widest leading-none mb-1">Service Type</p>

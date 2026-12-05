@@ -129,7 +129,7 @@ const PageLayout = ({
 PageLayout.EmptyState = ({ icon, title, description, children, className }) => {
     return (
         <div className={cn(
-            "col-span-full py-20 text-center border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-[40px]",
+            "col-span-full py-20 text-center border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-2xl",
             className
         )}>
             {icon && <div className="flex justify-center mb-4">{icon}</div>}

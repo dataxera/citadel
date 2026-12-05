@@ -79,6 +79,26 @@ class DataPlatformService(Service[DataPlatform]):
         return super().hidden_fields() + ["deploy_state"]
 
     @classmethod
+    def fieldsets(cls) -> list[dict[str, Any]]:
+        """Return logical form fieldsets/tabs for Data Platform suite configuration."""
+        return [
+            {
+                "id": "general",
+                "label": "General",
+                "description": "Suite identity, project assignment, and description.",
+                "order": 0,
+                "fields": ["project_id", "name", "title", "description"],
+            },
+            {
+                "id": "blueprint",
+                "label": "Blueprint & Sizing",
+                "description": "Selected blueprint, resource sizing preset, and service components.",
+                "order": 1,
+                "fields": ["blueprint_id", "size_preset", "services"],
+            },
+        ]
+
+    @classmethod
     def widgets(cls) -> dict[str, Any]:
         """Return UI widget metadata for DataPlatform fields."""
         return {

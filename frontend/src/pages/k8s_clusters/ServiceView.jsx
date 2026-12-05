@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useOutletContext } from 'react-router-dom';
 import {
-    Activity, Monitor, RefreshCw, CheckCircle2, AlertCircle, AlertTriangle, Loader2, Clock, Copy, Check,
+    Activity, Monitor, Server, RefreshCw, CheckCircle2, AlertCircle, AlertTriangle, Loader2, Clock, Copy, Check,
     Network, SlidersHorizontal, Cpu, Layers, Table2, GitBranch, ExternalLink, Eye, EyeOff, HardDrive, ChevronDown,
     ShieldCheck, Database, BarChart3, Workflow
 } from 'lucide-react';
@@ -16,6 +17,11 @@ import NodeHierarchyView from './NodeHierarchyView';
 import { CORE_INTEGRATIONS_CONFIG, clusterNeedsIntegrationSync } from './coreIntegrations';
 import StatusBadge from '../../components/StatusBadge';
 import ServiceDetailHeader from '../../components/service_tabs/ServiceDetailHeader';
+import ServiceViewTabs from '../../components/service_tabs/ServiceViewTabs';
+import ConfigurationTab from '../../components/service_tabs/ConfigurationTab';
+import AdministrativeTab from '../../components/service_tabs/AdministrativeTab';
+import PanelCard from '../../components/PanelCard';
+import SyncProgressAccordion from '../../components/SyncProgressAccordion';
 
 const IntegrationStatusBadge = ({ status }) => <StatusBadge status={status} />;
 
@@ -124,8 +130,9 @@ const ServiceView = ({
     onBack,
     clustersHook
 }) => {
-    const { getClusterState, refreshClusterState, updateNodeLabels, getClusterTopology, updateClusterTopology } = clustersHook;
-    const { canUpdate, canExecute } = useResourcePermissions('/k8s_clusters', {
+    const { darkMode = true } = useOutletContext() || {};
+    const { getClusterState, refreshClusterState, updateNodeLabels, getClusterTopology, updateClusterTopology, fetchClusters, deleteCluster } = clustersHook;
+    const { canUpdate, canDelete, canExecute } = useResourcePermissions('/k8s_clusters', {
         resourceId: selectedClusterId,
     });
     const canConfigureNodes = canUpdate || canExecute;
@@ -134,7 +141,6 @@ const ServiceView = ({
     const [installingActions, setInstallingActions] = useState({});
     const [selectedSyncTaskRef, setSelectedSyncTaskRef] = useState(null);
     const [copiedLogs, setCopiedLogs] = useState(false);
-    const [syncAccordionExpanded, setSyncAccordionExpanded] = useState(null);
     const logContainerRef = useRef(null);
     const shouldAutoScrollRef = useRef(true);
     const [showArgoPassword, setShowArgoPassword] = useState(false);
@@ -168,9 +174,6 @@ const ServiceView = ({
         getClusterState(selectedClusterId)
             .then((state) => {
                 setClusterState(state);
-                if (state?.sync_state?.status === 'in_progress' || state?.sync_state?.status === 'error') {
-                    setSyncAccordionExpanded((prev) => (prev === null ? true : prev));
-                }
             })
             .catch(console.error);
     }, [selectedClusterId, getClusterState]);
@@ -179,7 +182,6 @@ const ServiceView = ({
         if (!selectedClusterId) {
             Promise.resolve().then(() => {
                 setClusterState(null);
-                setSyncAccordionExpanded(null);
             });
         }
     }, [selectedClusterId]);
@@ -209,9 +211,6 @@ const ServiceView = ({
 
     const handleInstallAction = async (actionId) => {
         setInstallingActions(prev => ({ ...prev, [actionId]: true }));
-        if (actionId === 'sync_core_integrations' || actionId === 'resume_sync_core_integrations') {
-            setSyncAccordionExpanded(true);
-        }
         try {
             await clustersHook.executeAction(selectedClusterId, actionId);
             showSuccess("Core integrations synchronization triggered");
@@ -300,16 +299,41 @@ const ServiceView = ({
     );
     const needsIntegrationSync = !isSyncInProgress && clusterNeedsIntegrationSync(clusterState);
 
+    const nodeRows = Array.isArray(clusterState.nodes_details) && clusterState.nodes_details.length > 0
+        ? clusterState.nodes_details
+        : Object.entries(clusterState.nodes_status || {}).map(([hostname, status]) => ({
+            hostname,
+            status,
+        }));
+
+    const pvRows = Array.isArray(clusterState.pvs_details) ? clusterState.pvs_details : [];
+    const totalCapacityGib = pvRows.reduce(
+        (sum, pv) => sum + (typeof pv.capacity_gib === 'number' ? pv.capacity_gib : 0),
+        0
+    );
+    const pvsWithUsage = pvRows.filter((pv) => typeof pv.used_gib === 'number');
+    const totalUsedGib = pvsWithUsage.reduce((sum, pv) => sum + pv.used_gib, 0);
+
     return (
-        <div className="space-y-8 animate-in fade-in duration-500">
+        <div className="space-y-5 animate-in fade-in duration-500">
             <ServiceDetailHeader
                 icon={Monitor}
                 iconClassName="text-indigo-400"
                 title={`${selectedCluster.title} Health`}
                 status={clusterState.status}
                 metaContent={
-                    <span className="flex items-center gap-1.5 text-sm text-slate-400">
-                        Cluster ID: <span className="text-slate-500 font-mono font-bold uppercase tracking-tight">{selectedCluster.id}</span>
+                    <span className="flex flex-wrap items-center gap-2 text-xs sm:text-sm text-slate-400">
+                        <span>
+                            Cluster ID: <span className="text-slate-500 dark:text-slate-300 font-mono font-semibold">{selectedCluster.id}</span>
+                        </span>
+                        {clusterState.k8s_version && (
+                            <>
+                                <span aria-hidden="true">&bull;</span>
+                                <span className="font-mono text-xs px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                                    K8s {clusterState.k8s_version}
+                                </span>
+                            </>
+                        )}
                     </span>
                 }
                 onRefresh={handleRefresh}
@@ -363,175 +387,117 @@ const ServiceView = ({
                 </div>
             )}
 
-            <div className="dxc-card p-4 sm:p-6 md:p-8 space-y-6 sm:space-y-8 animate-in slide-in-from-bottom duration-700">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-3 sm:gap-4 min-w-0">
-                        <div className="dxc-icon-box p-2.5 sm:p-3 text-blue-500 shrink-0">
-                            <Activity size={24} />
-                        </div>
-                        <div className="min-w-0">
-                            <h3 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">Cluster Health</h3>
-                            <p className="text-xs sm:text-sm text-slate-500 font-medium uppercase tracking-tight break-words">Real-time infrastructure intelligence {clusterState.k8s_version && `• K8S ${clusterState.k8s_version}`}</p>
-                        </div>
-                    </div>
-                    <div className="flex items-center gap-2 px-3 sm:px-4 py-1.5 sm:py-2 bg-slate-100 dark:bg-slate-800 rounded-full shrink-0">
-                        <div className={`w-3 h-3 rounded-full ${clusterState.status === 'online' ? 'bg-green-500' : 'bg-red-500'}`} />
-                        <span className="text-sm font-bold uppercase tracking-tight text-slate-600 dark:text-slate-400">{clusterState.status}</span>
-                    </div>
-                </div>
+            <ServiceViewTabs
+                darkMode={darkMode}
+                tabs={[
+                    {
+                        id: 'overview',
+                        label: 'Overview',
+                        content: (
+                            <div className="space-y-4">
+                                {clusterState.message && clusterState.status === 'error' && (
+                                    <div className="p-4 bg-red-500/10 border border-red-500/20 text-red-500 rounded-xl text-sm font-mono whitespace-pre-wrap">
+                                        {clusterState.message}
+                                    </div>
+                                )}
 
-                {clusterState.message && clusterState.status === 'error' && (
-                    <div className="p-4 bg-red-500/10 border border-red-500/20 text-red-500 rounded-xl text-sm font-mono whitespace-pre-wrap">
-                        {clusterState.message}
-                    </div>
-                )}
-
-                {/* Core Integrations (Top Full-Width Widget) */}
-                {(() => {
-                    const hasSyncState = Boolean(
-                        syncState &&
-                        syncState.total > 0
-                    );
-                    const syncStatus = syncState?.status;
-                    const isSyncProgressExpanded =
-                        syncAccordionExpanded !== null
-                            ? syncAccordionExpanded
-                            : syncStatus !== 'completed';
-                    const syncTasks = syncState?.tasks || {};
-                    const completedCount = syncState?.completed || 0;
-                    const totalCount = syncState?.total || CORE_INTEGRATIONS_CONFIG.length;
-                    const progressPercent = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
-                    const runningTasks = Object.values(syncTasks).filter(t => t.status === 'running');
-
-                    return (
-                        <div id="core-integrations-widget" className="space-y-5 pt-2">
-                            <div className="flex flex-wrap items-center justify-between gap-4">
-                                <div>
-                                    <p className="text-xs font-bold uppercase tracking-widest text-slate-400">Core Integrations</p>
-                                    <p className="text-xs text-slate-500 mt-1">Cluster-wide operators and platform dependencies</p>
-                                </div>
-                            </div>
-
-                            {/* Persistent Sync Progress Bar (Collapsible Accordion) */}
-                            {hasSyncState && (
-                                <div
-                                    id="core-integrations-sync-progress"
-                                    className="p-4 bg-white dark:bg-slate-800/90 rounded-xl border border-slate-200 dark:border-slate-700 space-y-3"
-                                >
-                                    <div
-                                        role="button"
-                                        tabIndex={0}
-                                        id="core-integrations-sync-accordion-toggle"
-                                        onClick={() => setSyncAccordionExpanded(!isSyncProgressExpanded)}
-                                        onKeyDown={(e) => {
-                                            if (e.key === 'Enter' || e.key === ' ') {
-                                                e.preventDefault();
-                                                setSyncAccordionExpanded(!isSyncProgressExpanded);
-                                            }
-                                        }}
-                                        aria-expanded={isSyncProgressExpanded}
-                                        className="flex flex-wrap items-center justify-between gap-2 cursor-pointer select-none"
-                                    >
-                                        <div className="flex items-center gap-2">
-                                            {syncState.status === 'in_progress' && (
-                                                <Loader2 size={16} className="text-indigo-500 animate-spin" />
-                                            )}
-                                            {syncState.status === 'completed' && (
-                                                <CheckCircle2 size={16} className="text-green-500" />
-                                            )}
-                                            {syncState.status === 'error' && (
-                                                <AlertCircle size={16} className="text-red-500" />
-                                            )}
-                                            <span className="text-sm font-bold text-slate-800 dark:text-slate-100">
-                                                {syncState.status === 'in_progress'
-                                                    ? runningTasks.length > 0
-                                                        ? `Syncing: ${runningTasks.map(t => t.label).join(', ')}`
-                                                        : 'Preparing core integration tasks...'
-                                                    : syncState.status === 'completed'
-                                                        ? 'All core integrations synced'
-                                                        : 'Core integrations sync completed with errors'}
+                                {/* Resource Utilization */}
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                    <div className="dxc-card p-4 space-y-2.5">
+                                        <div className="flex justify-between items-center gap-2">
+                                            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">CPU Requests / Capacity</span>
+                                            <span className="text-sm font-bold text-slate-900 dark:text-white tabular-nums">
+                                                {(clusterState.cpu_allocated || 0).toFixed(2)} / {(clusterState.cpu_total || 0).toFixed(1)} Cores
                                             </span>
                                         </div>
-                                        <div className="flex items-center gap-3">
-                                            {syncState.status === 'in_progress' && (
-                                                <button
-                                                    type="button"
-                                                    id="resume-sync-core-integrations-btn"
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        handleInstallAction('resume_sync_core_integrations');
-                                                    }}
-                                                    disabled={Boolean(installingActions['resume_sync_core_integrations'])}
-                                                    title="Resume any interrupted sync tasks"
-                                                    className="dxc-btn-secondary py-1 px-2.5 text-[11px] flex items-center gap-1 disabled:opacity-60"
-                                                >
-                                                    <RefreshCw size={12} className={installingActions['resume_sync_core_integrations'] ? "animate-spin" : ""} />
-                                                    {installingActions['resume_sync_core_integrations'] ? 'RESUMING...' : 'RESUME'}
-                                                </button>
-                                            )}
-                                            <span className="text-xs font-mono font-bold text-slate-500 dark:text-slate-400">
-                                                {completedCount}/{totalCount} ({progressPercent}%)
-                                            </span>
-                                            <ChevronDown
-                                                size={16}
-                                                className={cn(
-                                                    "text-slate-400 transition-transform duration-200",
-                                                    isSyncProgressExpanded ? "rotate-180" : ""
-                                                )}
+                                        <div className="h-2 w-full bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
+                                            <div
+                                                className="h-full bg-blue-500 transition-all duration-1000"
+                                                style={{
+                                                    width: `${clusterState.cpu_total > 0 ? Math.min(100, Math.round(((clusterState.cpu_allocated || 0) / clusterState.cpu_total) * 100)) : 0}%`
+                                                }}
                                             />
                                         </div>
                                     </div>
-
-                                    {isSyncProgressExpanded && (
-                                        <>
-                                            <div className="h-2.5 w-full bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
-                                                <div
-                                                    className={cn(
-                                                        "h-full transition-all duration-500 rounded-full",
-                                                        syncState.status === 'error'
-                                                            ? 'bg-red-500'
-                                                            : syncState.status === 'completed'
-                                                                ? 'bg-green-500'
-                                                                : 'bg-indigo-500'
-                                                    )}
-                                                    style={{ width: `${progressPercent}%` }}
-                                                />
-                                            </div>
-
-                                            <div className="flex flex-wrap gap-2 pt-1">
-                                                {CORE_INTEGRATIONS_CONFIG.map(({ key, name }) => {
-                                                    const task = syncTasks[key];
-                                                    if (!task) return null;
-                                                    return (
-                                                        <button
-                                                            type="button"
-                                                            key={key}
-                                                            id={`sync-task-chip-${key}`}
-                                                            onClick={() => {
-                                                                shouldAutoScrollRef.current = true;
-                                                                setSelectedSyncTaskRef({ key, name });
-                                                            }}
-                                                            title="Click to view task details & live logs"
-                                                            className={cn(
-                                                                "px-2.5 py-1 rounded-lg text-[11px] font-semibold border flex items-center gap-1.5 transition-all cursor-pointer hover:brightness-95 dark:hover:brightness-110",
-                                                                task.status === 'completed' && "bg-green-500/10 border-green-500/20 text-green-600 dark:text-green-400",
-                                                                task.status === 'running' && "bg-indigo-500/10 border-indigo-500/20 text-indigo-600 dark:text-indigo-400",
-                                                                task.status === 'failed' && "bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-400 underline decoration-red-400/50 underline-offset-2",
-                                                                task.status === 'pending' && "bg-slate-100 dark:bg-slate-700/50 border-slate-200 dark:border-slate-600 text-slate-500 dark:text-slate-400"
-                                                            )}
-                                                        >
-                                                            {task.status === 'running' && <Loader2 size={11} className="animate-spin" />}
-                                                            {task.status === 'completed' && <CheckCircle2 size={11} />}
-                                                            {task.status === 'failed' && <AlertCircle size={11} />}
-                                                            {task.status === 'pending' && <Clock size={11} />}
-                                                            <span>{name}</span>
-                                                        </button>
-                                                    );
-                                                })}
-                                            </div>
-                                        </>
-                                    )}
+                                    <div className="dxc-card p-4 space-y-2.5">
+                                        <div className="flex justify-between items-center gap-2">
+                                            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">RAM Requests / Capacity</span>
+                                            <span className="text-sm font-bold text-slate-900 dark:text-white tabular-nums">
+                                                {(clusterState.ram_allocated || 0).toFixed(2)} / {(clusterState.ram_total || 0).toFixed(1)} GiB
+                                            </span>
+                                        </div>
+                                        <div className="h-2 w-full bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
+                                            <div
+                                                className="h-full bg-purple-500 transition-all duration-1000"
+                                                style={{
+                                                    width: `${clusterState.ram_total > 0 ? Math.min(100, Math.round(((clusterState.ram_allocated || 0) / clusterState.ram_total) * 100)) : 0}%`
+                                                }}
+                                            />
+                                        </div>
+                                    </div>
                                 </div>
+
+                                {/* Core Integrations */}
+                                {(() => {
+                                    const hasSyncState = Boolean(
+                                        syncState &&
+                                        syncState.total > 0
+                                    );
+                                    const syncStatus = syncState?.status;
+                                    const syncTasks = syncState?.tasks || {};
+                                    const completedCount = syncState?.completed || 0;
+                                    const totalCount = syncState?.total || CORE_INTEGRATIONS_CONFIG.length;
+                                    const runningTasks = Object.values(syncTasks).filter(t => t.status === 'running');
+                                    const syncTitle =
+                                        syncStatus === 'in_progress'
+                                            ? runningTasks.length > 0
+                                                ? `Syncing: ${runningTasks.map(t => t.label).join(', ')}`
+                                                : 'Preparing core integration tasks...'
+                                            : syncStatus === 'completed'
+                                                ? 'All core integrations synced'
+                                                : 'Core integrations sync completed with errors';
+                                    const syncSteps = CORE_INTEGRATIONS_CONFIG.reduce((acc, { key, name }) => {
+                                        const task = syncTasks[key];
+                                        if (!task) return acc;
+                                        acc.push({
+                                            key,
+                                            id: `sync-task-chip-${key}`,
+                                            label: name,
+                                            status: task.status,
+                                            title: 'Click to view task details & live logs',
+                                            onClick: () => {
+                                                shouldAutoScrollRef.current = true;
+                                                setSelectedSyncTaskRef({ key, name });
+                                            },
+                                        });
+                                        return acc;
+                                    }, []);
+
+                                    return (
+                                        <PanelCard
+                                            darkMode={darkMode}
+                                            icon={Activity}
+                                            iconColorClass="text-blue-400"
+                                            iconBgClass="bg-blue-500/10"
+                                            title="Core Integrations"
+                                            subtitle="Cluster-wide operators and platform dependencies"
+                                        >
+                                            <div id="core-integrations-widget" className="space-y-4">
+
+                            {/* Persistent Sync Progress Bar (Collapsible Accordion) */}
+                            {hasSyncState && (
+                                <SyncProgressAccordion
+                                    id="core-integrations-sync-progress"
+                                    toggleId="core-integrations-sync-accordion-toggle"
+                                    status={syncState.status}
+                                    title={syncTitle}
+                                    completedCount={completedCount}
+                                    totalCount={totalCount}
+                                    steps={syncSteps}
+                                    onResume={() => handleInstallAction('resume_sync_core_integrations')}
+                                    resuming={Boolean(installingActions['resume_sync_core_integrations'])}
+                                    resumeId="resume-sync-core-integrations-btn"
+                                />
                             )}
 
                             {/* Integration Cards Grid */}
@@ -556,7 +522,7 @@ const ServiceView = ({
                                             key={item.key}
                                             id={`core-integration-${item.key}`}
                                             className={cn(
-                                                "flex flex-col justify-between gap-3 p-4 bg-slate-50/80 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700/80 min-w-0",
+                                                "flex flex-col justify-between gap-2.5 p-3.5 bg-slate-50/80 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700/80 min-w-0",
                                                 isArgoCard && "col-span-full"
                                             )}
                                         >
@@ -573,25 +539,29 @@ const ServiceView = ({
                                                         )}
                                                     </div>
                                                     <div className="min-w-0">
-                                                        <p className="text-sm font-bold text-slate-700 dark:text-white truncate">{item.name}</p>
-                                                        {version && (
-                                                            <p className="text-[11px] font-mono text-slate-400 truncate">{version}</p>
+                                                        <p className="text-sm font-semibold text-slate-700 dark:text-white truncate">{item.name}</p>
+                                                        {(version || (isArgoCard && message)) && (
+                                                            <p className="text-xs font-mono text-slate-400 truncate">
+                                                                {[version, isArgoCard ? message : null].filter(Boolean).join(' • ')}
+                                                            </p>
                                                         )}
                                                     </div>
                                                 </div>
                                                 <IntegrationStatusBadge status={status} />
                                             </div>
-                                            <p className="text-xs text-slate-500 dark:text-slate-400 truncate" title={message}>
-                                                {message}
-                                            </p>
+                                            {!isArgoCard && (
+                                                <p className="text-xs text-slate-500 dark:text-slate-400 truncate" title={message}>
+                                                    {message}
+                                                </p>
+                                            )}
 
                                             {isArgoCard && isInstalled && (
                                                 <div
                                                     id="argocd-access-details"
-                                                    className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-3 mt-1 border-t border-slate-200/70 dark:border-slate-700/70"
+                                                    className="grid grid-cols-1 md:grid-cols-[1.4fr_0.8fr_1fr] gap-2.5 pt-2.5 border-t border-slate-200/70 dark:border-slate-700/70"
                                                 >
-                                                    <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-700/60 space-y-1">
-                                                        <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                                                    <div className="px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-700/60 space-y-0.5">
+                                                        <p className="text-xs font-semibold text-slate-400">
                                                             LoadBalancer URL
                                                         </p>
                                                         <div className="flex items-center justify-between gap-2 min-w-0">
@@ -630,8 +600,8 @@ const ServiceView = ({
                                                         </div>
                                                     </div>
 
-                                                    <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-700/60 space-y-1">
-                                                        <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                                                    <div className="px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-700/60 space-y-0.5">
+                                                        <p className="text-xs font-semibold text-slate-400">
                                                             Login
                                                         </p>
                                                         <div className="flex items-center justify-between gap-2 min-w-0">
@@ -659,8 +629,8 @@ const ServiceView = ({
                                                         </div>
                                                     </div>
 
-                                                    <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-700/60 space-y-1">
-                                                        <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                                                    <div className="px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-700/60 space-y-0.5">
+                                                        <p className="text-xs font-semibold text-slate-400">
                                                             Initial Admin Password
                                                         </p>
                                                         <div className="flex items-center justify-between gap-2 min-w-0">
@@ -705,183 +675,136 @@ const ServiceView = ({
                                         </div>
                                     );
                                 })}
+                                                </div>
+                                            </div>
+                                        </PanelCard>
+                                    );
+                                })()}
                             </div>
-                        </div>
-                    );
-                })()}
-
-                {/* Resource Utilization */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 bg-slate-50/50 dark:bg-slate-900/50 p-4 sm:p-6 rounded-2xl border border-slate-200/50 dark:border-slate-800/50">
-                    <div className="space-y-4">
-                        <div className="flex justify-between items-end">
-                            <p className="text-xs font-bold uppercase tracking-widest text-slate-400">CPU Requests / Capacity</p>
-                            <p className="text-sm font-bold text-slate-900 dark:text-white tabular-nums">
-                                {(clusterState.cpu_allocated || 0).toFixed(2)} / {(clusterState.cpu_total || 0).toFixed(1)} Cores
-                            </p>
-                        </div>
-                        <div className="h-2 w-full bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
-                            <div
-                                className="h-full bg-blue-500 transition-all duration-1000"
-                                style={{
-                                    width: `${clusterState.cpu_total > 0 ? Math.min(100, Math.round(((clusterState.cpu_allocated || 0) / clusterState.cpu_total) * 100)) : 0}%`
-                                }}
-                            />
-                        </div>
-                    </div>
-                    <div className="space-y-4">
-                        <div className="flex justify-between items-end">
-                            <p className="text-xs font-bold uppercase tracking-widest text-slate-400">RAM Requests / Capacity</p>
-                            <p className="text-sm font-bold text-slate-900 dark:text-white tabular-nums">
-                                {(clusterState.ram_allocated || 0).toFixed(2)} / {(clusterState.ram_total || 0).toFixed(1)} GiB
-                            </p>
-                        </div>
-                        <div className="h-2 w-full bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
-                            <div
-                                className="h-full bg-purple-500 transition-all duration-1000"
-                                style={{
-                                    width: `${clusterState.ram_total > 0 ? Math.min(100, Math.round(((clusterState.ram_allocated || 0) / clusterState.ram_total) * 100)) : 0}%`
-                                }}
-                            />
-                        </div>
-                    </div>
-                </div>
-
-                {/* Node Topology (Full-Width Widget) */}
-                {(() => {
-                    const nodeRows = Array.isArray(clusterState.nodes_details) && clusterState.nodes_details.length > 0
-                        ? clusterState.nodes_details
-                        : Object.entries(clusterState.nodes_status || {}).map(([hostname, status]) => ({
-                            hostname,
-                            status,
-                        }));
-
-                    return (
-                        <div
-                            id="node-topology-widget"
-                            className="space-y-4 bg-slate-50/50 dark:bg-slate-900/50 p-4 sm:p-6 rounded-2xl border border-slate-200/50 dark:border-slate-800/50"
-                        >
-                            <div className="flex flex-wrap items-center justify-between gap-3">
-                                <div className="flex flex-wrap items-center gap-3 sm:gap-4">
-                                    <p className="text-xs font-bold uppercase tracking-widest text-slate-400">
-                                        Node Topology ({clusterState.node_count || nodeRows.length || 0})
-                                    </p>
-                                    <div className="inline-flex rounded-lg p-0.5 bg-slate-200/70 dark:bg-slate-800/80 border border-slate-300/60 dark:border-slate-700/60">
-                                        <button
-                                            id="node-topology-tab-table"
-                                            type="button"
-                                            onClick={() => setNodeTopologyTab('table')}
-                                            className={cn(
-                                                "px-2.5 py-1 rounded-md text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all",
-                                                nodeTopologyTab === 'table'
-                                                    ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm"
-                                                    : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
-                                            )}
-                                        >
-                                            <Table2 size={12} />
-                                            Table
-                                        </button>
-                                        <button
-                                            id="node-topology-tab-hierarchy"
-                                            type="button"
-                                            onClick={() => setNodeTopologyTab('hierarchy')}
-                                            className={cn(
-                                                "px-2.5 py-1 rounded-md text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all",
-                                                nodeTopologyTab === 'hierarchy'
-                                                    ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm"
-                                                    : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
-                                            )}
-                                        >
-                                            <GitBranch size={12} />
-                                            Hierarchy
-                                        </button>
-                                    </div>
-                                </div>
-                                {canConfigureNodes && (
+                        ),
+                    },
+                    {
+                        id: 'nodes',
+                        label: `Nodes & Topology (${clusterState.node_count || nodeRows.length || 0})`,
+                        content: (
+                            <PanelCard
+                                darkMode={darkMode}
+                                icon={Server}
+                                iconColorClass="text-indigo-400"
+                                iconBgClass="bg-indigo-500/10"
+                                title={`Node Topology (${clusterState.node_count || nodeRows.length || 0})`}
+                                subtitle="Compute nodes, roles, topology labels, and resource requests"
+                                bodyClassName={nodeRows.length > 0 && nodeTopologyTab === 'table' ? 'p-0' : 'p-4'}
+                                headerRight={
                                     <div className="flex flex-wrap items-center gap-2">
-                                        <button
-                                            id="configure-topology-presets-btn"
-                                            type="button"
-                                            onClick={handleOpenTopologyPresets}
-                                            className="dxc-btn-secondary px-3 py-1.5 text-xs flex items-center gap-1.5"
-                                        >
-                                            <Layers size={14} />
-                                            TOPOLOGY PRESETS
-                                        </button>
-                                        <button
-                                            id="configure-rack-topology-btn"
-                                            type="button"
-                                            onClick={handleOpenRackTopology}
-                                            className="dxc-btn-secondary px-3 py-1.5 text-xs flex items-center gap-1.5"
-                                        >
-                                            <Network size={14} />
-                                            RACK TOPOLOGY
-                                        </button>
+                                        <div className="inline-flex rounded-lg p-0.5 bg-slate-200/70 dark:bg-slate-800/80 border border-slate-300/60 dark:border-slate-700/60">
+                                            <button
+                                                id="node-topology-tab-table"
+                                                type="button"
+                                                onClick={() => setNodeTopologyTab('table')}
+                                                className={cn(
+                                                    "min-h-[30px] px-2.5 py-1 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all",
+                                                    nodeTopologyTab === 'table'
+                                                        ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm"
+                                                        : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+                                                )}
+                                            >
+                                                <Table2 size={12} />
+                                                Table
+                                            </button>
+                                            <button
+                                                id="node-topology-tab-hierarchy"
+                                                type="button"
+                                                onClick={() => setNodeTopologyTab('hierarchy')}
+                                                className={cn(
+                                                    "min-h-[30px] px-2.5 py-1 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all",
+                                                    nodeTopologyTab === 'hierarchy'
+                                                        ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm"
+                                                        : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+                                                )}
+                                            >
+                                                <GitBranch size={12} />
+                                                Hierarchy
+                                            </button>
+                                        </div>
+                                        {canConfigureNodes && (
+                                            <>
+                                                <button
+                                                    id="configure-topology-presets-btn"
+                                                    type="button"
+                                                    onClick={handleOpenTopologyPresets}
+                                                    className="dxc-btn-secondary min-h-[34px] px-3 py-1 text-xs flex items-center gap-1.5"
+                                                >
+                                                    <Layers size={14} />
+                                                    Topology Presets
+                                                </button>
+                                                <button
+                                                    id="configure-rack-topology-btn"
+                                                    type="button"
+                                                    onClick={handleOpenRackTopology}
+                                                    className="dxc-btn-secondary min-h-[34px] px-3 py-1 text-xs flex items-center gap-1.5"
+                                                >
+                                                    <Network size={14} />
+                                                    Rack Topology
+                                                </button>
+                                            </>
+                                        )}
                                     </div>
-                                )}
-                            </div>
-
-                            {nodeRows.length === 0 ? (
-                                <p className="text-sm text-slate-500">No nodes reported.</p>
-                            ) : nodeTopologyTab === 'hierarchy' ? (
-                                <NodeHierarchyView
-                                    nodes={nodeRows}
-                                    assignments={topologyData?.assignments || {}}
-                                    onConfigureNode={(node) => {
-                                        loadTopology();
-                                        setSelectedNodeForConfig(node);
-                                    }}
-                                />
-                            ) : (
-                                <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+                                }
+                            >
+                                <div id="node-topology-widget">
+                                    {nodeRows.length === 0 ? (
+                                        <p className="text-sm text-slate-500">No nodes reported.</p>
+                                    ) : nodeTopologyTab === 'hierarchy' ? (
+                                        <NodeHierarchyView
+                                            nodes={nodeRows}
+                                            assignments={topologyData?.assignments || {}}
+                                            onConfigureNode={(node) => {
+                                                loadTopology();
+                                                setSelectedNodeForConfig(node);
+                                            }}
+                                        />
+                                    ) : (
+                                        <div className="overflow-x-auto">
                                     <table className="dxc-table">
                                         <thead>
                                             <tr>
-                                                <th className="dxc-table-th">Hostname</th>
-                                                <th className="dxc-table-th">IP</th>
-                                                <th className="dxc-table-th">Status</th>
-                                                <th className="dxc-table-th">Roles</th>
-                                                <th className="dxc-table-th">GPU</th>
-                                                <th className="dxc-table-th">Topology</th>
-                                                <th className="dxc-table-th">Age</th>
-                                                <th className="dxc-table-th">Version</th>
-                                                <th className="dxc-table-th">CPU (Req / Total)</th>
-                                                <th className="dxc-table-th">RAM (Req / Total)</th>
-                                                <th className="dxc-table-th">Ephemeral Storage (Req / Total)</th>
-                                                <th className="dxc-table-th text-right">Actions</th>
+                                                <th className="dxc-table-th whitespace-nowrap">Hostname</th>
+                                                <th className="dxc-table-th whitespace-nowrap">IP</th>
+                                                <th className="dxc-table-th whitespace-nowrap">Status</th>
+                                                <th className="dxc-table-th whitespace-nowrap">Roles</th>
+                                                <th className="dxc-table-th whitespace-nowrap">GPU</th>
+                                                <th className="dxc-table-th whitespace-nowrap">Topology</th>
+                                                <th className="dxc-table-th whitespace-nowrap">Age</th>
+                                                <th className="dxc-table-th whitespace-nowrap">Version</th>
+                                                <th className="dxc-table-th whitespace-nowrap">CPU (Req / Total)</th>
+                                                <th className="dxc-table-th whitespace-nowrap">RAM (Req / Total)</th>
+                                                <th className="dxc-table-th whitespace-nowrap">Ephemeral Storage</th>
+                                                <th className="dxc-table-th whitespace-nowrap text-right">Actions</th>
                                             </tr>
                                         </thead>
-                                        <tbody className="text-sm">
-                                            {nodeRows.map((node) => {
-                                                const isReady = node.status === 'Ready';
-                                                return (
+                                        <tbody>
+                                            {nodeRows.map((node) => (
                                                     <tr
                                                         key={node.hostname}
                                                         className="dxc-table-tr"
                                                     >
-                                                        <td className="py-3 pr-4 font-semibold text-slate-900 dark:text-white whitespace-nowrap">
+                                                        <td className="dxc-table-td font-mono text-xs font-semibold text-slate-800 dark:text-slate-100 whitespace-nowrap">
                                                             {node.hostname}
                                                         </td>
-                                                        <td className="py-3 px-3 font-mono text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                                                        <td className="dxc-table-td font-mono text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
                                                             {node.ip || '—'}
                                                         </td>
-                                                        <td className="py-3 px-3 whitespace-nowrap">
-                                                            <span
-                                                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border ${isReady
-                                                                    ? 'bg-green-500/10 border-green-500/20 text-green-500'
-                                                                    : 'bg-red-500/10 border-red-500/20 text-red-500'
-                                                                    }`}
-                                                            >
-                                                                <span className={`w-1.5 h-1.5 rounded-full ${isReady ? 'bg-green-500' : 'bg-red-500'}`} />
-                                                                {node.status || 'Unknown'}
-                                                            </span>
+                                                        <td className="dxc-table-td whitespace-nowrap">
+                                                            <StatusBadge status={node.status || 'Unknown'} />
                                                         </td>
-                                                        <td className="py-3 px-3 whitespace-nowrap">
+                                                        <td className="dxc-table-td whitespace-nowrap">
                                                             {Array.isArray(node.roles) && node.roles.length > 0 ? (
                                                                 <div className="flex flex-wrap gap-1">
                                                                     {node.roles.map((role) => (
                                                                         <span
                                                                             key={role}
-                                                                            className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-200/70 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
+                                                                            className="px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-200/70 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
                                                                         >
                                                                             {role}
                                                                         </span>
@@ -891,10 +814,10 @@ const ServiceView = ({
                                                                 <span className="text-xs text-slate-400">—</span>
                                                             )}
                                                         </td>
-                                                        <td className="py-3 px-3 whitespace-nowrap">
+                                                        <td className="dxc-table-td whitespace-nowrap">
                                                             {node.gpu_vendor ? (
                                                                 <span
-                                                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 uppercase"
+                                                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 uppercase"
                                                                     title={node.gpu_product || `${node.gpu_vendor.toUpperCase()} GPU`}
                                                                 >
                                                                     <Cpu size={11} />
@@ -904,13 +827,13 @@ const ServiceView = ({
                                                                 <span className="text-xs text-slate-400">—</span>
                                                             )}
                                                         </td>
-                                                        <td className="py-3 px-3 whitespace-nowrap">
+                                                        <td className="dxc-table-td whitespace-nowrap">
                                                             {node.topology && Object.keys(node.topology).length > 0 ? (
                                                                 <div className="flex flex-wrap gap-1">
                                                                     {Object.entries(node.topology).map(([tier, val]) => (
                                                                         <span
                                                                             key={tier}
-                                                                            className="px-2 py-0.5 rounded-md text-[11px] font-mono bg-indigo-500/10 border border-indigo-500/20 text-indigo-500 dark:text-indigo-400"
+                                                                            className="px-2 py-0.5 rounded-md text-xs font-mono bg-indigo-500/10 border border-indigo-500/20 text-indigo-500 dark:text-indigo-400"
                                                                         >
                                                                             {tier}:{val}
                                                                         </span>
@@ -921,15 +844,15 @@ const ServiceView = ({
                                                             )}
                                                         </td>
                                                         <td
-                                                            className="py-3 px-3 text-xs font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap tabular-nums"
+                                                            className="dxc-table-td text-xs font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap tabular-nums"
                                                             title={node.creation_timestamp || ''}
                                                         >
                                                             {formatNodeAge(node.creation_timestamp)}
                                                         </td>
-                                                        <td className="py-3 px-3 font-mono text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                                                        <td className="dxc-table-td font-mono text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
                                                             {node.version || '—'}
                                                         </td>
-                                                        <td className="py-3 px-3">
+                                                        <td className="dxc-table-td">
                                                             <NodeResourceCell
                                                                 requested={node.cpu_requested}
                                                                 total={node.cpu_total}
@@ -937,7 +860,7 @@ const ServiceView = ({
                                                                 barClass="bg-blue-500"
                                                             />
                                                         </td>
-                                                        <td className="py-3 px-3">
+                                                        <td className="dxc-table-td">
                                                             <NodeResourceCell
                                                                 requested={node.ram_requested}
                                                                 total={node.ram_total}
@@ -945,7 +868,7 @@ const ServiceView = ({
                                                                 barClass="bg-purple-500"
                                                             />
                                                         </td>
-                                                        <td className="py-3 px-3">
+                                                        <td className="dxc-table-td">
                                                             <NodeResourceCell
                                                                 requested={node.ephemeral_storage_requested}
                                                                 total={node.ephemeral_storage_total}
@@ -953,7 +876,7 @@ const ServiceView = ({
                                                                 barClass="bg-amber-500"
                                                             />
                                                         </td>
-                                                        <td className="py-3 pl-3 text-right whitespace-nowrap">
+                                                        <td className="dxc-table-td text-right whitespace-nowrap">
                                                             {canConfigureNodes && (
                                                                 <button
                                                                     id={`configure-node-${node.hostname}-btn`}
@@ -962,74 +885,56 @@ const ServiceView = ({
                                                                         loadTopology();
                                                                         setSelectedNodeForConfig(node);
                                                                     }}
-                                                                    className="p-2 rounded-lg text-slate-400 hover:text-indigo-500 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors"
+                                                                    className="dxc-btn-icon-sm"
                                                                     title="Configure Node Labels, Roles & GPU"
+                                                                    aria-label="Configure Node Labels, Roles & GPU"
                                                                 >
                                                                     <SlidersHorizontal size={15} />
                                                                 </button>
                                                             )}
                                                         </td>
                                                     </tr>
-                                                );
-                                            })}
+                                            ))}
                                         </tbody>
                                     </table>
+                                        </div>
+                                    )}
                                 </div>
-                            )}
-                        </div>
-                    );
-                })()}
-
-                {/* Persistent Volumes & Disk Utilization */}
-                {(() => {
-                    const pvRows = Array.isArray(clusterState.pvs_details) ? clusterState.pvs_details : [];
-                    const totalCapacityGib = pvRows.reduce(
-                        (sum, pv) => sum + (typeof pv.capacity_gib === 'number' ? pv.capacity_gib : 0),
-                        0
-                    );
-                    const pvsWithUsage = pvRows.filter((pv) => typeof pv.used_gib === 'number');
-                    const totalUsedGib = pvsWithUsage.reduce((sum, pv) => sum + pv.used_gib, 0);
-
-                    return (
-                        <div
-                            id="pvs-utilization-widget"
-                            className="space-y-4 bg-slate-50/50 dark:bg-slate-900/50 p-6 rounded-2xl border border-slate-200/50 dark:border-slate-800/50"
-                        >
-                            <div className="flex flex-wrap items-center justify-between gap-4">
-                                <div className="flex items-center gap-3">
-                                    <div className="p-2 rounded-lg bg-emerald-500/10 text-emerald-500">
-                                        <HardDrive size={18} />
-                                    </div>
-                                    <div>
-                                        <p className="text-xs font-bold uppercase tracking-widest text-slate-400">
-                                            Persistent Volumes ({pvRows.length})
+                            </PanelCard>
+                        ),
+                    },
+                    {
+                        id: 'storage',
+                        label: `Storage (${pvRows.length})`,
+                        content: (
+                            <PanelCard
+                                darkMode={darkMode}
+                                icon={HardDrive}
+                                iconColorClass="text-emerald-400"
+                                iconBgClass="bg-emerald-500/10"
+                                title={`Persistent Volumes (${pvRows.length})`}
+                                subtitle={`Total Allocated: ${totalCapacityGib.toFixed(1)} GiB${pvsWithUsage.length > 0 ? ` • Used: ${totalUsedGib.toFixed(2)} GiB` : ''}`}
+                                bodyClassName={pvRows.length > 0 ? 'p-0' : 'p-4'}
+                            >
+                                <div id="pvs-utilization-widget">
+                                    {pvRows.length === 0 ? (
+                                        <p className="text-sm text-slate-500 dark:text-slate-400">
+                                            No persistent volumes found in this cluster.
                                         </p>
-                                        <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-                                            Total Allocated: {totalCapacityGib.toFixed(1)} GiB
-                                            {pvsWithUsage.length > 0 && ` • Used: ${totalUsedGib.toFixed(2)} GiB`}
-                                        </p>
-                                    </div>
-                                </div>
-                            </div>
-
-                            {pvRows.length === 0 ? (
-                                <p className="text-sm text-slate-500 dark:text-slate-400">
-                                    No persistent volumes found in this cluster.
-                                </p>
-                            ) : (
-                                <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80">
-                                    <table id="pvs-table" className="w-full text-left border-collapse">
-                                        <thead>
-                                            <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                                                <th className="py-3 px-4">Volume</th>
-                                                <th className="py-3 px-4">Status</th>
-                                                <th className="py-3 px-4">StorageClass</th>
-                                                <th className="py-3 px-4">Node</th>
-                                                <th className="py-3 px-4">Claim</th>
-                                                <th className="py-3 px-4">Disk Utilization</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 text-sm">
+                                    ) : (
+                                        <div className="overflow-x-auto">
+                                            <table id="pvs-table" className="dxc-table">
+                                                <thead>
+                                                    <tr>
+                                                        <th className="dxc-table-th">Volume</th>
+                                                        <th className="dxc-table-th">Status</th>
+                                                        <th className="dxc-table-th">StorageClass</th>
+                                                        <th className="dxc-table-th">Node</th>
+                                                        <th className="dxc-table-th">Claim</th>
+                                                        <th className="dxc-table-th">Disk Utilization</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
                                             {pvRows.map((pv) => {
                                                 const claimLabel = pv.claim_namespace && pv.claim_name
                                                     ? `${pv.claim_namespace}/${pv.claim_name}`
@@ -1038,13 +943,13 @@ const ServiceView = ({
                                                     <tr
                                                         key={pv.name}
                                                         data-pv-name={pv.name}
-                                                        className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
+                                                        className="dxc-table-tr"
                                                     >
-                                                        <td className="py-3 px-4">
+                                                        <td className="dxc-table-td">
                                                             <div className="font-mono text-xs font-semibold text-slate-800 dark:text-slate-100">
                                                                 {pv.name}
                                                             </div>
-                                                            <div className="text-[11px] text-slate-400 mt-0.5">
+                                                            <div className="text-xs text-slate-400 mt-0.5">
                                                                 {pv.reclaim_policy || '—'}
                                                                 {Array.isArray(pv.access_modes) && pv.access_modes.length > 0
                                                                     ? ` • ${pv.access_modes.join(', ')}`
@@ -1071,15 +976,52 @@ const ServiceView = ({
                                                     </tr>
                                                 );
                                             })}
-                                        </tbody>
-                                    </table>
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    )}
                                 </div>
-                            )}
-                        </div>
-                    );
-                })()}
-
-            </div>
+                            </PanelCard>
+                        ),
+                    },
+                    {
+                        id: 'configure',
+                        label: 'Configuration',
+                        hidden: !canUpdate,
+                        content: (
+                            <ConfigurationTab
+                                darkMode={darkMode}
+                                entityPath="/k8s_clusters"
+                                initialData={selectedCluster}
+                                onSuccess={async () => {
+                                    await fetchClusters?.();
+                                    await handleRefresh();
+                                }}
+                            />
+                        ),
+                    },
+                    {
+                        id: 'admin',
+                        label: 'Administrative',
+                        hidden: !canDelete,
+                        content: (
+                            <AdministrativeTab
+                                darkMode={darkMode}
+                                resourceName={selectedCluster.name}
+                                isActive={false}
+                                onDelete={async (confirmName) => {
+                                    await deleteCluster(selectedClusterId, confirmName);
+                                    onBack();
+                                }}
+                                deleteTitle="Delete Cluster"
+                                deleteButtonText="Delete Cluster"
+                                deleteModalTitle="Confirm Deletion"
+                                deleteWarningText="Permanently delete this Kubernetes cluster and all associated configurations. This action cannot be undone."
+                            />
+                        ),
+                    },
+                ]}
+            />
 
             <Modal
                 isOpen={Boolean(selectedSyncTask)}

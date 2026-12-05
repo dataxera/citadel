@@ -34,6 +34,43 @@ class ProjectService(Service[Project]):
         """Hide sync_state from dynamic form schemas."""
         return super().hidden_fields() + ["sync_state"]
 
+    @classmethod
+    def fieldsets(cls) -> list[dict[str, Any]]:
+        """Return logical form fieldsets/tabs for Project configuration."""
+        return [
+            {
+                "id": "general",
+                "label": "General",
+                "description": "Project identity and description.",
+                "order": 0,
+                "fields": ["name", "title", "description"],
+            },
+            {
+                "id": "infrastructure",
+                "label": "Infrastructure & Networking",
+                "description": "Target Kubernetes cluster, namespace, ingress domain, and stack version.",
+                "order": 1,
+                "fields": [
+                    "k8s_cluster_id",
+                    "k8s_namespace",
+                    "ingress_domain",
+                    "stack_id",
+                ],
+            },
+            {
+                "id": "integrations",
+                "label": "Integrations & Security",
+                "description": "Directory, email, container registries, and trusted certificates.",
+                "order": 2,
+                "fields": [
+                    "ldap_config_id",
+                    "smtp_config_id",
+                    "container_registry_ids",
+                    "trusted_cert_ids",
+                ],
+            },
+        ]
+
     async def on_state_requested(self, model: Project):
         """Trigger a deduplicated background cluster poll when project state is viewed."""
         if model.k8s_cluster_id:

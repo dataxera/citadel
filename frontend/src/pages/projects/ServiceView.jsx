@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
     Briefcase, Database, Server, Activity, ArrowLeft, Monitor, Users, UserPlus, Edit, Trash2, Shield, RefreshCw, Download, Search, Key, CheckCircle2, AlertCircle, AlertTriangle, Eye, RefreshCcw, Network, Copy, Check, Loader2, Clock, ChevronDown
 } from 'lucide-react';
@@ -15,6 +16,11 @@ import { cn } from '../../utils/cn';
 import { PROJECT_INTEGRATIONS_CONFIG, projectNeedsIntegrationSync } from './projectIntegrations';
 import StatusBadge from '../../components/StatusBadge';
 import ServiceDetailHeader from '../../components/service_tabs/ServiceDetailHeader';
+import ServiceViewTabs from '../../components/service_tabs/ServiceViewTabs';
+import ConfigurationTab from '../../components/service_tabs/ConfigurationTab';
+import AdministrativeTab from '../../components/service_tabs/AdministrativeTab';
+import PanelCard from '../../components/PanelCard';
+import SyncProgressAccordion from '../../components/SyncProgressAccordion';
 
 const IntegrationStatusBadge = ({ status }) => <StatusBadge status={status} />;
 
@@ -25,7 +31,11 @@ const ServiceView = ({
     onBack,
     projectsHook
 }) => {
-    const { getProjectState, refreshProjectState, getProjectCertManager, getProjectIssuerCert, getProjectCertDetails, renewProjectCertificate } = projectsHook;
+    const { getProjectState, refreshProjectState, getProjectCertManager, getProjectIssuerCert, getProjectCertDetails, renewProjectCertificate, fetchProjects, deleteProject } = projectsHook;
+    const { canUpdate: canUpdateProject, canDelete: canDeleteProject } = useResourcePermissions('/projects', {
+        resourceId: selectedProjectId,
+    });
+    const navigate = useNavigate();
     const darkMode = context?.darkMode ?? true;
     const [projectState, setProjectState] = useState(null);
     const [certData, setCertData] = useState(null);
@@ -158,7 +168,6 @@ const ServiceView = ({
     const [enableDex, setEnableDex] = useState(false);
     const [selectedSyncTaskRef, setSelectedSyncTaskRef] = useState(null);
     const [copiedLogs, setCopiedLogs] = useState(false);
-    const [syncAccordionExpanded, setSyncAccordionExpanded] = useState(null);
     const logContainerRef = useRef(null);
     const shouldAutoScrollRef = useRef(true);
 
@@ -221,7 +230,6 @@ const ServiceView = ({
 
     const handleSyncIntegrations = async () => {
         setIsSyncing(true);
-        setSyncAccordionExpanded(true);
         try {
             await projectsHook.executeAction(selectedProjectId, 'sync_project_integrations');
             showSuccess("Project integrations sync triggered");
@@ -237,7 +245,6 @@ const ServiceView = ({
 
     const handleResumeSyncIntegrations = async () => {
         setIsResuming(true);
-        setSyncAccordionExpanded(true);
         try {
             await projectsHook.executeAction(selectedProjectId, 'resume_sync_project_integrations');
             showSuccess("Project integrations sync resumed");
@@ -281,9 +288,6 @@ const ServiceView = ({
         getProjectState(selectedProjectId)
             .then((state) => {
                 setProjectState(state);
-                if (state?.sync_state?.status === 'in_progress' || state?.sync_state?.status === 'error') {
-                    setSyncAccordionExpanded((prev) => (prev === null ? true : prev));
-                }
             })
             .catch(console.error);
         if (getProjectCertManager) {
@@ -296,7 +300,6 @@ const ServiceView = ({
             Promise.resolve().then(() => {
                 setProjectState(null);
                 setCertData(null);
-                setSyncAccordionExpanded(null);
             });
         }
     }, [selectedProjectId]);
@@ -308,6 +311,7 @@ const ServiceView = ({
     const resourceCards = [
         {
             name: "PostgreSQL",
+            route: "/platform/pgsql",
             icon: Database,
             count: projectState?.pgsql || 0,
             color: "text-blue-500",
@@ -315,6 +319,7 @@ const ServiceView = ({
         },
         {
             name: "Trino",
+            route: "/platform/trino",
             icon: Server,
             count: projectState?.trino || 0,
             color: "text-purple-500",
@@ -322,6 +327,7 @@ const ServiceView = ({
         },
         {
             name: "Hive Metastore",
+            route: "/platform/hive-metastore",
             icon: Database,
             count: projectState?.hive_metastore || 0,
             color: "text-amber-500",
@@ -329,6 +335,7 @@ const ServiceView = ({
         },
         {
             name: "Superset",
+            route: "/platform/superset",
             icon: Activity,
             count: projectState?.superset || 0,
             color: "text-rose-500",
@@ -336,6 +343,7 @@ const ServiceView = ({
         },
         {
             name: "Airflow",
+            route: "/platform/airflow",
             icon: Activity,
             count: projectState?.airflow || 0,
             color: "text-cyan-500",
@@ -343,6 +351,7 @@ const ServiceView = ({
         },
         {
             name: "Kafka",
+            route: "/platform/kafka",
             icon: RefreshCcw,
             count: projectState?.kafka || 0,
             color: "text-amber-500",
@@ -350,6 +359,7 @@ const ServiceView = ({
         },
         {
             name: "NiFi",
+            route: "/platform/nifi",
             icon: Network,
             count: projectState?.nifi || 0,
             color: "text-orange-500",
@@ -365,8 +375,454 @@ const ServiceView = ({
         certData,
     });
 
+    const overviewTabContent = (
+        <div className="space-y-5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5">
+                {resourceCards.map((card) => {
+                    const Icon = card.icon;
+                    return (
+                        <button
+                            key={card.name}
+                            type="button"
+                            onClick={() => navigate(card.route)}
+                            className="dxc-card-interactive p-4 flex items-center justify-between gap-3 text-left min-w-0"
+                        >
+                            <div className="flex items-center gap-3 min-w-0">
+                                <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${card.bg} ${card.color}`}>
+                                    <Icon size={18} />
+                                </div>
+                                <div className="min-w-0">
+                                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white truncate">{card.name}</h3>
+                                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                                        {card.count === 1 ? '1 instance' : `${card.count} instances`}
+                                    </p>
+                                </div>
+                            </div>
+                            <span className="text-xl font-bold tabular-nums text-slate-900 dark:text-white shrink-0">
+                                {card.count}
+                            </span>
+                        </button>
+                    );
+                })}
+            </div>
+
+            {/* Project Integrations Status */}
+            {(() => {
+                const hasSyncState = Boolean(
+                    syncState &&
+                    syncState.total > 0
+                );
+                const completedCount = syncState?.completed || 0;
+                const totalCount = syncState?.total || PROJECT_INTEGRATIONS_CONFIG.length;
+                const runningTasks = Object.values(syncTasks).filter(t => t.status === 'running');
+
+                return (
+                    <PanelCard
+                        darkMode={darkMode}
+                        icon={Activity}
+                        iconColorClass="text-indigo-400"
+                        iconBgClass="bg-indigo-500/10"
+                        title="Project Integrations"
+                        subtitle="Namespace, ArgoCD, certificate issuers, and ingress gateway status"
+                        className="animate-in slide-in-from-bottom duration-700"
+                        bodyClassName="p-4 sm:p-5 space-y-4"
+                    >
+                        <div id="project-integrations-widget" className="space-y-4">
+
+                        {/* Persistent Sync Progress Bar (Collapsible Accordion) */}
+                        {hasSyncState && (
+                            <SyncProgressAccordion
+                                id="project-integrations-sync-progress"
+                                toggleId="project-integrations-sync-accordion-toggle"
+                                status={syncState.status}
+                                title={
+                                    syncState.status === 'in_progress'
+                                        ? runningTasks.length > 0
+                                            ? `Syncing: ${runningTasks.map(t => t.label).join(', ')}`
+                                            : 'Preparing project integration tasks...'
+                                        : syncState.status === 'completed'
+                                            ? 'All project integrations synced'
+                                            : 'Project integrations sync completed with errors'
+                                }
+                                completedCount={completedCount}
+                                totalCount={totalCount}
+                                steps={PROJECT_INTEGRATIONS_CONFIG.reduce((acc, { key, name }) => {
+                                    const task = syncTasks[key];
+                                    if (!task) return acc;
+                                    acc.push({
+                                        key,
+                                        id: `project-sync-task-chip-${key}`,
+                                        label: name,
+                                        status: task.status,
+                                        title: 'Click to view task details & logs',
+                                        onClick: () => {
+                                            shouldAutoScrollRef.current = true;
+                                            setSelectedSyncTaskRef({ key, name });
+                                        },
+                                    });
+                                    return acc;
+                                }, [])}
+                                onResume={handleResumeSyncIntegrations}
+                                resuming={isResuming}
+                                resumeId="resume-sync-project-integrations-btn"
+                            />
+                        )}
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+                            {PROJECT_INTEGRATIONS_CONFIG.map((item) => {
+                                const info = projectState?.integrations_status?.[item.key];
+                                const status = info?.status || 'offline';
+                                const message = info?.message || (
+                                    item.requiresIngressDomain && !selectedProject.ingress_domain
+                                        ? 'Ingress domain not configured'
+                                        : 'Not installed'
+                                );
+                                const taskStatus = syncTasks[item.key]?.status;
+                                const isActiveIcon = status === 'online' || status === 'pending' || taskStatus === 'running';
+
+                                return (
+                                    <div
+                                        key={item.key}
+                                        id={`project-integration-${item.key}`}
+                                        className="flex flex-col justify-between gap-3 p-4 bg-slate-50/70 dark:bg-slate-800/80 rounded-xl border border-slate-200 dark:border-slate-700"
+                                    >
+                                        <div className="flex items-start justify-between gap-2">
+                                            <div className="flex items-center gap-3 min-w-0">
+                                                <div className={cn(
+                                                    "p-2 rounded-lg shrink-0",
+                                                    isActiveIcon ? "bg-indigo-500 text-white" : "bg-slate-200 dark:bg-slate-700 text-slate-400"
+                                                )}>
+                                                    {status === 'pending' || taskStatus === 'running' ? (
+                                                        <Loader2 size={16} className="animate-spin" />
+                                                    ) : (
+                                                        <Activity size={16} />
+                                                    )}
+                                                </div>
+                                                <div className="min-w-0">
+                                                    <p className="text-sm font-semibold text-slate-700 dark:text-white truncate">{item.name}</p>
+                                                    <p className="text-xs font-mono text-slate-500 dark:text-slate-400 truncate">{item.resource}</p>
+                                                </div>
+                                            </div>
+                                            <IntegrationStatusBadge status={status} />
+                                        </div>
+                                        <p className="text-xs text-slate-500 dark:text-slate-400 truncate" title={message}>
+                                            {message}
+                                        </p>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                        </div>
+                    </PanelCard>
+                );
+            })()}
+        </div>
+    );
+
+    const ingressTabContent = projectState?.ingress_ports && projectState.ingress_ports.length > 0 ? (
+        <ExternalNetworkAccessBlock
+            darkMode={darkMode}
+            icon={Activity}
+            iconColorClass="text-indigo-400"
+            iconBgClass="bg-indigo-500/10"
+            title="Envoy Gateway"
+            subtitle="Ingress Gateway controller for project routing"
+            headerRight={
+                <div className="flex items-center gap-2.5">
+                    <StatusBadge status="active" />
+                    <button
+                        type="button"
+                        onClick={handleDownloadCert}
+                        className="dxc-btn-secondary px-3.5 py-1.5 text-sm flex items-center gap-2"
+                        id="download-haproxy-cert-btn"
+                        title="Download HAProxy SSL PEM Certificate"
+                    >
+                        <Download size={15} />
+                        Download PEM Cert
+                    </button>
+                </div>
+            }
+            ports={projectState.ingress_ports.map(port => ({
+                label: port.name,
+                port: port.port,
+                load_balancer_ips: port.load_balancer_ips || [],
+                scheme: 'https'
+            }))}
+            guideTitle="DNS Ingress Domain Setup"
+            guideText={`To route external traffic to your project, configure a CNAME or A record for your domain <strong>${selectedProject.ingress_domain}</strong> to point to the LoadBalancer IP/hostname.`}
+        />
+    ) : (
+        <PanelCard
+            darkMode={darkMode}
+            icon={Activity}
+            iconColorClass="text-indigo-400"
+            iconBgClass="bg-indigo-500/10"
+            title="Envoy Gateway"
+            subtitle="Ingress Gateway controller for project routing"
+            headerRight={<StatusBadge status="inactive" />}
+        >
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+                Envoy Gateway ingress ports are not active for this project yet.
+            </p>
+        </PanelCard>
+    );
+
+    const certificatesTabContent = certData ? (() => {
+        const grouped = {};
+        const issuers = certData.issuers || [];
+        const certificates = certData.certificates || [];
+
+        issuers.forEach((issuer) => {
+            grouped[`${issuer.kind}/${issuer.name}`] = {
+                issuer,
+                certs: [],
+            };
+        });
+
+        const orphanCerts = [];
+        certificates.forEach((cert) => {
+            const key = `${cert.issuer_kind}/${cert.issuer_name}`;
+            if (grouped[key]) {
+                grouped[key].certs.push(cert);
+            } else {
+                orphanCerts.push(cert);
+            }
+        });
+
+        const hasResources = issuers.length > 0 || certificates.length > 0;
+
+        const renderCertTable = (certs, idPrefix) => (
+            <div className="overflow-x-auto">
+                <table className="dxc-table table-fixed">
+                    <thead>
+                        <tr>
+                            <th className="dxc-table-th w-[28%]">Certificate</th>
+                            <th className="dxc-table-th w-[13%]">Namespace</th>
+                            <th className="dxc-table-th w-[27%]">Secret</th>
+                            <th className="dxc-table-th w-[10%]">Status</th>
+                            <th className="dxc-table-th w-[22%] text-right">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {certs.map((cert) => (
+                            <tr key={cert.name} className="dxc-table-tr">
+                                <td className="dxc-table-td font-medium text-slate-900 dark:text-white">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                        <Key size={14} className="text-indigo-400 shrink-0" />
+                                        <span className="truncate" title={cert.name}>{cert.name}</span>
+                                    </div>
+                                </td>
+                                <td className="dxc-table-td font-mono text-xs truncate" title={cert.namespace || '—'}>{cert.namespace || '—'}</td>
+                                <td className="dxc-table-td font-mono text-xs truncate" title={cert.secret_name || '—'}>{cert.secret_name || '—'}</td>
+                                <td className="dxc-table-td">
+                                    <span title={cert.status_reason || cert.status}>
+                                        <StatusBadge status={cert.status} />
+                                    </span>
+                                </td>
+                                <td className="dxc-table-td text-right">
+                                    <div className="inline-flex items-center gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => handleViewCertDetails(cert)}
+                                            className="dxc-btn-secondary min-h-[32px] py-1 px-2.5 text-xs flex items-center gap-1.5"
+                                            title="View Details"
+                                            id={`${idPrefix}-details-${cert.name}`}
+                                        >
+                                            <Eye size={13} />
+                                            Details
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => handleRenewCert(cert)}
+                                            disabled={renewingCertName === cert.name}
+                                            className="dxc-btn-secondary min-h-[32px] py-1 px-2.5 text-xs flex items-center gap-1.5 disabled:opacity-50 text-indigo-500 hover:text-indigo-600 dark:text-indigo-400"
+                                            title="Renew Certificate"
+                                            id={`${idPrefix}-renew-${cert.name}`}
+                                        >
+                                            <RefreshCw size={13} className={renewingCertName === cert.name ? "animate-spin" : ""} />
+                                            {renewingCertName === cert.name ? "Renewing..." : "Renew"}
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
+        );
+
+        return (
+            <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
+                        <Shield size={16} className="text-indigo-400" />
+                        <span>
+                            {issuers.length} {issuers.length === 1 ? 'Issuer' : 'Issuers'} &bull;{' '}
+                            {certificates.length} {certificates.length === 1 ? 'Certificate' : 'Certificates'}
+                        </span>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={handleRefreshCertManager}
+                        disabled={refreshingCertManager}
+                        className="dxc-btn-secondary min-h-[36px] px-3.5 py-1.5 text-sm flex items-center gap-2"
+                        title="Refresh Certificates & Check Validity"
+                        id="refresh-cert-manager-btn"
+                    >
+                        <RefreshCw size={14} className={refreshingCertManager ? "animate-spin text-indigo-500" : ""} />
+                        Refresh
+                    </button>
+                </div>
+
+                {!hasResources ? (
+                    <PanelCard
+                        darkMode={darkMode}
+                        icon={Shield}
+                        iconColorClass="text-indigo-400"
+                        iconBgClass="bg-indigo-500/10"
+                        title="Cert Manager Resources"
+                    >
+                        <div className="text-center py-6 text-sm text-slate-500">
+                            No Cert Manager resources found in this project.
+                        </div>
+                    </PanelCard>
+                ) : (
+                    <>
+                        {Object.entries(grouped).map(([key, group]) => (
+                            <PanelCard
+                                key={key}
+                                darkMode={darkMode}
+                                icon={Shield}
+                                iconColorClass="text-indigo-400"
+                                iconBgClass="bg-indigo-500/10"
+                                title={group.issuer.name}
+                                subtitle={`${group.issuer.kind}${group.issuer.namespace ? ` • ns/${group.issuer.namespace}` : ''} • ${group.certs.length} issued`}
+                                bodyClassName="p-0"
+                                headerRight={
+                                    <div className="flex items-center gap-2.5">
+                                        <StatusBadge status={group.issuer.status} />
+                                        <button
+                                            type="button"
+                                            onClick={() => handleDownloadIssuerCert(group.issuer.name, group.issuer.kind, group.issuer.namespace)}
+                                            className="dxc-btn-secondary min-h-[34px] py-1 px-3 text-xs flex items-center gap-1.5"
+                                            title="Download CA Certificate"
+                                        >
+                                            <Download size={13} />
+                                            CA Cert
+                                        </button>
+                                    </div>
+                                }
+                            >
+                                {group.certs.length === 0 ? (
+                                    <p className="p-4 text-sm text-slate-500 italic">
+                                        No certificates issued by this issuer.
+                                    </p>
+                                ) : (
+                                    renderCertTable(group.certs, 'view-cert')
+                                )}
+                            </PanelCard>
+                        ))}
+
+                        {orphanCerts.length > 0 && (
+                            <PanelCard
+                                darkMode={darkMode}
+                                icon={Key}
+                                iconColorClass="text-amber-400"
+                                iconBgClass="bg-amber-500/10"
+                                title="Other Certificates"
+                                subtitle="External or unmatched issuer certificates"
+                                bodyClassName="p-0"
+                            >
+                                {renderCertTable(orphanCerts, 'view-orphan-cert')}
+                            </PanelCard>
+                        )}
+                    </>
+                )}
+            </div>
+        );
+    })() : null;
+
+    const localUsersTabContent = enableDex ? (
+        <PanelCard
+            darkMode={darkMode}
+            icon={Users}
+            iconColorClass="text-indigo-400"
+            iconBgClass="bg-indigo-500/10"
+            title="Local User Management"
+            subtitle="Manage project-scoped credentials for OIDC integration"
+            headerRight={
+                canCreateLocalUser ? (
+                    <button
+                        type="button"
+                        onClick={() => setIsCreateOpen(true)}
+                        className="dxc-btn-primary px-3.5 py-1.5 text-sm flex items-center gap-2"
+                    >
+                        <UserPlus size={15} />
+                        Add Local User
+                    </button>
+                ) : null
+            }
+        >
+            {loadingUsers ? (
+                <div className="text-center py-8 text-slate-500 text-sm">
+                    Loading users...
+                </div>
+            ) : projectUsers.length === 0 ? (
+                <div className="text-center py-8 text-slate-500 text-sm">
+                    No local users configured for this project.
+                </div>
+            ) : (
+                <div className="overflow-x-auto">
+                    <table className="dxc-table">
+                        <thead>
+                            <tr>
+                                <th className="dxc-table-th">Username</th>
+                                <th className="dxc-table-th">Email Address</th>
+                                <th className="dxc-table-th text-right">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {projectUsers.map((usr) => (
+                                <tr key={usr.id} className="dxc-table-tr">
+                                    <td className="dxc-table-td font-medium">{usr.username}</td>
+                                    <td className="dxc-table-td">{usr.email || '—'}</td>
+                                    <td className="dxc-table-td text-right">
+                                        <div className="inline-flex items-center gap-1">
+                                            {canUpdateLocalUser && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setEditItem(usr)}
+                                                    className="dxc-btn-icon-sm"
+                                                    title="Edit user"
+                                                    aria-label="Edit user"
+                                                >
+                                                    <Edit size={15} />
+                                                </button>
+                                            )}
+                                            {canDeleteLocalUser && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setDeleteItem(usr)}
+                                                    className="dxc-btn-icon-sm-danger"
+                                                    title="Delete user"
+                                                    aria-label="Delete user"
+                                                >
+                                                    <Trash2 size={15} />
+                                                </button>
+                                            )}
+                                        </div>
+                                    </td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            )}
+        </PanelCard>
+    ) : null;
+
     return (
-        <div className="space-y-8 animate-in fade-in duration-500">
+        <div className="space-y-5 animate-in fade-in duration-500">
             <ServiceDetailHeader
                 icon={Monitor}
                 iconClassName="text-indigo-400"
@@ -427,363 +883,71 @@ const ServiceView = ({
                 </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-7 gap-6">
-                {resourceCards.map((card, i) => {
-                    const Icon = card.icon;
-                    return (
-                        <div key={i} className="dxc-card p-6 flex flex-col gap-4">
-                            <div className="flex items-center gap-4">
-                                <div className={`p-4 rounded-xl ${card.bg} ${card.color}`}>
-                                    <Icon size={24} />
-                                </div>
-                                <h3 className="text-xl font-bold text-slate-900 dark:text-white uppercase tracking-wider">{card.name}</h3>
-                            </div>
-                            <div className="mt-2 text-center bg-slate-50 dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
-                                <p className="text-4xl font-bold text-slate-900 dark:text-white mb-1">{card.count}</p>
-                                <p className="text-xs font-bold uppercase tracking-widest text-slate-400">Instances Deployed</p>
-                            </div>
-                        </div>
-                    );
-                })}
-            </div>
+            <ServiceViewTabs
+                darkMode={darkMode}
+                tabs={[
+                    {
+                        id: 'overview',
+                        label: 'Overview',
+                        content: overviewTabContent,
+                    },
+                    {
+                        id: 'ingress',
+                        label: 'Ingress',
+                        content: ingressTabContent,
+                    },
+                    {
+                        id: 'certificates',
+                        label: 'Certificates',
+                        hidden: !certData,
+                        content: certificatesTabContent,
+                    },
+                    {
+                        id: 'users',
+                        label: 'Local Users',
+                        hidden: !enableDex,
+                        content: localUsersTabContent,
+                    },
+                    {
+                        id: 'configure',
+                        label: 'Configuration',
+                        hidden: !canUpdateProject,
+                        content: (
+                            <ConfigurationTab
+                                darkMode={darkMode}
+                                entityPath="/projects"
+                                initialData={selectedProject}
+                                onSuccess={async () => {
+                                    await fetchProjects?.();
+                                    await handleRefresh();
+                                }}
+                            />
+                        ),
+                    },
+                    {
+                        id: 'admin',
+                        label: 'Administrative',
+                        hidden: !canDeleteProject,
+                        content: (
+                            <AdministrativeTab
+                                darkMode={darkMode}
+                                resourceName={selectedProject.name}
+                                isActive={false}
+                                onDelete={async (confirmName) => {
+                                    await deleteProject(selectedProjectId, confirmName);
+                                    onBack();
+                                }}
+                                deleteTitle="Delete Project"
+                                deleteButtonText="Delete Project"
+                                deleteModalTitle="Confirm Deletion"
+                                deleteWarningText="Permanently delete this project and all associated configurations. This action cannot be undone."
+                            />
+                        ),
+                    },
+                ]}
+            />
 
-            {/* Project Integrations Status */}
-            {(() => {
-                const hasSyncState = Boolean(
-                    syncState &&
-                    syncState.total > 0
-                );
-                const syncStatus = syncState?.status;
-                const isSyncProgressExpanded =
-                    syncAccordionExpanded !== null
-                        ? syncAccordionExpanded
-                        : syncStatus !== 'completed';
-                const completedCount = syncState?.completed || 0;
-                const totalCount = syncState?.total || PROJECT_INTEGRATIONS_CONFIG.length;
-                const progressPercent = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
-                const runningTasks = Object.values(syncTasks).filter(t => t.status === 'running');
-
-                return (
-                    <div
-                        id="project-integrations-widget"
-                        className="dxc-card p-8 space-y-6 animate-in slide-in-from-bottom duration-700"
-                    >
-                        <div className="flex flex-wrap items-center justify-between gap-4">
-                            <div className="flex items-center gap-4">
-                                <div className="dxc-icon-box text-indigo-500">
-                                    <Activity size={24} />
-                                </div>
-                                <div>
-                                    <h3 className="text-2xl font-bold text-slate-900 dark:text-white">Project Integrations</h3>
-                                    <p className="text-sm text-slate-500 font-medium uppercase tracking-tight">
-                                        Namespace, ArgoCD, certificate issuers, and ingress gateway status
-                                    </p>
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* Persistent Sync Progress Bar (Collapsible Accordion) */}
-                        {hasSyncState && (
-                            <div
-                                id="project-integrations-sync-progress"
-                                className="p-4 bg-slate-50 dark:bg-slate-800/90 rounded-xl border border-slate-200 dark:border-slate-700 space-y-3"
-                            >
-                                <div
-                                    role="button"
-                                    tabIndex={0}
-                                    id="project-integrations-sync-accordion-toggle"
-                                    onClick={() =>
-                                        setSyncAccordionExpanded(!isSyncProgressExpanded)
-                                    }
-                                    onKeyDown={(e) => {
-                                        if (e.key === 'Enter' || e.key === ' ') {
-                                            e.preventDefault();
-                                            setSyncAccordionExpanded(!isSyncProgressExpanded);
-                                        }
-                                    }}
-                                    aria-expanded={isSyncProgressExpanded}
-                                    className="flex flex-wrap items-center justify-between gap-2 cursor-pointer select-none"
-                                >
-                                    <div className="flex items-center gap-2">
-                                        {syncState.status === 'in_progress' && (
-                                            <Loader2 size={16} className="text-indigo-500 animate-spin" />
-                                        )}
-                                        {syncState.status === 'completed' && (
-                                            <CheckCircle2 size={16} className="text-green-500" />
-                                        )}
-                                        {syncState.status === 'error' && (
-                                            <AlertCircle size={16} className="text-red-500" />
-                                        )}
-                                        <span className="text-sm font-bold text-slate-800 dark:text-slate-100">
-                                            {syncState.status === 'in_progress'
-                                                ? runningTasks.length > 0
-                                                    ? `Syncing: ${runningTasks.map(t => t.label).join(', ')}`
-                                                    : 'Preparing project integration tasks...'
-                                                : syncState.status === 'completed'
-                                                    ? 'All project integrations synced'
-                                                    : 'Project integrations sync completed with errors'}
-                                        </span>
-                                    </div>
-                                    <div className="flex items-center gap-3">
-                                        {syncState.status === 'in_progress' && (
-                                            <button
-                                                type="button"
-                                                id="resume-sync-project-integrations-btn"
-                                                onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    handleResumeSyncIntegrations();
-                                                }}
-                                                disabled={isResuming}
-                                                title="Resume any interrupted sync tasks"
-                                                className="dxc-btn-secondary py-1 px-2.5 text-[11px] flex items-center gap-1 disabled:opacity-60"
-                                            >
-                                                <RefreshCw size={12} className={isResuming ? "animate-spin" : ""} />
-                                                {isResuming ? 'RESUMING...' : 'RESUME'}
-                                            </button>
-                                        )}
-                                        <span className="text-xs font-mono font-bold text-slate-500 dark:text-slate-400">
-                                            {completedCount}/{totalCount} ({progressPercent}%)
-                                        </span>
-                                        <ChevronDown
-                                            size={16}
-                                            className={cn(
-                                                "text-slate-400 transition-transform duration-200",
-                                                isSyncProgressExpanded ? "rotate-180" : ""
-                                            )}
-                                        />
-                                    </div>
-                                </div>
-
-                                {isSyncProgressExpanded && (
-                                    <>
-                                        <div className="h-2.5 w-full bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
-                                            <div
-                                                className={cn(
-                                                    "h-full transition-all duration-500 rounded-full",
-                                                    syncState.status === 'error'
-                                                        ? 'bg-red-500'
-                                                        : syncState.status === 'completed'
-                                                            ? 'bg-green-500'
-                                                            : 'bg-indigo-500'
-                                                )}
-                                                style={{ width: `${progressPercent}%` }}
-                                            />
-                                        </div>
-
-                                        <div className="flex flex-wrap gap-2 pt-1">
-                                            {PROJECT_INTEGRATIONS_CONFIG.map(({ key, name }) => {
-                                                const task = syncTasks[key];
-                                                if (!task) return null;
-                                                return (
-                                                    <button
-                                                        type="button"
-                                                        key={key}
-                                                        id={`project-sync-task-chip-${key}`}
-                                                        onClick={() => {
-                                                            shouldAutoScrollRef.current = true;
-                                                            setSelectedSyncTaskRef({ key, name });
-                                                        }}
-                                                        title="Click to view task details & logs"
-                                                        className={cn(
-                                                            "px-2.5 py-1 rounded-lg text-[11px] font-semibold border flex items-center gap-1.5 transition-all cursor-pointer hover:brightness-95 dark:hover:brightness-110",
-                                                            task.status === 'completed' && "bg-green-500/10 border-green-500/20 text-green-600 dark:text-green-400",
-                                                            task.status === 'running' && "bg-indigo-500/10 border-indigo-500/20 text-indigo-600 dark:text-indigo-400",
-                                                            task.status === 'failed' && "bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-400 underline decoration-red-400/50 underline-offset-2",
-                                                            task.status === 'pending' && "bg-slate-100 dark:bg-slate-700/50 border-slate-200 dark:border-slate-600 text-slate-500 dark:text-slate-400"
-                                                        )}
-                                                    >
-                                                        {task.status === 'running' && <Loader2 size={11} className="animate-spin" />}
-                                                        {task.status === 'completed' && <CheckCircle2 size={11} />}
-                                                        {task.status === 'failed' && <AlertCircle size={11} />}
-                                                        {task.status === 'pending' && <Clock size={11} />}
-                                                        <span>{name}</span>
-                                                    </button>
-                                                );
-                                            })}
-                                        </div>
-                                    </>
-                                )}
-                            </div>
-                        )}
-
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                            {PROJECT_INTEGRATIONS_CONFIG.map((item) => {
-                                const info = projectState?.integrations_status?.[item.key];
-                                const status = info?.status || 'offline';
-                                const message = info?.message || (
-                                    item.requiresIngressDomain && !selectedProject.ingress_domain
-                                        ? 'Ingress domain not configured'
-                                        : 'Not installed'
-                                );
-                                const taskStatus = syncTasks[item.key]?.status;
-                                const isActiveIcon = status === 'online' || status === 'pending' || taskStatus === 'running';
-
-                                return (
-                                    <div
-                                        key={item.key}
-                                        id={`project-integration-${item.key}`}
-                                        className="flex flex-col justify-between gap-3 p-4 bg-slate-50/70 dark:bg-slate-800/80 rounded-xl border border-slate-200 dark:border-slate-700"
-                                    >
-                                        <div className="flex items-start justify-between gap-2">
-                                            <div className="flex items-center gap-3 min-w-0">
-                                                <div className={cn(
-                                                    "p-2 rounded-lg shrink-0",
-                                                    isActiveIcon ? "bg-indigo-500 text-white" : "bg-slate-200 dark:bg-slate-700 text-slate-400"
-                                                )}>
-                                                    {status === 'pending' || taskStatus === 'running' ? (
-                                                        <Loader2 size={16} className="animate-spin" />
-                                                    ) : (
-                                                        <Activity size={16} />
-                                                    )}
-                                                </div>
-                                                <div className="min-w-0">
-                                                    <p className="text-sm font-bold text-slate-700 dark:text-white truncate">{item.name}</p>
-                                                    <p className="text-[11px] font-mono text-slate-400 truncate">{item.resource}</p>
-                                                </div>
-                                            </div>
-                                            <IntegrationStatusBadge status={status} />
-                                        </div>
-                                        <p className="text-xs text-slate-500 dark:text-slate-400 truncate" title={message}>
-                                            {message}
-                                        </p>
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    </div>
-                );
-            })()}
-
-            {/* Envoy Gateway Integration */}
-            <div className="dxc-card p-8 space-y-6 animate-in slide-in-from-bottom duration-700">
-                <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-4">
-                        <div className="dxc-icon-box text-indigo-500">
-                            <Activity size={24} />
-                        </div>
-                        <div>
-                            <h3 className="text-2xl font-bold text-slate-900 dark:text-white">Envoy Gateway</h3>
-                            <p className="text-sm text-slate-500 font-medium uppercase tracking-tight">Ingress Gateway controller for project routing</p>
-                        </div>
-                    </div>
-                    {projectState?.ingress_ports && projectState.ingress_ports.length > 0 ? (
-                        <div className="flex items-center gap-3">
-                            <span className="text-sm font-bold bg-green-500/10 text-green-500 px-3 py-1.5 rounded-xl border border-green-500/20 flex items-center gap-1.5">
-                                <span className="w-2 h-2 rounded-full bg-green-500" />
-                                ACTIVE
-                            </span>
-                            <button
-                                onClick={handleDownloadCert}
-                                className="dxc-btn-secondary px-6 py-2.5 flex items-center gap-2"
-                                id="download-haproxy-cert-btn"
-                                title="Download HAProxy SSL PEM Certificate"
-                            >
-                                <Download size={16} />
-                                DOWNLOAD PEM CERT
-                            </button>
-                        </div>
-                    ) : (
-                        <span className="text-sm font-bold bg-slate-500/10 text-slate-500 px-3 py-1.5 rounded-xl border border-slate-500/20 flex items-center gap-1.5">
-                            <span className="w-2 h-2 rounded-full bg-slate-500" />
-                            INACTIVE
-                        </span>
-                    )}
-                </div>
-
-                {projectState?.ingress_ports && projectState.ingress_ports.length > 0 && (
-                    <div className="border-t border-slate-100 dark:border-slate-800/80 pt-6">
-                        <ExternalNetworkAccessBlock
-                            darkMode={darkMode}
-                            ports={projectState.ingress_ports.map(port => ({
-                                label: port.name,
-                                port: port.port,
-                                load_balancer_ips: port.load_balancer_ips || [],
-                                scheme: 'https'
-                            }))}
-                            guideTitle="DNS Ingress Domain Setup"
-                            guideText={`To route external traffic to your project, configure a CNAME or A record for your domain <strong>${selectedProject.ingress_domain}</strong> to point to the LoadBalancer IP/hostname.`}
-                        />
-                    </div>
-                )}
-            </div>
-
-            {/* Project Local Users Management */}
-            {enableDex && (
-                <div className="dxc-card p-8 space-y-8 animate-in slide-in-from-bottom duration-700">
-                    <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-4">
-                            <div className="dxc-icon-box text-indigo-500">
-                                <Users size={24} />
-                            </div>
-                            <div>
-                                <h3 className="text-2xl font-bold text-slate-900 dark:text-white">Local User Management</h3>
-                                <p className="text-sm text-slate-500 font-medium uppercase tracking-tight">Manage project-scoped credentials for OIDC integration</p>
-                            </div>
-                        </div>
-                        {canCreateLocalUser && (
-                            <button
-                                onClick={() => setIsCreateOpen(true)}
-                                className="dxc-btn-primary px-6 py-2.5 flex items-center gap-2"
-                            >
-                                <UserPlus size={16} />
-                                ADD LOCAL USER
-                            </button>
-                        )}
-                    </div>
-
-                    {loadingUsers ? (
-                        <div className="text-center py-8 text-slate-500">
-                            Loading users...
-                        </div>
-                    ) : projectUsers.length === 0 ? (
-                        <div className="text-center py-8 text-slate-500">
-                            No local users configured for this project.
-                        </div>
-                    ) : (
-                        <div className="overflow-x-auto">
-                            <table className="w-full text-left border-collapse">
-                                <thead>
-                                    <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-bold uppercase tracking-widest text-slate-400">
-                                        <th className="py-4 px-6">Username</th>
-                                        <th className="py-4 px-6">Email Address</th>
-                                        <th className="py-4 px-6 text-right">Actions</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {projectUsers.map(user => (
-                                        <tr key={user.id} className="border-b border-slate-100 dark:border-slate-800/50 hover:bg-slate-50 dark:hover:bg-slate-900/20 transition-colors">
-                                            <td className="py-4 px-6 font-semibold text-slate-900 dark:text-white">{user.username}</td>
-                                            <td className="py-4 px-6 text-slate-500 dark:text-slate-400">{user.email}</td>
-                                            <td className="py-4 px-6 text-right flex justify-end gap-2">
-                                                {canUpdateLocalUser && (
-                                                    <button
-                                                        onClick={() => setEditItem(user)}
-                                                        className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg text-slate-400 hover:text-blue-500 transition-colors"
-                                                        title="Edit User"
-                                                    >
-                                                        <Edit size={16} />
-                                                    </button>
-                                                )}
-                                                {canDeleteLocalUser && (
-                                                    <button
-                                                        onClick={() => setDeleteItem(user)}
-                                                        className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg text-slate-400 hover:text-rose-500 transition-colors"
-                                                        title="Delete User"
-                                                    >
-                                                        <Trash2 size={16} />
-                                                    </button>
-                                                )}
-                                            </td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
-                    )}
-                </div>
-            )}
-
-            {/* Create Modal */}
+            {/* Create Local User Modal */}
             <Modal
                 isOpen={isCreateOpen}
                 onClose={() => setIsCreateOpen(false)}
@@ -803,7 +967,7 @@ const ServiceView = ({
                 />
             </Modal>
 
-            {/* Edit Modal */}
+            {/* Edit Local User Modal */}
             <Modal
                 isOpen={!!editItem}
                 onClose={() => setEditItem(null)}
@@ -839,240 +1003,6 @@ const ServiceView = ({
                     message="Are you sure you want to delete this local user?"
                     darkMode={darkMode}
                 />
-            )}
-            {certData && (
-                <div className="dxc-card p-8 space-y-8 animate-in slide-in-from-bottom duration-700">
-                    <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-4">
-                            <div className="dxc-icon-box text-indigo-500">
-                                <Shield size={24} />
-                            </div>
-                            <div>
-                                <h3 className="text-2xl font-bold text-slate-900 dark:text-white">Cert Manager Resources</h3>
-                                <p className="text-sm text-slate-500 font-medium uppercase tracking-tight">Active Issuers & Issued Certificates</p>
-                            </div>
-                        </div>
-                        <button
-                            onClick={handleRefreshCertManager}
-                            disabled={refreshingCertManager}
-                            className="dxc-btn-secondary py-1.5 px-3 text-xs flex items-center gap-2"
-                            title="Refresh Certificates & Check Validity"
-                            id="refresh-cert-manager-btn"
-                        >
-                            <RefreshCw size={14} className={refreshingCertManager ? "animate-spin text-indigo-500" : ""} />
-                            REFRESH
-                        </button>
-                    </div>
-
-                    <div className="space-y-6">
-                        {(() => {
-                            const grouped = {};
-                            const issuers = certData.issuers || [];
-                            const certificates = certData.certificates || [];
-
-                            issuers.forEach(issuer => {
-                                grouped[`${issuer.kind}/${issuer.name}`] = {
-                                    issuer,
-                                    certs: []
-                                };
-                            });
-
-                            const orphanCerts = [];
-                            certificates.forEach(cert => {
-                                const key = `${cert.issuer_kind}/${cert.issuer_name}`;
-                                if (grouped[key]) {
-                                    grouped[key].certs.push(cert);
-                                } else {
-                                    orphanCerts.push(cert);
-                                }
-                            });
-
-                            const hasResources = issuers.length > 0 || certificates.length > 0;
-
-                            if (!hasResources) {
-                                return (
-                                    <div className="text-center py-8 text-slate-500">
-                                        No Cert Manager resources found in this project.
-                                    </div>
-                                );
-                            }
-
-                            return (
-                                <div className="grid grid-cols-1 gap-6">
-                                    {Object.entries(grouped).map(([key, group]) => (
-                                        <div key={key} className="bg-slate-50/50 dark:bg-slate-900/50 p-6 rounded-2xl border border-slate-200/50 dark:border-slate-800/50 space-y-4">
-                                            <div className="flex items-center justify-between">
-                                                <div className="flex items-center gap-3">
-                                                    <span className="text-xs font-bold uppercase tracking-wider px-2 py-0.5 bg-indigo-500/10 text-indigo-500 rounded">
-                                                        {group.issuer.kind}
-                                                    </span>
-                                                    <h4 className="text-lg font-bold text-slate-900 dark:text-white">{group.issuer.name}</h4>
-                                                    {group.issuer.namespace && (
-                                                        <span className="text-xs text-slate-400 font-mono">
-                                                            namespace: {group.issuer.namespace}
-                                                        </span>
-                                                    )}
-                                                </div>
-                                                <div className="flex items-center gap-3">
-                                                    <button
-                                                        onClick={() => handleDownloadIssuerCert(group.issuer.name, group.issuer.kind, group.issuer.namespace)}
-                                                        className="dxc-btn-secondary py-1 px-2.5 text-xs flex items-center gap-1.5"
-                                                        title="Download CA Certificate"
-                                                    >
-                                                        <Download size={12} />
-                                                        CA CERT
-                                                    </button>
-                                                    <div className="flex items-center gap-1.5">
-                                                        {group.issuer.status === 'Ready' ? (
-                                                            <CheckCircle2 size={16} className="text-green-500" />
-                                                        ) : (
-                                                            <AlertCircle size={16} className="text-red-500" />
-                                                        )}
-                                                        <span className={`text-xs font-bold uppercase tracking-wider ${group.issuer.status === 'Ready' ? 'text-green-500' : 'text-red-500'}`}>
-                                                            {group.issuer.status}
-                                                        </span>
-                                                    </div>
-                                                </div>
-                                            </div>
-
-                                            <div className="ml-2 pl-4 border-l border-slate-200 dark:border-slate-800 space-y-3">
-                                                <p className="text-xs font-bold uppercase tracking-widest text-slate-400">Issued Certificates ({group.certs.length})</p>
-                                                {group.certs.length === 0 ? (
-                                                    <p className="text-sm text-slate-500 italic">No certificates issued by this issuer.</p>
-                                                ) : (
-                                                    <div className="grid grid-cols-1 gap-2">
-                                                        {group.certs.map(cert => (
-                                                            <div key={cert.name} className="flex items-center justify-between p-3 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700">
-                                                                <div className="flex items-center gap-3">
-                                                                    <div className="p-2 rounded-lg bg-indigo-500/10 text-indigo-500">
-                                                                        <Key size={16} />
-                                                                    </div>
-                                                                    <div>
-                                                                        <span className="text-sm font-bold text-slate-700 dark:text-white">{cert.name}</span>
-                                                                        <div className="flex items-center gap-2 mt-0.5">
-                                                                            <span className="text-[10px] text-slate-400 font-mono">ns: {cert.namespace}</span>
-                                                                            {cert.secret_name && (
-                                                                                <span className="text-[10px] text-slate-400 font-mono">• secret: {cert.secret_name}</span>
-                                                                            )}
-                                                                        </div>
-                                                                    </div>
-                                                                </div>
-                                                                <div className="flex items-center gap-4">
-                                                                    <span
-                                                                        title={cert.status_reason || cert.status}
-                                                                        className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                                                                            cert.status === 'Ready'
-                                                                                ? 'bg-green-500/10 text-green-500'
-                                                                                : cert.status === 'Expired'
-                                                                                ? 'bg-amber-500/10 text-amber-500'
-                                                                                : 'bg-red-500/10 text-red-500'
-                                                                        }`}
-                                                                    >
-                                                                        {cert.status}
-                                                                    </span>
-                                                                    <div className="flex items-center gap-2">
-                                                                        <button
-                                                                            onClick={() => handleViewCertDetails(cert)}
-                                                                            className="dxc-btn-secondary py-1 px-2.5 text-xs flex items-center gap-1.5"
-                                                                            title="View Details"
-                                                                            id={`view-cert-details-${cert.name}`}
-                                                                        >
-                                                                            <Eye size={12} />
-                                                                            DETAILS
-                                                                        </button>
-                                                                        <button
-                                                                            onClick={() => handleRenewCert(cert)}
-                                                                            disabled={renewingCertName === cert.name}
-                                                                            className="dxc-btn-secondary py-1 px-2.5 text-xs flex items-center gap-1.5 disabled:opacity-50 text-indigo-500 hover:text-indigo-600 dark:text-indigo-400"
-                                                                            title="Renew Certificate"
-                                                                            id={`renew-cert-${cert.name}`}
-                                                                        >
-                                                                            <RefreshCw size={12} className={renewingCertName === cert.name ? "animate-spin" : ""} />
-                                                                            {renewingCertName === cert.name ? "RENEWING..." : "RENEW"}
-                                                                        </button>
-                                                                    </div>
-                                                                </div>
-                                                            </div>
-                                                        ))}
-                                                    </div>
-                                                )}
-                                            </div>
-                                        </div>
-                                    ))}
-
-                                    {orphanCerts.length > 0 && (
-                                        <div className="bg-slate-50/50 dark:bg-slate-900/50 p-6 rounded-2xl border border-slate-200/50 dark:border-slate-800/50 space-y-4">
-                                            <div className="flex items-center justify-between">
-                                                <div className="flex items-center gap-3">
-                                                    <span className="text-xs font-bold uppercase tracking-wider px-2 py-0.5 bg-yellow-500/10 text-yellow-500 rounded">
-                                                        External / Orphan
-                                                    </span>
-                                                    <h4 className="text-lg font-bold text-slate-900 dark:text-white">Other Certificates</h4>
-                                                </div>
-                                            </div>
-
-                                            <div className="ml-2 pl-4 border-l border-slate-200 dark:border-slate-800 space-y-3">
-                                                <div className="grid grid-cols-1 gap-2">
-                                                    {orphanCerts.map(cert => (
-                                                        <div key={cert.name} className="flex items-center justify-between p-3 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700">
-                                                            <div className="flex items-center gap-3">
-                                                                <div className="p-2 rounded-lg bg-indigo-500/10 text-indigo-500">
-                                                                    <Key size={16} />
-                                                                </div>
-                                                                <div>
-                                                                    <span className="text-sm font-bold text-slate-700 dark:text-white">{cert.name}</span>
-                                                                    <div className="flex items-center gap-2 mt-0.5">
-                                                                        <span className="text-[10px] text-slate-400 font-mono">ns: {cert.namespace}</span>
-                                                                        <span className="text-[10px] text-slate-400">• issuer: {cert.issuer_kind}/{cert.issuer_name}</span>
-                                                                    </div>
-                                                                </div>
-                                                            </div>
-                                                            <div className="flex items-center gap-4">
-                                                                <span
-                                                                    title={cert.status_reason || cert.status}
-                                                                    className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                                                                        cert.status === 'Ready'
-                                                                            ? 'bg-green-500/10 text-green-500'
-                                                                            : cert.status === 'Expired'
-                                                                            ? 'bg-amber-500/10 text-amber-500'
-                                                                            : 'bg-red-500/10 text-red-500'
-                                                                    }`}
-                                                                >
-                                                                    {cert.status}
-                                                                </span>
-                                                                <div className="flex items-center gap-2">
-                                                                    <button
-                                                                        onClick={() => handleViewCertDetails(cert)}
-                                                                        className="dxc-btn-secondary py-1 px-2.5 text-xs flex items-center gap-1.5"
-                                                                        title="View Details"
-                                                                        id={`view-orphan-cert-details-${cert.name}`}
-                                                                    >
-                                                                        <Eye size={12} />
-                                                                        DETAILS
-                                                                    </button>
-                                                                    <button
-                                                                        onClick={() => handleRenewCert(cert)}
-                                                                        disabled={renewingCertName === cert.name}
-                                                                        className="dxc-btn-secondary py-1 px-2.5 text-xs flex items-center gap-1.5 disabled:opacity-50 text-indigo-500 hover:text-indigo-600 dark:text-indigo-400"
-                                                                        title="Renew Certificate"
-                                                                        id={`renew-orphan-cert-${cert.name}`}
-                                                                    >
-                                                                        <RefreshCw size={12} className={renewingCertName === cert.name ? "animate-spin" : ""} />
-                                                                        {renewingCertName === cert.name ? "RENEWING..." : "RENEW"}
-                                                                    </button>
-                                                                </div>
-                                                            </div>
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            </div>
-                                        </div>
-                                    )}
-                                </div>
-                            );
-                        })()}
-                    </div>
-                </div>
             )}
 
             {selectedCert && (
