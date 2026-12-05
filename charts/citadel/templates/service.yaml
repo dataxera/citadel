@@ -16,3 +16,4 @@ spec:
       {{- end }}
   selector:
     {{- include "citadel.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: api

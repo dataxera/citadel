@@ -15,4 +15,28 @@ spec:
 
   storage:
     size: {{ .Values.postgresql.storage.size }}
+  {{- if and .Values.postgresql.backup.enabled .Values.postgresql.backup.destinationPath }}
+  backup:
+    barmanObjectStore:
+      destinationPath: {{ .Values.postgresql.backup.destinationPath | quote }}
+      {{- if .Values.postgresql.backup.endpointURL }}
+      endpointURL: {{ .Values.postgresql.backup.endpointURL | quote }}
+      {{- end }}
+      {{- if or .Values.postgresql.backup.s3Credentials.existingSecret (and .Values.postgresql.backup.s3Credentials.accessKeyId .Values.postgresql.backup.s3Credentials.secretAccessKey) }}
+      s3Credentials:
+        accessKeyId:
+          name: {{ .Values.postgresql.backup.s3Credentials.existingSecret | default (printf "%s-db-backup-s3" (include "citadel.fullname" .)) }}
+          key: {{ .Values.postgresql.backup.s3Credentials.accessKeyIdKey | default "ACCESS_KEY_ID" }}
+        secretAccessKey:
+          name: {{ .Values.postgresql.backup.s3Credentials.existingSecret | default (printf "%s-db-backup-s3" (include "citadel.fullname" .)) }}
+          key: {{ .Values.postgresql.backup.s3Credentials.secretAccessKeyKey | default "SECRET_ACCESS_KEY" }}
+      {{- end }}
+      {{- if and .Values.postgresql.backup.wal .Values.postgresql.backup.wal.compression }}
+      wal:
+        compression: {{ .Values.postgresql.backup.wal.compression }}
+      {{- end }}
+    {{- if .Values.postgresql.backup.retentionPolicy }}
+    retentionPolicy: {{ .Values.postgresql.backup.retentionPolicy | quote }}
+    {{- end }}
+  {{- end }}
 {{- end }}
