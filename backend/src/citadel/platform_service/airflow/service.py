@@ -49,6 +49,59 @@ class AirflowPlatformService(PlatformService[AirflowPlatform]):
         return ["admin_password", "fernet_key", "webserver_secret_key", "redis_password"]
 
     @classmethod
+    def fieldsets(cls) -> list[dict[str, Any]]:
+        """Return logical form fieldsets/tabs for Airflow configuration."""
+        return [
+            {
+                "id": "general",
+                "label": "General",
+                "description": "Cluster identity, project assignment, and general options.",
+                "order": 0,
+                "fields": ["project_id", "name", "title", "load_examples"],
+            },
+            {
+                "id": "resources",
+                "label": "Resources & Scaling",
+                "description": "CPU/memory allocations and Kubernetes placement.",
+                "order": 1,
+                "fields": [
+                    "cluster_role",
+                    "deployment_method",
+                    "cpu_request",
+                    "cpu_limit",
+                    "mem_request",
+                    "mem_limit",
+                ],
+            },
+            {
+                "id": "integrations",
+                "label": "Integrations & Storage",
+                "description": "Metadata database and S3 remote logging configuration.",
+                "order": 2,
+                "fields": ["platform_pgsql_id", "s3_storage_id", "logs_s3_bucket"],
+            },
+            {
+                "id": "dags",
+                "label": "DAGs Git-Sync",
+                "description": "Synchronize Airflow DAGs from a Git repository.",
+                "order": 3,
+                "fields": [
+                    "dags_git_sync_enabled",
+                    "git_repo_id",
+                    "dags_git_branch",
+                    "dags_git_subpath",
+                ],
+            },
+            {
+                "id": "access",
+                "label": "Access & Roles",
+                "description": "Map OIDC users or groups to Airflow roles.",
+                "order": 4,
+                "fields": ["auth_role_mapping"],
+            },
+        ]
+
+    @classmethod
     def widgets(cls) -> dict[str, Any]:
         return {
             **super().widgets(),

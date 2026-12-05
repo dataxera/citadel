@@ -43,12 +43,52 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
         return ["admin_password", "operator_password"]
 
     @classmethod
+    def fieldsets(cls) -> list[dict[str, Any]]:
+        """Return logical form fieldsets/tabs for Apache Doris configuration."""
+        return [
+            {
+                "id": "general",
+                "label": "General",
+                "description": "Cluster identity and project assignment.",
+                "order": 0,
+                "fields": ["project_id", "name", "title"],
+            },
+            {
+                "id": "resources",
+                "label": "Resources & Scaling",
+                "description": "Frontend (FE) and Backend (BE) replicas, CPU/memory, and placement.",
+                "order": 1,
+                "fields": [
+                    "cluster_role",
+                    "deployment_method",
+                    "fe_replicas",
+                    "be_replicas",
+                    "fe_cpu_request",
+                    "fe_cpu_limit",
+                    "fe_mem_request",
+                    "fe_mem_limit",
+                    "be_cpu_request",
+                    "be_cpu_limit",
+                    "be_mem_request",
+                    "be_mem_limit",
+                ],
+            },
+            {
+                "id": "storage",
+                "label": "Storage",
+                "description": "Persistent volume sizes for FE metadata and BE data.",
+                "order": 2,
+                "fields": ["fe_storage_size", "be_storage_size"],
+            },
+        ]
+
+    @classmethod
     def widgets(cls) -> dict[str, Any]:
         """Returns the DynamicForm widgets configuration for UI fields."""
         return {
             **super().widgets(),
             "fe_replicas": {
-                "order": 5,
+                "order": 8,
                 "type": "range",
                 "min": 1,
                 "max": 9,
@@ -56,7 +96,7 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
                 "label": "FE Replicas",
             },
             "be_replicas": {
-                "order": 6,
+                "order": 9,
                 "type": "range",
                 "min": 1,
                 "max": 16,
@@ -64,11 +104,11 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
                 "label": "BE Replicas",
             },
             "fe_storage_size": {
-                "order": 7,
+                "order": 20,
                 "label": "FE Storage Size (Meta)",
             },
             "be_storage_size": {
-                "order": 8,
+                "order": 21,
                 "label": "BE Storage Size (Data)",
             },
             "fe_cpu_request": {

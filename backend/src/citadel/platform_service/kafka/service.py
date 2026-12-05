@@ -35,6 +35,48 @@ class KafkaPlatformService(PlatformService[KafkaPlatform]):
 
 
     @classmethod
+    def fieldsets(cls) -> list[dict[str, Any]]:
+        """Return logical form fieldsets/tabs for Apache Kafka configuration."""
+        return [
+            {
+                "id": "general",
+                "label": "General",
+                "description": "Cluster identity and project assignment.",
+                "order": 0,
+                "fields": ["project_id", "name", "title"],
+            },
+            {
+                "id": "resources",
+                "label": "Resources & Scaling",
+                "description": "Broker replicas, CPU/memory allocations, and Kubernetes placement.",
+                "order": 1,
+                "fields": [
+                    "cluster_role",
+                    "deployment_method",
+                    "replica_count",
+                    "cpu_request",
+                    "cpu_limit",
+                    "mem_request",
+                    "mem_limit",
+                ],
+            },
+            {
+                "id": "storage",
+                "label": "Storage",
+                "description": "Persistent volume size for Kafka log segments.",
+                "order": 2,
+                "fields": ["storage_size"],
+            },
+            {
+                "id": "networking",
+                "label": "Networking & Properties",
+                "description": "External LoadBalancer exposure and additional broker properties.",
+                "order": 3,
+                "fields": ["enable_loadbalancer", "additional_properties"],
+            },
+        ]
+
+    @classmethod
     def widgets(cls) -> dict[str, Any]:
         """Provides UI configuration widgets for metadata rendering."""
         return {

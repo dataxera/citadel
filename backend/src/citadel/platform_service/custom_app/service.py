@@ -35,6 +35,55 @@ class CustomAppPlatformService(PlatformService[CustomAppPlatform]):
         return "/platform/custom-app"
 
     @classmethod
+    def fieldsets(cls) -> list[dict[str, Any]]:
+        """Return logical form fieldsets/tabs for Custom App configuration."""
+        return [
+            {
+                "id": "general",
+                "label": "General",
+                "description": "Application identity, container image, and startup command.",
+                "order": 0,
+                "fields": [
+                    "project_id",
+                    "name",
+                    "title",
+                    "container_url",
+                    "command",
+                    "args",
+                ],
+            },
+            {
+                "id": "resources",
+                "label": "Resources & Scaling",
+                "description": "Replica count, CPU/memory allocations, and Kubernetes placement.",
+                "order": 1,
+                "fields": [
+                    "cluster_role",
+                    "deployment_method",
+                    "replicas",
+                    "cpu_request",
+                    "cpu_limit",
+                    "mem_request",
+                    "mem_limit",
+                ],
+            },
+            {
+                "id": "environment",
+                "label": "Environment",
+                "description": "Plain and secret environment variables injected into the container.",
+                "order": 2,
+                "fields": ["env_vars", "env_secrets"],
+            },
+            {
+                "id": "networking",
+                "label": "Networking",
+                "description": "HTTP ingress port and LoadBalancer port mappings.",
+                "order": 3,
+                "fields": ["http_port", "enable_load_balancer", "load_balancer_ports"],
+            },
+        ]
+
+    @classmethod
     def widgets(cls) -> dict[str, Any]:
         """Return DynamicForm widget configuration for CustomAppPlatform fields."""
         return {

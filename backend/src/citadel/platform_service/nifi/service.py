@@ -34,6 +34,48 @@ class NifiPlatformService(PlatformService[NifiPlatform]):
 
 
     @classmethod
+    def fieldsets(cls) -> list[dict[str, Any]]:
+        """Return logical form fieldsets/tabs for Apache NiFi configuration."""
+        return [
+            {
+                "id": "general",
+                "label": "General",
+                "description": "Cluster identity and project assignment.",
+                "order": 0,
+                "fields": ["project_id", "name", "title"],
+            },
+            {
+                "id": "resources",
+                "label": "Resources & Scaling",
+                "description": "Replica count, CPU/memory allocations, and Kubernetes placement.",
+                "order": 1,
+                "fields": [
+                    "cluster_role",
+                    "deployment_method",
+                    "replica_count",
+                    "cpu_request",
+                    "cpu_limit",
+                    "mem_request",
+                    "mem_limit",
+                ],
+            },
+            {
+                "id": "storage",
+                "label": "Storage",
+                "description": "Persistent volume size for NiFi repositories.",
+                "order": 2,
+                "fields": ["storage_size"],
+            },
+            {
+                "id": "access",
+                "label": "Access & Properties",
+                "description": "OIDC role mapping and additional NiFi properties.",
+                "order": 3,
+                "fields": ["auth_role_mapping", "additional_properties"],
+            },
+        ]
+
+    @classmethod
     def widgets(cls) -> dict[str, Any]:
         """Returns the DynamicForm widgets configuration for UI fields."""
         return {

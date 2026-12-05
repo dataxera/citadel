@@ -49,6 +49,58 @@ class SupersetPlatformService(PlatformService[SupersetPlatform]):
         return ["admin_password", "superset_secret_key"]
 
     @classmethod
+    def fieldsets(cls) -> list[dict[str, Any]]:
+        """Return logical form fieldsets/tabs for Superset configuration."""
+        return [
+            {
+                "id": "general",
+                "label": "General",
+                "description": "Instance identity, project assignment, and feature toggles.",
+                "order": 0,
+                "fields": [
+                    "project_id",
+                    "name",
+                    "title",
+                    "sqllab_enabled",
+                    "load_examples",
+                ],
+            },
+            {
+                "id": "resources",
+                "label": "Resources & Scaling",
+                "description": "CPU/memory allocations and Kubernetes placement.",
+                "order": 1,
+                "fields": [
+                    "cluster_role",
+                    "deployment_method",
+                    "cpu_request",
+                    "cpu_limit",
+                    "mem_request",
+                    "mem_limit",
+                ],
+            },
+            {
+                "id": "integrations",
+                "label": "Data Sources & Platforms",
+                "description": "Metadata database and connected analytical engines.",
+                "order": 2,
+                "fields": [
+                    "platform_pgsql_id",
+                    "database_source_ids",
+                    "trino_ids",
+                    "doris_ids",
+                ],
+            },
+            {
+                "id": "access",
+                "label": "Access & Roles",
+                "description": "Map OIDC users or groups to Superset roles.",
+                "order": 3,
+                "fields": ["auth_role_mapping"],
+            },
+        ]
+
+    @classmethod
     def widgets(cls) -> dict[str, Any]:
         return {
             **super().widgets(),
