@@ -295,6 +295,84 @@ async def test_data_platform_task_waits_for_dependencies_and_skips_completed(
 
 
 @pytest.mark.asyncio
+async def test_data_platform_task_tolerates_transient_dependency_error_before_trino(
+    client: TestClient, test_project: dict
+):
+    """Transient dependency error states (e.g. ArgoCD Health: Missing) do not immediately abort Trino."""
+    from citadel.platform_service.base import PlatformService
+    from citadel.platform_service.hive_metastore.model import HiveMetastorePlatform
+    from citadel.tasks.data_platform_tasks import _run_deploy_data_platform
+    from citadel.tasks.resiliency import clear_memory_locks
+
+    clear_memory_locks()
+
+    resp = client.post(
+        "/api/v1/fleet/_provision-blueprint",
+        json={
+            "blueprint_id": "lakehouse-starter",
+            "project_id": test_project["id"],
+            "name_prefix": "transienterr",
+            "size_preset": "dev",
+            "deploy_immediately": False,
+        },
+    )
+    assert resp.status_code == 200
+    payload = resp.json()["data"]
+    dp_id = payload["data_platform_id"]
+    services_by_key = {s["step_key"]: s for s in payload["services"]}
+
+    deployed_names: list[str] = []
+    hms_poll_count = 0
+
+    async def fake_deploy(self_svc, model):
+        deployed_names.append(model.name)
+        state = await self_svc.platform_state(model)
+        if not state:
+            state = self_svc.state_model(
+                platform_id=model.id,
+                status="pending" if isinstance(model, HiveMetastorePlatform) else "online",
+                active=True,
+            )
+            self_svc.session.add(state)
+        else:
+            state.status = "pending" if isinstance(model, HiveMetastorePlatform) else "online"
+            state.active = True
+        await self_svc.session.flush()
+
+    async def fake_poll_status(self_svc, model):
+        nonlocal hms_poll_count
+        state = await self_svc.platform_state(model)
+        if (
+            isinstance(model, HiveMetastorePlatform)
+            and model.id == services_by_key["hms"]["id"]
+            and state
+        ):
+            hms_poll_count += 1
+            if hms_poll_count <= 2:
+                state.status = "error"
+                state.message = "Sync: OutOfSync, Health: Missing"
+            else:
+                state.status = "online"
+                state.active = True
+                state.message = "Sync: Synced, Health: Healthy"
+            await self_svc.session.flush()
+
+    with (
+        patch.object(PlatformService, "deploy", new=fake_deploy),
+        patch.object(PlatformService, "poll_status", new=fake_poll_status),
+    ):
+        await _run_deploy_data_platform(dp_id, poll_interval=0.01, wait_timeout=5.0)
+
+    assert hms_poll_count >= 3
+    assert "transienterr-trino" in deployed_names
+
+    engine = _get_sync_engine()
+    with Session(engine) as session:
+        dp = session.exec(select(DataPlatform).where(DataPlatform.id == dp_id)).one()
+        assert dp.deploy_state["status"] == "completed"
+
+
+@pytest.mark.asyncio
 async def test_recover_stuck_data_platform_deploy_tasks(
     client: TestClient, test_project: dict
 ):

@@ -62,7 +62,7 @@ class HiveMetastorePoller:
 
                 if health_status == "Healthy":
                     status = "online"
-                elif health_status in ["Progressing", "Pending"]:
+                elif health_status in ["Progressing", "Pending", "Missing", "Unknown"]:
                     status = "pending"
                 else:
                     status = "error"

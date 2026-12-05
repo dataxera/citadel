@@ -113,6 +113,8 @@ async def _wait_for_upstream_dependencies(
 
     deadline = asyncio.get_running_loop().time() + wait_timeout
     req = _make_worker_request()
+    consecutive_errors: dict[str, int] = {}
+    max_consecutive_errors = 6
 
     while True:
         all_ready = True
@@ -132,16 +134,31 @@ async def _wait_for_upstream_dependencies(
                 if not model:
                     return False, f"Dependency {dep_label} no longer exists"
 
-                await svc.poll_status(model)
+                try:
+                    await svc.poll_status(model)
+                except Exception as poll_exc:
+                    logger.warning(f"Transient poll error for dependency {dep_label}: {poll_exc}")
                 state = await svc.platform_state(model)
                 dep_status = state.status if state else None
+                dep_active = bool(getattr(state, "active", False)) if state else False
                 dep_msg = state.message if state else None
                 await session.commit()
 
                 if dep_status == "error":
-                    return False, f"Dependency {dep_label} entered error state: {dep_msg or 'unknown error'}"
+                    # Treat initial ArgoCD Missing/Unknown states or brief startup errors as transient
+                    is_reconciling = bool(
+                        dep_msg and ("Health: Missing" in dep_msg or "Health: Unknown" in dep_msg)
+                    )
+                    err_count = consecutive_errors.get(dep_label, 0) + 1
+                    consecutive_errors[dep_label] = err_count
+                    if not is_reconciling and err_count >= max_consecutive_errors:
+                        return False, f"Dependency {dep_label} entered error state: {dep_msg or 'unknown error'}"
+                    all_ready = False
+                    waiting_labels.append(dep_label)
+                    continue
 
-                if dep_status != "online":
+                consecutive_errors.pop(dep_label, None)
+                if dep_status != "online" or not dep_active:
                     all_ready = False
                     waiting_labels.append(dep_label)
 
@@ -169,7 +186,7 @@ async def _wait_for_upstream_dependencies(
 async def _run_deploy_data_platform(
     data_platform_id: int,
     poll_interval: float = 5.0,
-    wait_timeout: float = 300.0,
+    wait_timeout: float = 600.0,
 ) -> None:
     """Execute dependency-ordered deployment for a DataPlatform with resiliency locking."""
     lock = _lock_key(data_platform_id)
@@ -180,13 +197,23 @@ async def _run_deploy_data_platform(
     engine = get_engine()
 
     async def _execute() -> None:
-        async with AsyncSession(engine) as session:
-            suite = await session.get(DataPlatform, data_platform_id)
-            if not suite:
-                return
-            services = list(suite.services or [])
-            blueprint_id = suite.blueprint_id
-            existing_state = dict(suite.deploy_state or {})
+        suite = None
+        for attempt in range(10):
+            async with AsyncSession(engine) as session:
+                suite = await session.get(DataPlatform, data_platform_id)
+                if suite:
+                    services = list(suite.services or [])
+                    blueprint_id = suite.blueprint_id
+                    existing_state = dict(suite.deploy_state or {})
+                    break
+            if attempt < 9:
+                await asyncio.sleep(0.5)
+
+        if not suite:
+            logger.warning(
+                f"DataPlatform {data_platform_id} not found after waiting for commit; skipping deploy"
+            )
+            return
 
         if existing_state.get("status") == "completed":
             return

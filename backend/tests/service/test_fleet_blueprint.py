@@ -121,6 +121,7 @@ def test_provision_blueprint_lakehouse_wires_fks_and_deploys(
     mock_send_task.assert_called_once_with(
         "citadel.tasks.data_platform_tasks.deploy_data_platform_task",
         args=[data["data_platform_id"]],
+        countdown=1,
     )
 
     pg_hms_id, hms_id, trino_id, pg_superset_id, superset_id = [s["id"] for s in services]
@@ -224,6 +225,32 @@ def test_provision_blueprint_name_conflict_returns_409(
     )
     assert resp.status_code == 409
     assert "taken-hms" in resp.json()["detail"]
+
+
+def test_provision_blueprint_ignores_mismatched_x_project_id_header(
+    client: TestClient, test_project: dict
+):
+    """Services and DataPlatform must use payload.project_id even when X-Project-ID header differs."""
+    mismatched_header_project_id = test_project["id"] + 9999
+    resp = client.post(
+        "/api/v1/fleet/_provision-blueprint",
+        headers={"X-Project-ID": str(mismatched_header_project_id)},
+        json={
+            "blueprint_id": "pgsql-starter",
+            "project_id": test_project["id"],
+            "name_prefix": "hdrtest",
+            "size_preset": "dev",
+            "deploy_immediately": False,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()["data"]
+    pg_id = data["services"][0]["id"]
+
+    engine = _get_sync_engine()
+    with Session(engine) as session:
+        pg = session.exec(select(PgSqlPlatform).where(PgSqlPlatform.id == pg_id)).one()
+        assert pg.project_id == test_project["id"]
 
     with Session(engine) as session:
         pgs = session.exec(

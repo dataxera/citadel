@@ -152,6 +152,8 @@ async def provision_blueprint(
     for step in blueprint.steps:
         service_cls = PLATFORM_SERVICE_MAP[step.service_key]
         svc = service_cls(request, session)
+        # Ensure services are always bound to payload.project_id, never overridden by a stale X-Project-ID header
+        svc.get_project_id = lambda pid=payload.project_id: pid
         model_cls = service_cls.model_class()
 
         step_data: dict[str, Any] = {
@@ -204,6 +206,7 @@ async def provision_blueprint(
         celery_app.send_task(
             "citadel.tasks.data_platform_tasks.deploy_data_platform_task",
             args=[dp_id],
+            countdown=1,
         )
 
     return {

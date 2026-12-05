@@ -3,13 +3,12 @@ SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 SPDX-License-Identifier: AGPLv3+
 */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
 import {
     AlertCircle,
     ArrowLeft,
     ArrowRight,
-    Briefcase,
     CheckCircle2,
     Cpu,
     ExternalLink,
@@ -18,13 +17,17 @@ import {
     Loader2,
     Rocket,
     Search,
-    Server,
     Sparkles,
 } from 'lucide-react';
 import apiClient from '../../services/api';
 import PageLayout from '../../components/PageLayout';
+import SyncProgressAccordion from '../../components/SyncProgressAccordion';
 import WizardStepper from '../../components/WizardStepper';
+import { useK8sClusters, useLdapConfigs, useProjects, useSmtpConfigs, useStacks } from '../../hooks/useResources';
+import { useVisibilityPolling } from '../../hooks/useStatePolling';
+import { useNotification } from '../../providers/NotificationProvider';
 import { cn } from '../../utils/cn';
+import ProjectSetupStep from './ProjectSetupStep';
 
 const WIZARD_STEPS = [
     { id: 1, label: 'Choose Blueprint' },
@@ -34,11 +37,52 @@ const WIZARD_STEPS = [
 ];
 
 /**
- * Multi-step Quickstart Blueprint Wizard for deploying a starter data platform in one click.
+ * Multi-step Quickstart Blueprint Wizard for deploying a starter data platform in one click,
+ * with inline project, Kubernetes cluster, and optional LDAP setup when creating a new project.
  */
 const BlueprintWizardPage = () => {
     const navigate = useNavigate();
-    const { selectedProject, projects = [], refreshProjects } = useOutletContext() || {};
+    const outletContext = useOutletContext() || {};
+    const { darkMode, selectedProject, setSelectedProject, refreshProjects } = outletContext;
+    const { showSuccess, showError } = useNotification();
+
+    const {
+        clusters,
+        fetchClusters,
+        getClusterState,
+        executeAction: executeClusterAction,
+    } = useK8sClusters();
+    const {
+        configs: ldapConfigs,
+        loading: loadingLdap,
+        fetchConfigs: fetchLdapConfigs,
+    } = useLdapConfigs();
+    const {
+        configs: smtpConfigs,
+        loading: loadingSmtp,
+        fetchConfigs: fetchSmtpConfigs,
+    } = useSmtpConfigs();
+    const {
+        stacks,
+    } = useStacks();
+    const {
+        projects: hookProjects,
+        fetchProjects: fetchHookProjects,
+        getProjectState,
+        executeAction: executeProjectAction,
+    } = useProjects();
+
+    const projects = useMemo(
+        () => (outletContext.projects && outletContext.projects.length > 0 ? outletContext.projects : hookProjects),
+        [outletContext.projects, hookProjects]
+    );
+
+    const refreshAllProjects = useCallback(async () => {
+        await Promise.all([
+            refreshProjects?.(),
+            fetchHookProjects?.(),
+        ]);
+    }, [refreshProjects, fetchHookProjects]);
 
     const [currentStep, setCurrentStep] = useState(1);
     const [blueprints, setBlueprints] = useState([]);
@@ -48,9 +92,33 @@ const BlueprintWizardPage = () => {
     const [selectedCategory, setSelectedCategory] = useState('all');
 
     const [selectedBlueprintId, setSelectedBlueprintId] = useState('pgsql-starter');
+    const [createStage, setCreateStage] = useState('basics');
+    const [projectBasics, setProjectBasics] = useState({
+        name: '',
+        title: '',
+        k8s_namespace: '',
+        ingress_domain: '',
+        description: '',
+    });
+    const [selectedClusterId, setSelectedClusterId] = useState('');
+    const [clusterStatesById, setClusterStatesById] = useState({});
+    const [loadingClusterState, setLoadingClusterState] = useState(false);
+    const [syncingCluster, setSyncingCluster] = useState(false);
+    const [resumingClusterSync, setResumingClusterSync] = useState(false);
+
+    const clusterState = selectedClusterId ? clusterStatesById[String(selectedClusterId)] || null : null;
+
+    const [selectedLdapId, setSelectedLdapId] = useState('');
+    const [selectedSmtpId, setSelectedSmtpId] = useState('');
+    const [selectedStackId, setSelectedStackId] = useState('');
+
     const [targetProjectId, setTargetProjectId] = useState(() =>
         selectedProject?.id ? String(selectedProject.id) : projects[0]?.id ? String(projects[0].id) : ''
     );
+    const [projectState, setProjectState] = useState(null);
+    const [syncingProject, setSyncingProject] = useState(false);
+    const [resumingProjectSync, setResumingProjectSync] = useState(false);
+
     const [namePrefix, setNamePrefix] = useState(
         () => `starter-${Math.random().toString(36).slice(2, 6)}`
     );
@@ -60,10 +128,24 @@ const BlueprintWizardPage = () => {
     const [provisioning, setProvisioning] = useState(false);
     const [provisionError, setProvisionError] = useState(null);
     const [provisionResult, setProvisionResult] = useState(null);
+    const [platformStatus, setPlatformStatus] = useState(null);
+    const [resumingDeploy, setResumingDeploy] = useState(false);
 
     useEffect(() => {
         refreshProjects?.();
     }, [refreshProjects]);
+
+    useEffect(() => {
+        if (!selectedClusterId && clusters.length > 0) {
+            setSelectedClusterId(String(clusters[0].id));
+        }
+    }, [clusters, selectedClusterId]);
+
+    useEffect(() => {
+        if (!selectedStackId && stacks.length > 0) {
+            setSelectedStackId(String(stacks[0].id));
+        }
+    }, [stacks, selectedStackId]);
 
     useEffect(() => {
         if (!targetProjectId && projects.length > 0) {
@@ -99,6 +181,117 @@ const BlueprintWizardPage = () => {
         };
     }, [selectedBlueprintId]);
 
+    const pollSelectedClusterState = useCallback(() => {
+        if (!selectedClusterId || !getClusterState) return;
+        const clusterKey = String(selectedClusterId);
+        setLoadingClusterState(true);
+        getClusterState(selectedClusterId)
+            .then((state) => {
+                setClusterStatesById((prev) => ({ ...prev, [clusterKey]: state }));
+            })
+            .catch(console.error)
+            .finally(() => {
+                setLoadingClusterState(false);
+            });
+    }, [selectedClusterId, getClusterState]);
+
+    useEffect(() => {
+        if (currentStep !== 2 || createStage !== 'cluster' || !getClusterState || clusters.length === 0) {
+            return;
+        }
+        clusters.forEach((c) => {
+            const key = String(c.id);
+            getClusterState(c.id)
+                .then((state) => {
+                    setClusterStatesById((prev) => ({ ...prev, [key]: state }));
+                })
+                .catch(console.error);
+        });
+    }, [currentStep, createStage, clusters, getClusterState]);
+
+    useVisibilityPolling(
+        pollSelectedClusterState,
+        Boolean(currentStep === 2 && createStage === 'cluster' && selectedClusterId && getClusterState)
+    );
+
+    const pollSelectedProjectState = useCallback(() => {
+        if (!targetProjectId || !getProjectState) return;
+        getProjectState(targetProjectId)
+            .then((state) => setProjectState(state))
+            .catch(console.error);
+    }, [targetProjectId, getProjectState]);
+
+    useEffect(() => {
+        if (currentStep === 2 && targetProjectId) {
+            pollSelectedProjectState();
+        }
+    }, [currentStep, targetProjectId, pollSelectedProjectState]);
+
+    useVisibilityPolling(
+        pollSelectedProjectState,
+        Boolean(currentStep === 2 && targetProjectId && getProjectState)
+    );
+
+    const handleSyncCluster = async () => {
+        if (!selectedClusterId) return;
+        setSyncingCluster(true);
+        try {
+            await executeClusterAction(selectedClusterId, 'sync_core_integrations');
+            showSuccess('Core integrations synchronization triggered');
+            pollSelectedClusterState();
+        } catch (err) {
+            console.error(err);
+            showError('Failed to trigger core integrations sync');
+        } finally {
+            setSyncingCluster(false);
+        }
+    };
+
+    const handleResumeClusterSync = async () => {
+        if (!selectedClusterId) return;
+        setResumingClusterSync(true);
+        try {
+            await executeClusterAction(selectedClusterId, 'resume_sync_core_integrations');
+            showSuccess('Core integrations synchronization resumed');
+            pollSelectedClusterState();
+        } catch (err) {
+            console.error(err);
+            showError('Failed to resume core integrations sync');
+        } finally {
+            setResumingClusterSync(false);
+        }
+    };
+
+    const handleSyncProject = async () => {
+        if (!targetProjectId) return;
+        setSyncingProject(true);
+        try {
+            await executeProjectAction(targetProjectId, 'sync_project_integrations');
+            showSuccess('Project integrations sync triggered');
+            pollSelectedProjectState();
+        } catch (err) {
+            console.error(err);
+            showError('Failed to trigger project integrations sync');
+        } finally {
+            setSyncingProject(false);
+        }
+    };
+
+    const handleResumeProjectSync = async () => {
+        if (!targetProjectId) return;
+        setResumingProjectSync(true);
+        try {
+            await executeProjectAction(targetProjectId, 'resume_sync_project_integrations');
+            showSuccess('Project integrations sync resumed');
+            pollSelectedProjectState();
+        } catch (err) {
+            console.error(err);
+            showError('Failed to resume project integrations sync');
+        } finally {
+            setResumingProjectSync(false);
+        }
+    };
+
     const categories = useMemo(() => {
         const unique = Array.from(
             new Set(blueprints.map((b) => b.category).filter(Boolean))
@@ -129,17 +322,62 @@ const BlueprintWizardPage = () => {
     const targetProject = projects.find((p) => String(p.id) === String(targetProjectId)) || null;
     const isNameValid = /^[a-z0-9][a-z0-9-]{0,20}$/.test(namePrefix.trim().toLowerCase());
 
+    const pollProvisionedPlatformStatus = useCallback(() => {
+        const dpId = provisionResult?.data_platform_id;
+        if (!dpId) return;
+        apiClient
+            .get(`/data-platforms/${dpId}/_status`)
+            .then((res) => {
+                if (res.data?.data) {
+                    setPlatformStatus(res.data.data);
+                }
+            })
+            .catch(console.error);
+    }, [provisionResult?.data_platform_id]);
+
+    const liveDeployState = platformStatus?.deploy_state || provisionResult?.deploy_state || {};
+    const liveServices = platformStatus?.services || provisionResult?.services || [];
+    const isPlatformDeployInProgress = liveDeployState?.status === 'in_progress';
+
+    useVisibilityPolling(
+        pollProvisionedPlatformStatus,
+        Boolean(currentStep === 4 && provisionResult?.data_platform_id),
+        isPlatformDeployInProgress ? 3000 : 10000
+    );
+
+    const handleResumePlatformDeploy = async () => {
+        const dpId = provisionResult?.data_platform_id;
+        if (!dpId) return;
+        setResumingDeploy(true);
+        try {
+            await apiClient.post(`/data-platforms/${dpId}/_resume-deploy`);
+            showSuccess('Deployment recovery triggered');
+            pollProvisionedPlatformStatus();
+        } catch (err) {
+            showError(err?.response?.data?.detail || 'Failed to resume deployment');
+        } finally {
+            setResumingDeploy(false);
+        }
+    };
+
     const handleProvision = async () => {
         setProvisioning(true);
         setProvisionError(null);
+        setPlatformStatus(null);
         try {
-            const res = await apiClient.post('/fleet/_provision-blueprint', {
-                blueprint_id: selectedBlueprintId,
-                project_id: Number(targetProjectId),
-                name_prefix: namePrefix.trim().toLowerCase(),
-                size_preset: sizePreset,
-                deploy_immediately: deployImmediately,
-            });
+            const res = await apiClient.post(
+                '/fleet/_provision-blueprint',
+                {
+                    blueprint_id: selectedBlueprintId,
+                    project_id: Number(targetProjectId),
+                    name_prefix: namePrefix.trim().toLowerCase(),
+                    size_preset: sizePreset,
+                    deploy_immediately: deployImmediately,
+                },
+                {
+                    headers: { 'X-Project-ID': String(targetProjectId) },
+                }
+            );
             setProvisionResult(res.data?.data || null);
         } catch (err) {
             const detail = err?.response?.data?.detail;
@@ -173,7 +411,9 @@ const BlueprintWizardPage = () => {
                 <WizardStepper
                     steps={WIZARD_STEPS}
                     currentStep={currentStep}
-                    isCompletedAll={Boolean(provisionResult)}
+                    isCompletedAll={Boolean(
+                        provisionResult && (!deployImmediately || liveDeployState?.status === 'completed')
+                    )}
                     disabled={provisioning}
                     onStepClick={(step) => setCurrentStep(step.id)}
                 />
@@ -254,53 +494,53 @@ const BlueprintWizardPage = () => {
                                                     : 'bg-white border-slate-200 hover:border-slate-300 dark:bg-slate-900/50 dark:border-slate-800 dark:hover:border-slate-700'
                                             )}
                                         >
-                                        <div className="space-y-2">
-                                            <div className="flex items-center justify-between gap-2">
-                                                <span className="dxc-badge dxc-badge-neutral text-xs">
-                                                    {bp.category}
-                                                </span>
-                                                {bp.recommended && (
-                                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-                                                        <Sparkles size={12} />
-                                                        Recommended First
+                                            <div className="space-y-2">
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <span className="dxc-badge dxc-badge-neutral text-xs">
+                                                        {bp.category}
                                                     </span>
+                                                    {bp.recommended && (
+                                                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                                                            <Sparkles size={12} />
+                                                            Recommended First
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+                                                    {bp.title}
+                                                </h3>
+                                                <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
+                                                    {bp.description}
+                                                </p>
+                                            </div>
+
+                                            <div className="space-y-2.5 pt-3 border-t border-slate-200/70 dark:border-slate-800">
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    {bp.steps.map((st, idx) => (
+                                                        <React.Fragment key={st.step_key}>
+                                                            <span className="px-2.5 py-1 rounded-md text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                                                                {st.label}
+                                                            </span>
+                                                            {idx < bp.steps.length - 1 && (
+                                                                <span className="text-slate-400 text-sm">&rarr;</span>
+                                                            )}
+                                                        </React.Fragment>
+                                                    ))}
+                                                </div>
+                                                {est && (
+                                                    <div className="flex items-center gap-4 text-xs text-slate-500">
+                                                        <span className="flex items-center gap-1.5">
+                                                            <Cpu size={14} /> {est.cpu}
+                                                        </span>
+                                                        <span className="flex items-center gap-1.5">
+                                                            <HardDrive size={14} /> {est.ram}
+                                                        </span>
+                                                    </div>
                                                 )}
                                             </div>
-                                            <h3 className="text-lg font-bold text-slate-900 dark:text-white">
-                                                {bp.title}
-                                            </h3>
-                                            <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
-                                                {bp.description}
-                                            </p>
-                                        </div>
-
-                                        <div className="space-y-2.5 pt-3 border-t border-slate-200/70 dark:border-slate-800">
-                                            <div className="flex flex-wrap items-center gap-1.5">
-                                                {bp.steps.map((st, idx) => (
-                                                    <React.Fragment key={st.step_key}>
-                                                        <span className="px-2.5 py-1 rounded-md text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-                                                            {st.label}
-                                                        </span>
-                                                        {idx < bp.steps.length - 1 && (
-                                                            <span className="text-slate-400 text-sm">&rarr;</span>
-                                                        )}
-                                                    </React.Fragment>
-                                                ))}
-                                            </div>
-                                            {est && (
-                                                <div className="flex items-center gap-4 text-xs text-slate-500">
-                                                    <span className="flex items-center gap-1.5">
-                                                        <Cpu size={14} /> {est.cpu}
-                                                    </span>
-                                                    <span className="flex items-center gap-1.5">
-                                                        <HardDrive size={14} /> {est.ram}
-                                                    </span>
-                                                </div>
-                                            )}
-                                        </div>
-                                    </button>
-                                );
-                            })}
+                                        </button>
+                                    );
+                                })}
                             </div>
                         )}
 
@@ -319,103 +559,81 @@ const BlueprintWizardPage = () => {
                     </div>
                 )}
 
-                {/* Step 2: Target Project */}
+                {/* Step 2: Target Project (or New Project -> Cluster -> LDAP -> Project) */}
                 {currentStep === 2 && (
-                    <div className="dxc-card p-6 border border-slate-200 dark:border-slate-800 space-y-5">
-                        <div>
-                            <h3 className="text-lg font-bold text-slate-900 dark:text-white">
-                                Select Target Project
-                            </h3>
-                            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-                                All services in <strong>{selectedBlueprint?.title}</strong> will be created inside this project and deployed to its bound Kubernetes cluster.
-                            </p>
-                        </div>
-
-                        {projects.length === 0 ? (
-                            <div className="p-5 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-3">
-                                <div className="flex items-center gap-2 text-amber-700 dark:text-amber-300 font-bold text-sm">
-                                    <AlertCircle size={18} />
-                                    No Projects Found
-                                </div>
-                                <p className="text-xs text-slate-600 dark:text-slate-300">
-                                    Before provisioning a blueprint, register a Kubernetes Cluster, sync its Core Integrations, and create at least one Project.
-                                </p>
-                                <div className="flex flex-wrap gap-2">
-                                    <button
-                                        type="button"
-                                        onClick={() => navigate('/k8s-clusters')}
-                                        className="dxc-btn-secondary px-3.5 py-2 text-xs font-semibold flex items-center gap-1.5"
-                                    >
-                                        <Server size={14} />
-                                        1. Go to K8s Clusters
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => navigate('/projects')}
-                                        className="dxc-btn-primary px-3.5 py-2 text-xs font-semibold flex items-center gap-1.5"
-                                    >
-                                        <Briefcase size={14} />
-                                        2. Create a Project
-                                    </button>
-                                </div>
-                            </div>
-                        ) : (
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                {projects.map((proj) => {
-                                    const isSelected = String(proj.id) === String(targetProjectId);
-                                    return (
-                                        <button
-                                            key={proj.id}
-                                            id={`wizard-project-${proj.id}`}
-                                            type="button"
-                                            onClick={() => setTargetProjectId(String(proj.id))}
-                                            className={cn(
-                                                'p-4 rounded-xl border text-left transition-all',
-                                                isSelected
-                                                    ? 'border-blue-500 ring-2 ring-blue-500/20 bg-blue-500/5'
-                                                    : 'border-slate-200 dark:border-slate-800 hover:border-slate-400'
-                                            )}
-                                        >
-                                            <div className="flex items-center justify-between gap-2">
-                                                <span className="text-sm font-bold text-slate-900 dark:text-white">
-                                                    {proj.title}
-                                                </span>
-                                                <span className="dxc-badge dxc-badge-neutral text-[10px]">
-                                                    {proj.name}
-                                                </span>
-                                            </div>
-                                            {proj.ingress_domain && (
-                                                <p className="text-xs text-slate-500 mt-1 truncate">
-                                                    Ingress: {proj.ingress_domain}
-                                                </p>
-                                            )}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        )}
-
-                        <div className="flex justify-between pt-2">
-                            <button
-                                type="button"
-                                onClick={() => setCurrentStep(1)}
-                                className="dxc-btn-secondary px-4 py-2 text-sm font-semibold flex items-center gap-2"
-                            >
-                                <ArrowLeft size={16} />
-                                Back
-                            </button>
-                            <button
-                                id="wizard-next-step2"
-                                type="button"
-                                disabled={!targetProject}
-                                onClick={() => setCurrentStep(3)}
-                                className="dxc-btn-primary px-5 py-2.5 text-sm font-semibold flex items-center gap-2"
-                            >
-                                Next: Configure
-                                <ArrowRight size={16} />
-                            </button>
-                        </div>
-                    </div>
+                    <ProjectSetupStep
+                        projects={projects}
+                        targetProjectId={targetProjectId}
+                        onSelectProject={(id) => {
+                            setTargetProjectId(id);
+                            setProjectState(null);
+                        }}
+                        projectState={projectState}
+                        clusters={clusters}
+                        selectedClusterId={selectedClusterId}
+                        onSelectCluster={(id) => {
+                            setSelectedClusterId(id);
+                        }}
+                        clusterState={clusterState}
+                        clusterStatesById={clusterStatesById}
+                        loadingClusterState={loadingClusterState}
+                        isSyncingCluster={syncingCluster}
+                        isResumingClusterSync={resumingClusterSync}
+                        onSyncCoreIntegrations={handleSyncCluster}
+                        onResumeSyncCoreIntegrations={handleResumeClusterSync}
+                        onClusterCreated={async (created) => {
+                            await fetchClusters();
+                            if (created?.id) {
+                                setSelectedClusterId(String(created.id));
+                            }
+                            showSuccess('Kubernetes cluster registered');
+                        }}
+                        ldapConfigs={ldapConfigs}
+                        loadingLdap={loadingLdap}
+                        selectedLdapId={selectedLdapId}
+                        onSelectLdap={setSelectedLdapId}
+                        onLdapCreated={async (created) => {
+                            await fetchLdapConfigs();
+                            if (created?.id) {
+                                setSelectedLdapId(String(created.id));
+                            }
+                            showSuccess('LDAP configuration created');
+                        }}
+                        smtpConfigs={smtpConfigs}
+                        loadingSmtp={loadingSmtp}
+                        selectedSmtpId={selectedSmtpId}
+                        onSelectSmtp={setSelectedSmtpId}
+                        onSmtpCreated={async (created) => {
+                            await fetchSmtpConfigs();
+                            if (created?.id) {
+                                setSelectedSmtpId(String(created.id));
+                            }
+                            showSuccess('SMTP configuration created');
+                        }}
+                        stacks={stacks}
+                        selectedStackId={selectedStackId}
+                        onSelectStack={setSelectedStackId}
+                        projectBasics={projectBasics}
+                        onProjectBasicsChange={setProjectBasics}
+                        selectedBlueprintTitle={selectedBlueprint?.title}
+                        isSyncingProject={syncingProject}
+                        isResumingProjectSync={resumingProjectSync}
+                        onSyncProjectIntegrations={handleSyncProject}
+                        onResumeSyncProjectIntegrations={handleResumeProjectSync}
+                        onProjectCreated={async (created) => {
+                            await refreshAllProjects();
+                            if (created?.id) {
+                                setTargetProjectId(String(created.id));
+                                setProjectState(null);
+                            }
+                            showSuccess('Project created');
+                        }}
+                        createStage={createStage}
+                        onCreateStageChange={setCreateStage}
+                        darkMode={darkMode}
+                        onBack={() => setCurrentStep(1)}
+                        onNext={() => setCurrentStep(3)}
+                    />
                 )}
 
                 {/* Step 3: Configure */}
@@ -637,63 +855,162 @@ const BlueprintWizardPage = () => {
                                 </div>
                             </>
                         ) : (
-                            <div id="wizard-provision-success" className="space-y-5">
-                                <div className="flex items-center gap-3 p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30">
-                                    <CheckCircle2 size={24} className="text-emerald-500 shrink-0" />
-                                    <div>
-                                        <h3 className="text-base font-bold text-emerald-800 dark:text-emerald-300">
-                                            Blueprint Provisioned Successfully
-                                        </h3>
-                                        <p className="text-sm text-slate-600 dark:text-slate-300 mt-0.5">
-                                            {provisionResult.deploy_state?.status === 'in_progress'
-                                                ? 'Services are being deployed sequentially in the background as each upstream dependency becomes ready. Open the Data Platform Dashboard to monitor live progress.'
-                                                : 'All services were created and wired together. Select any service below or open the Data Platform Dashboard.'}
-                                        </p>
-                                    </div>
-                                </div>
+                            (() => {
+                                const deploySteps = liveDeployState?.steps || {};
+                                const hasDeployState = Boolean(liveDeployState?.status);
+                                const stepEntries = Object.values(deploySteps);
+                                const completedSteps = stepEntries.filter((s) => s.status === 'completed').length;
+                                const totalSteps = stepEntries.length || liveServices.length;
+                                const deployStatus = liveDeployState?.status;
+                                const isFailed = deployStatus === 'error' || deployStatus === 'failed';
+                                const isCompleted = deployStatus === 'completed';
 
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                    {provisionResult.services?.map((svc) => (
-                                        <button
-                                            key={svc.id}
-                                            type="button"
-                                            onClick={() => navigate(svc.route)}
-                                            className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-blue-500/50 text-left flex items-center justify-between transition-all"
+                                const accordionSteps = liveServices.map((svc) => ({
+                                    key: svc.step_key,
+                                    id: `wizard-deploy-step-chip-${svc.step_key}`,
+                                    label: svc.label || svc.step_key,
+                                    status: deploySteps[svc.step_key]?.status || 'pending',
+                                }));
+
+                                const progressTitle =
+                                    deployStatus === 'in_progress'
+                                        ? 'Background Deployment in Progress'
+                                        : isCompleted
+                                        ? 'Background Deployment Completed'
+                                        : 'Background Deployment Failed';
+
+                                return (
+                                    <div id="wizard-provision-success" className="space-y-5">
+                                        <div
+                                            className={cn(
+                                                'flex items-center gap-3 p-4 rounded-xl border',
+                                                isFailed
+                                                    ? 'bg-red-500/10 border-red-500/30'
+                                                    : deployStatus === 'in_progress'
+                                                    ? 'bg-blue-500/10 border-blue-500/30'
+                                                    : 'bg-emerald-500/10 border-emerald-500/30'
+                                            )}
                                         >
+                                            {isFailed ? (
+                                                <AlertCircle size={24} className="text-red-500 shrink-0" />
+                                            ) : deployStatus === 'in_progress' ? (
+                                                <Loader2 size={24} className="text-blue-500 animate-spin shrink-0" />
+                                            ) : (
+                                                <CheckCircle2 size={24} className="text-emerald-500 shrink-0" />
+                                            )}
                                             <div>
-                                                <div className="text-sm font-bold text-slate-900 dark:text-white">
-                                                    {svc.title}
-                                                </div>
-                                                <div className="text-xs text-slate-500 mt-0.5">
-                                                    {svc.label} &bull; {svc.deployed ? 'Deployment queued' : 'Created (not deployed)'}
-                                                </div>
+                                                <h3
+                                                    className={cn(
+                                                        'text-base font-bold',
+                                                        isFailed
+                                                            ? 'text-red-700 dark:text-red-300'
+                                                            : deployStatus === 'in_progress'
+                                                            ? 'text-blue-800 dark:text-blue-300'
+                                                            : 'text-emerald-800 dark:text-emerald-300'
+                                                    )}
+                                                >
+                                                    {deployStatus === 'in_progress'
+                                                        ? 'Deploying Data Platform Services...'
+                                                        : isCompleted
+                                                        ? 'Data Platform Deployed Successfully'
+                                                        : isFailed
+                                                        ? 'Data Platform Deployment Failed'
+                                                        : 'Blueprint Provisioned Successfully'}
+                                                </h3>
+                                                <p className="text-sm text-slate-600 dark:text-slate-300 mt-0.5">
+                                                    {liveDeployState?.message ||
+                                                        (deployStatus === 'in_progress'
+                                                            ? 'Services are being deployed sequentially in the background as each upstream dependency becomes ready.'
+                                                            : isCompleted
+                                                            ? 'All services have been deployed and wired together.'
+                                                            : 'All services were created and wired together. Select any service below or open the Data Platform Dashboard.')}
+                                                </p>
                                             </div>
-                                            <ExternalLink size={15} className="text-blue-500 shrink-0" />
-                                        </button>
-                                    ))}
-                                </div>
+                                        </div>
 
-                                <div className="flex flex-wrap justify-end gap-3">
-                                    <button
-                                        type="button"
-                                        onClick={() => navigate('/')}
-                                        className="dxc-btn-secondary px-5 py-2.5 text-sm font-semibold"
-                                    >
-                                        Go to Fleet Overview
-                                    </button>
-                                    {provisionResult.data_platform_route && (
-                                        <button
-                                            id="wizard-open-data-platform-btn"
-                                            type="button"
-                                            onClick={() => navigate(provisionResult.data_platform_route)}
-                                            className="dxc-btn-primary px-5 py-2.5 text-sm font-semibold flex items-center gap-2"
-                                        >
-                                            Open Data Platform Dashboard
-                                            <ArrowRight size={16} />
-                                        </button>
-                                    )}
-                                </div>
-                            </div>
+                                        {hasDeployState && (
+                                            <SyncProgressAccordion
+                                                id="wizard-deploy-progress-panel"
+                                                toggleId="wizard-deploy-progress-toggle"
+                                                status={deployStatus}
+                                                title={progressTitle}
+                                                subtitle={liveDeployState.message}
+                                                completedCount={completedSteps}
+                                                totalCount={totalSteps}
+                                                steps={accordionSteps}
+                                                onResume={handleResumePlatformDeploy}
+                                                resuming={resumingDeploy}
+                                                resumeId="wizard-resume-deploy-btn"
+                                            />
+                                        )}
+
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                            {liveServices.map((svc) => {
+                                                const stepInfo = deploySteps[svc.step_key];
+                                                const stepStatusLabel =
+                                                    stepInfo?.status === 'completed'
+                                                        ? svc.status === 'online'
+                                                            ? 'Online'
+                                                            : 'Deployed'
+                                                        : stepInfo?.status === 'running'
+                                                        ? 'Deploying...'
+                                                        : stepInfo?.status === 'error' || stepInfo?.status === 'failed'
+                                                        ? 'Failed'
+                                                        : stepInfo?.status === 'pending'
+                                                        ? 'Queued'
+                                                        : svc.deployed
+                                                        ? 'Deployment queued'
+                                                        : 'Created (not deployed)';
+                                                return (
+                                                    <button
+                                                        key={svc.id}
+                                                        type="button"
+                                                        onClick={() => navigate(svc.route)}
+                                                        className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-blue-500/50 text-left flex items-center justify-between transition-all"
+                                                    >
+                                                        <div>
+                                                            <div className="text-sm font-bold text-slate-900 dark:text-white">
+                                                                {svc.title}
+                                                            </div>
+                                                            <div className="text-xs text-slate-500 mt-0.5">
+                                                                {svc.label} &bull; {stepStatusLabel}
+                                                            </div>
+                                                        </div>
+                                                        <ExternalLink size={15} className="text-blue-500 shrink-0" />
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+
+                                        <div className="flex flex-wrap justify-end gap-3">
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    if (targetProject) setSelectedProject?.(targetProject);
+                                                    navigate('/');
+                                                }}
+                                                className="dxc-btn-secondary px-5 py-2.5 text-sm font-semibold"
+                                            >
+                                                Go to Fleet Overview
+                                            </button>
+                                            {provisionResult.data_platform_route && (
+                                                <button
+                                                    id="wizard-open-data-platform-btn"
+                                                    type="button"
+                                                    onClick={() => {
+                                                        if (targetProject) setSelectedProject?.(targetProject);
+                                                        navigate(provisionResult.data_platform_route);
+                                                    }}
+                                                    className="dxc-btn-primary px-5 py-2.5 text-sm font-semibold flex items-center gap-2"
+                                                >
+                                                    Open Data Platform Dashboard
+                                                    <ArrowRight size={16} />
+                                                </button>
+                                            )}
+                                        </div>
+                                    </div>
+                                );
+                            })()
                         )}
                     </div>
                 )}
