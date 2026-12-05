@@ -1,0 +1,122 @@
+/*
+SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
+SPDX-License-Identifier: AGPLv3+
+*/
+
+import React, { useState } from 'react';
+import { Bell, AlertOctagon, AlertTriangle, CheckCircle2 } from 'lucide-react';
+
+/**
+ * Displays active firing Alertmanager/Prometheus alerts across the fleet.
+ */
+const FleetAlertsPanel = ({ alerts = [], alertmanagerAvailable = false }) => {
+    const [severityFilter, setSeverityFilter] = useState('all');
+
+    const filteredAlerts = alerts.filter((a) => {
+        if (severityFilter === 'all') return true;
+        return a.severity === severityFilter;
+    });
+
+    return (
+        <section id="fleet-alerts-panel" className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                    <h3 className="text-lg font-bold tracking-tight text-slate-950 dark:text-white">
+                        Cluster Alerts
+                    </h3>
+                    {alerts.length > 0 && (
+                        <span className="dxc-badge dxc-badge-danger">{alerts.length}</span>
+                    )}
+                </div>
+
+                {alerts.length > 0 && (
+                    <div className="flex items-center gap-1.5">
+                        {['all', 'critical', 'warning'].map((sev) => (
+                            <button
+                                key={sev}
+                                type="button"
+                                onClick={() => setSeverityFilter(sev)}
+                                className={`px-2.5 py-1 rounded-lg text-xs font-semibold capitalize transition-colors ${
+                                    severityFilter === sev
+                                        ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                                        : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                                }`}
+                            >
+                                {sev}
+                            </button>
+                        ))}
+                    </div>
+                )}
+            </div>
+
+            {!alertmanagerAvailable && alerts.length === 0 ? (
+                <div className="dxc-card p-6 flex items-center gap-3 text-sm text-slate-500 dark:text-slate-400">
+                    <Bell size={18} className="shrink-0 text-slate-400" />
+                    <span>
+                        Alertmanager / Prometheus is not detected on online clusters. Install{' '}
+                        <strong className="text-slate-700 dark:text-slate-200">Kube Prometheus Stack</strong>{' '}
+                        in cluster integrations to enable live alert monitoring.
+                    </span>
+                </div>
+            ) : alerts.length === 0 ? (
+                <div className="dxc-card p-6 flex items-center gap-3 text-sm text-emerald-700 dark:text-emerald-300">
+                    <CheckCircle2 size={18} className="shrink-0 text-emerald-500" />
+                    <span>No active alerts firing across monitored clusters.</span>
+                </div>
+            ) : (
+                <div className="dxc-card divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
+                    {filteredAlerts.map((alert, idx) => {
+                        const isCrit = alert.severity === 'critical';
+                        return (
+                            <div
+                                key={`${alert.cluster_id}-${alert.name}-${alert.namespace}-${idx}`}
+                                className="p-4 flex items-start gap-3"
+                            >
+                                <div
+                                    className={`p-1.5 rounded-lg shrink-0 mt-0.5 ${
+                                        isCrit
+                                            ? 'bg-red-500/15 text-red-500'
+                                            : 'bg-amber-500/15 text-amber-500'
+                                    }`}
+                                >
+                                    {isCrit ? <AlertOctagon size={15} /> : <AlertTriangle size={15} />}
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <span className="text-sm font-bold text-slate-900 dark:text-white">
+                                            {alert.name}
+                                        </span>
+                                        <span
+                                            className={`dxc-badge text-[10px] ${
+                                                isCrit ? 'dxc-badge-danger' : 'dxc-badge-warning'
+                                            }`}
+                                        >
+                                            {alert.severity}
+                                        </span>
+                                        {alert.cluster_name && (
+                                            <span className="dxc-badge dxc-badge-neutral text-[10px]">
+                                                {alert.cluster_name}
+                                            </span>
+                                        )}
+                                        {alert.namespace && (
+                                            <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
+                                                ns/{alert.namespace}
+                                            </span>
+                                        )}
+                                    </div>
+                                    {alert.summary && (
+                                        <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
+                                            {alert.summary}
+                                        </p>
+                                    )}
+                                </div>
+                            </div>
+                        );
+                    })}
+                </div>
+            )}
+        </section>
+    );
+};
+
+export default FleetAlertsPanel;

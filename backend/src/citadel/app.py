@@ -36,6 +36,7 @@ from .service.git_repo import router as git_repo_router
 from .service.container_registry import router as container_registry_router
 from .service.stack import router as stack_router
 from .service.trusted_certs import router as trusted_certs_router
+from .service.fleet import fleet_router
 
 
 import asyncio
@@ -244,6 +245,7 @@ app.include_router(git_repo_router, prefix="/api/v1")
 app.include_router(container_registry_router, prefix="/api/v1")
 app.include_router(stack_router, prefix="/api/v1")
 app.include_router(trusted_certs_router, prefix="/api/v1")
+app.include_router(fleet_router, prefix="/api/v1")
 
 
 app.include_router(db_router, prefix="/api/v1/database-sources")
