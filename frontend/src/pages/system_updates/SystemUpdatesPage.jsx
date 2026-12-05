@@ -26,29 +26,6 @@ import { cn } from '../../utils/cn';
 import { systemUpdateApi } from '../../services/systemUpdate';
 import { useAuth } from '../../providers/AuthProvider';
 
-const CHANNEL_OPTIONS = [
-    {
-        value: 'stable',
-        label: 'Stable (GA)',
-        description: 'Recommended. General Availability releases only; excludes pre-releases and intermediate patches.',
-    },
-    {
-        value: 'rc',
-        label: 'Release Candidate (rc)',
-        description: 'Includes Stable plus Release Candidates and pre-GA patch builds.',
-    },
-    {
-        value: 'beta',
-        label: 'Beta',
-        description: 'Includes RC/Stable plus Beta testing releases.',
-    },
-    {
-        value: 'alpha',
-        label: 'Alpha / All Pre-releases',
-        description: 'Includes all development, hotfix, patch, alpha, beta, and RC builds.',
-    },
-];
-
 const STATUS_BADGE = {
     running: 'bg-blue-500/10 text-blue-500 border-blue-500/30',
     pending: 'bg-amber-500/10 text-amber-500 border-amber-500/30',
@@ -62,7 +39,6 @@ const SystemUpdatesPage = () => {
     const [status, setStatus] = useState(null);
     const [loading, setLoading] = useState(true);
     const [checking, setChecking] = useState(false);
-    const [savingChannel, setSavingChannel] = useState(null);
     const [selectedVersion, setSelectedVersion] = useState('');
     const [confirmOpen, setConfirmOpen] = useState(false);
     const [logsModal, setLogsModal] = useState({ open: false, jobName: '', logs: '', loading: false });
@@ -108,9 +84,22 @@ const SystemUpdatesPage = () => {
         setChecking(true);
         setFeedback(null);
         try {
-            await systemUpdateApi.checkNow();
+            const result = await systemUpdateApi.checkNow();
             await loadStatus(true);
-            setFeedback({ type: 'success', text: 'Release check completed.' });
+            if (result?.update_available && result?.latest_release?.version) {
+                setSelectedVersion(result.latest_release.version);
+                setFeedback({
+                    type: 'success',
+                    text: `New version available: v${result.latest_release.version}.`,
+                });
+            } else if (result?.check_status === 'offline') {
+                setFeedback({
+                    type: 'error',
+                    text: result.error || 'Unable to reach release registry.',
+                });
+            } else {
+                setFeedback({ type: 'success', text: 'Citadel is up to date.' });
+            }
         } catch (err) {
             setFeedback({
                 type: 'error',
@@ -118,52 +107,6 @@ const SystemUpdatesPage = () => {
             });
         } finally {
             setChecking(false);
-        }
-    };
-
-    const handleChannelChange = async (newChannel) => {
-        const previousChannel = status?.config?.channel;
-        if (!newChannel || newChannel === previousChannel || savingChannel) return;
-        setSavingChannel(newChannel);
-        setFeedback(null);
-        setStatus((prev) =>
-            prev ? { ...prev, config: { ...prev.config, channel: newChannel } } : prev
-        );
-        try {
-            const updated = await systemUpdateApi.updateSettings(newChannel);
-            setStatus((prev) =>
-                prev
-                    ? {
-                          ...prev,
-                          check_status: updated.check_status ?? prev.check_status,
-                          update_available: updated.update_available ?? prev.update_available,
-                          latest_release: updated.latest_release ?? null,
-                          available_releases: updated.available_releases ?? [],
-                          checked_at: updated.checked_at ?? prev.checked_at,
-                          error: updated.error ?? null,
-                          config: {
-                              ...prev.config,
-                              channel: updated.channel,
-                              update_check_enabled: updated.update_check_enabled,
-                              auto_update_enabled: updated.auto_update_enabled,
-                          },
-                      }
-                    : prev
-            );
-            setSelectedVersion(updated.latest_release?.version || '');
-            setFeedback({ type: 'success', text: `Release channel updated to ${updated.channel || newChannel}.` });
-        } catch (err) {
-            setStatus((prev) =>
-                prev && previousChannel
-                    ? { ...prev, config: { ...prev.config, channel: previousChannel } }
-                    : prev
-            );
-            setFeedback({
-                type: 'error',
-                text: err?.response?.data?.detail || err?.message || 'Failed to update channel.',
-            });
-        } finally {
-            setSavingChannel(null);
         }
     };
 
@@ -209,9 +152,8 @@ const SystemUpdatesPage = () => {
     return (
         <PageLayout
             title="System Updates"
-            subtitle="Inspect running Citadel version, check release channels, and trigger manual in-cluster upgrades."
-            darkMode={darkMode}
-            actions={
+            description="Inspect running Citadel version, check for new releases, and trigger manual in-cluster upgrades."
+            headerActions={
                 user?.is_superadmin && (
                     <button
                         type="button"
@@ -343,9 +285,6 @@ const SystemUpdatesPage = () => {
                                             <h3 className="text-lg font-bold">
                                                 New Release Available: v{status.latest_release.version}
                                             </h3>
-                                            <span className="px-2 py-0.5 text-xs font-semibold rounded-full border border-blue-500/30 bg-blue-500/10 text-blue-400 uppercase">
-                                                {status.latest_release.channel}
-                                            </span>
                                             <span className="px-2 py-0.5 text-xs font-semibold rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 flex items-center gap-1">
                                                 <ShieldCheck size={12} /> OCI Chart Available
                                             </span>
@@ -370,7 +309,7 @@ const SystemUpdatesPage = () => {
                                                 >
                                                     {status.available_releases.map((rel) => (
                                                         <option key={rel.version} value={rel.version}>
-                                                            {rel.version} ({rel.channel})
+                                                            v{rel.version}
                                                         </option>
                                                     ))}
                                                 </select>
@@ -408,58 +347,6 @@ const SystemUpdatesPage = () => {
                                 )}
                             </div>
                         )}
-
-                        {/* Release Channel Settings */}
-                        <div className={cn('p-6 rounded-2xl border space-y-4', cardBg)}>
-                            <div>
-                                <h3 className="text-base font-bold">Release Channel</h3>
-                                <p className="text-xs text-slate-400 mt-0.5">
-                                    Upgrades are always manual. Intermediate non-GA patches and pre-releases are excluded from Stable (GA).
-                                </p>
-                            </div>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3" role="radiogroup" aria-label="Release Channel">
-                                {CHANNEL_OPTIONS.map((opt) => {
-                                    const active = status?.config?.channel === opt.value;
-                                    const isSavingThis = savingChannel === opt.value;
-                                    return (
-                                        <button
-                                            key={opt.value}
-                                            type="button"
-                                            role="radio"
-                                            aria-checked={active}
-                                            disabled={!user?.is_superadmin || Boolean(savingChannel)}
-                                            onClick={() => handleChannelChange(opt.value)}
-                                            className={cn(
-                                                'flex flex-col items-start justify-start text-left p-4 rounded-xl border transition-all cursor-pointer select-none',
-                                                active
-                                                    ? 'border-blue-500 bg-blue-500/10 ring-1 ring-blue-500/30'
-                                                    : darkMode
-                                                        ? 'border-slate-800 hover:border-slate-600 bg-slate-950/40'
-                                                        : 'border-slate-200 hover:border-slate-300 bg-slate-50',
-                                                'disabled:opacity-60 disabled:cursor-not-allowed'
-                                            )}
-                                        >
-                                            <div className="w-full font-semibold text-sm flex items-center justify-between gap-2">
-                                                <span>{opt.label}</span>
-                                                {isSavingThis ? (
-                                                    <Loader2 size={15} className="animate-spin text-blue-500 shrink-0" />
-                                                ) : (
-                                                    <span
-                                                        className={cn(
-                                                            'w-4 h-4 rounded-full border flex items-center justify-center shrink-0',
-                                                            active ? 'border-blue-500 bg-blue-500' : 'border-slate-600'
-                                                        )}
-                                                    >
-                                                        {active && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
-                                                    </span>
-                                                )}
-                                            </div>
-                                            <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">{opt.description}</p>
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        </div>
 
                         {/* Upgrade History */}
                         <div className={cn('p-6 rounded-2xl border space-y-4', cardBg)}>

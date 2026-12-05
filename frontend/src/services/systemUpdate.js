@@ -14,11 +14,6 @@ export const systemUpdateApi = {
         return resp.data?.data;
     },
 
-    async updateSettings(channel) {
-        const resp = await apiClient.put('/system/updates/settings', { channel });
-        return resp.data?.data;
-    },
-
     async triggerUpgrade(targetVersion) {
         const resp = await apiClient.post('/system/updates/_upgrade', {
             target_version: targetVersion,

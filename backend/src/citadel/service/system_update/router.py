@@ -10,14 +10,14 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from citadel.config import get_current_version, settings
 from citadel.fw.auth.service import get_current_user
-from citadel.fw.model import get_session, ts_now
+from citadel.fw.model import get_session
 from .checker import (
     check_latest_release,
     check_rate_limit,
     is_chart_version_available,
 )
-from .model import SystemUpdateConfig, SystemUpdateRecord
-from .semver import VALID_CHANNELS, parse_semver
+from .model import SystemUpdateRecord
+from .semver import parse_semver
 from .upgrader import (
     get_deployment_mode,
     get_upgrade_job_logs,
@@ -26,19 +26,6 @@ from .upgrader import (
 )
 
 router = APIRouter(prefix="/system/updates", tags=["system-updates"])
-
-
-class UpdateSettingsRequest(BaseModel):
-    channel: str
-
-    @field_validator("channel")
-    @classmethod
-    def validate_channel(cls, value: str) -> str:
-        if value not in VALID_CHANNELS:
-            raise ValueError(
-                f"Invalid release channel '{value}'. Must be one of: {', '.join(VALID_CHANNELS)}"
-            )
-        return value
 
 
 class TriggerUpgradeRequest(BaseModel):
@@ -64,23 +51,6 @@ async def _require_superadmin(request: Request, session: AsyncSession) -> str:
     return user.name or user.email or str(user.id)
 
 
-async def _get_or_create_config(session: AsyncSession) -> SystemUpdateConfig:
-    """Fetch the singleton SystemUpdateConfig row or initialize it with defaults."""
-    stmt = select(SystemUpdateConfig).order_by(SystemUpdateConfig.id.asc()).limit(1)
-    cfg = (await session.exec(stmt)).first()
-    if cfg is None:
-        cfg = SystemUpdateConfig(
-            channel=settings.update_channel
-            if settings.update_channel in VALID_CHANNELS
-            else "stable",
-            check_interval_seconds=settings.update_check_interval_seconds,
-        )
-        session.add(cfg)
-        await session.flush()
-        await session.refresh(cfg)
-    return cfg
-
-
 def _serialize_record(record: SystemUpdateRecord) -> dict:
     return {
         "id": record.id,
@@ -103,13 +73,12 @@ async def get_system_update_status(
     session: AsyncSession = Depends(get_session),
 ):
     """Return current version, cached online release status, config, and upgrade history."""
-    cfg = await _get_or_create_config(session)
     await reconcile_running_upgrades(session)
 
     current_version = get_current_version()
     check_result = await check_latest_release(
         current_version=current_version,
-        channel=cfg.channel,
+        channel=settings.update_channel,
         force=False,
     )
 
@@ -135,7 +104,6 @@ async def get_system_update_status(
             "checked_at": check_result.get("checked_at"),
             "error": check_result.get("error"),
             "config": {
-                "channel": cfg.channel,
                 "update_check_enabled": settings.update_check_enabled,
                 "auto_update_enabled": False,
             },
@@ -170,48 +138,12 @@ async def trigger_update_check(
             detail="Please wait 60 seconds between manual update checks.",
         )
 
-    cfg = await _get_or_create_config(session)
     result = await check_latest_release(
         current_version=get_current_version(),
-        channel=cfg.channel,
+        channel=settings.update_channel,
         force=True,
     )
     return {"data": result}
-
-
-@router.put("/settings")
-async def update_system_update_settings(
-    payload: UpdateSettingsRequest,
-    request: Request,
-    session: AsyncSession = Depends(get_session),
-):
-    """Update release channel preference (superadmin only)."""
-    await _require_superadmin(request, session)
-    cfg = await _get_or_create_config(session)
-    cfg.channel = payload.channel
-    cfg.modified = ts_now()
-    session.add(cfg)
-    await session.flush()
-    await session.refresh(cfg)
-
-    check_result = await check_latest_release(
-        current_version=get_current_version(),
-        channel=cfg.channel,
-        force=False,
-    )
-    return {
-        "data": {
-            "channel": cfg.channel,
-            "update_check_enabled": settings.update_check_enabled,
-            "auto_update_enabled": False,
-            "check_status": check_result["check_status"],
-            "update_available": check_result["update_available"],
-            "latest_release": check_result["latest_release"],
-            "available_releases": check_result.get("available_releases", []),
-            "checked_at": check_result.get("checked_at"),
-            "error": check_result.get("error"),
-        }
-    }
 
 
 @router.post("/_upgrade")

@@ -170,36 +170,67 @@ async def test_checker_network_error_returns_offline_gracefully():
     assert "DNS" in (result.get("error") or "")
 
 
-def test_api_status_and_settings(client: TestClient):
-    """GET /status returns version metadata and PUT /settings updates release channel."""
-    with patch(
-        "citadel.service.system_update.router.check_latest_release",
-        AsyncMock(
-            return_value={
-                "check_status": "ok",
-                "update_available": False,
-                "latest_release": None,
-                "available_releases": [],
-                "checked_at": "2026-12-05T15:00:00Z",
-                "error": None,
+def test_api_status_and_force_check(client: TestClient):
+    """GET /status returns version metadata; POST /_check forces a release check; PUT /settings is removed."""
+    status_payload = {
+        "check_status": "ok",
+        "update_available": False,
+        "latest_release": None,
+        "available_releases": [],
+        "checked_at": "2026-12-05T15:00:00Z",
+        "error": None,
+    }
+    force_check_payload = {
+        "check_status": "ok",
+        "update_available": True,
+        "latest_release": {
+            "version": "0.2.1",
+            "tag_name": "0.2.1",
+            "channel": "stable",
+            "prerelease": False,
+            "chart_verified": True,
+        },
+        "available_releases": [
+            {
+                "version": "0.2.1",
+                "tag_name": "0.2.1",
+                "channel": "stable",
+                "prerelease": False,
+                "chart_verified": True,
             }
-        ),
+        ],
+        "checked_at": "2026-12-05T15:05:00Z",
+        "error": None,
+    }
+    mock_check = AsyncMock(side_effect=[status_payload, force_check_payload])
+
+    with (
+        patch("citadel.service.system_update.router.check_latest_release", mock_check),
+        patch("citadel.service.system_update.router.check_rate_limit", AsyncMock(return_value=True)),
     ):
         resp = client.get("/api/v1/system/updates/status")
         assert resp.status_code == 200, resp.text
         data = resp.json()["data"]
         assert data["current_version"]
         assert data["deployment_mode"] in ("helm", "standalone")
-        assert data["config"]["channel"] == "stable"
+        assert "channel" not in data["config"]
 
-        # Update channel to rc
+        # Force check triggers check_latest_release with force=True
+        check_resp = client.post("/api/v1/system/updates/_check")
+        assert check_resp.status_code == 200, check_resp.text
+        check_data = check_resp.json()["data"]
+        assert check_data["update_available"] is True
+        assert check_data["latest_release"]["version"] == "0.2.1"
+        assert mock_check.await_args_list[1].kwargs["force"] is True
+
+        # Channel settings endpoint is removed
         put_resp = client.put("/api/v1/system/updates/settings", json={"channel": "rc"})
-        assert put_resp.status_code == 200, put_resp.text
-        assert put_resp.json()["data"]["channel"] == "rc"
+        assert put_resp.status_code in (404, 405)
 
-        # Invalid channel rejected
-        bad_resp = client.put("/api/v1/system/updates/settings", json={"channel": "nightly"})
-        assert bad_resp.status_code in (400, 422)
+    # Rate-limited force check returns 429
+    with patch("citadel.service.system_update.router.check_rate_limit", AsyncMock(return_value=False)):
+        limited_resp = client.post("/api/v1/system/updates/_check")
+        assert limited_resp.status_code == 429
 
 
 def test_api_superadmin_required_when_auth_enabled(client: TestClient):
@@ -221,7 +252,6 @@ def test_api_superadmin_required_when_auth_enabled(client: TestClient):
         ):
             for method, path, body in [
                 ("POST", "/api/v1/system/updates/_check", None),
-                ("PUT", "/api/v1/system/updates/settings", {"channel": "beta"}),
                 ("POST", "/api/v1/system/updates/_upgrade", {"target_version": "0.2.1"}),
                 ("GET", "/api/v1/system/updates/jobs/citadel-upgrade-1/logs", None),
             ]:
@@ -231,10 +261,23 @@ def test_api_superadmin_required_when_auth_enabled(client: TestClient):
         with (
             patch.object(settings, "enable_auth", True),
             patch("citadel.service.system_update.router.get_current_user", AsyncMock(return_value=super_admin)),
+            patch("citadel.service.system_update.router.check_rate_limit", AsyncMock(return_value=True)),
+            patch(
+                "citadel.service.system_update.router.check_latest_release",
+                AsyncMock(
+                    return_value={
+                        "check_status": "ok",
+                        "update_available": False,
+                        "latest_release": None,
+                        "available_releases": [],
+                        "checked_at": "2026-12-05T15:00:00Z",
+                        "error": None,
+                    }
+                ),
+            ),
         ):
-            resp = client.put("/api/v1/system/updates/settings", json={"channel": "beta"})
+            resp = client.post("/api/v1/system/updates/_check")
             assert resp.status_code == 200, resp.text
-            assert resp.json()["data"]["channel"] == "beta"
     finally:
         fastapi_app.dependency_overrides.pop(verify_token, None)
 
