@@ -27,6 +27,7 @@ from citadel.service.data_platform.model import (
     build_initial_deploy_state,
 )
 from citadel.service.fleet.blueprints import BLUEPRINT_CATALOG, BlueprintDefinition
+from citadel.service.git_repo.model import GitRepo
 from citadel.service.name_tracker.model import NameTracker
 from citadel.service.project.model import Project
 from citadel.service.s3_storage.model import S3Storage
@@ -76,6 +77,9 @@ class BlueprintProvisionRequest(BaseModel):
     size_preset: Literal["dev", "standard"] = "dev"
     deploy_immediately: bool = True
     s3_storage_id: int | None = None
+    git_repo_id: int | None = None
+    dags_git_branch: str | None = None
+    dags_git_subpath: str | None = None
     step_overrides: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
     @field_validator("name_prefix")
@@ -137,6 +141,19 @@ async def provision_blueprint(
             raise HTTPException(
                 status_code=404,
                 detail=f"S3 storage {payload.s3_storage_id} not found",
+            )
+
+    if blueprint.requires_git_repo:
+        if payload.git_repo_id is None:
+            raise HTTPException(
+                status_code=422,
+                detail="A Git repository connection is required for this blueprint",
+            )
+        git_repo = await session.get(GitRepo, payload.git_repo_id)
+        if not git_repo:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Git repository {payload.git_repo_id} not found",
             )
 
     user = await get_current_user(request, session) if settings.enable_auth else None
@@ -213,6 +230,17 @@ async def provision_blueprint(
             and payload.s3_storage_id is not None
         ):
             step_data["s3_storage_id"] = payload.s3_storage_id
+        if (
+            blueprint.requires_git_repo
+            and step.service_key == "airflow"
+            and payload.git_repo_id is not None
+        ):
+            step_data["dags_git_sync_enabled"] = True
+            step_data["git_repo_id"] = payload.git_repo_id
+            if payload.dags_git_branch is not None and payload.dags_git_branch.strip():
+                step_data["dags_git_branch"] = payload.dags_git_branch.strip()
+            if payload.dags_git_subpath is not None:
+                step_data["dags_git_subpath"] = payload.dags_git_subpath.strip()
 
         model_instance = model_cls(**step_data)
         created = await svc.create(model_instance)

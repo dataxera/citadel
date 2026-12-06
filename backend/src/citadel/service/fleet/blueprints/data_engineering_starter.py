@@ -9,6 +9,7 @@ DATA_ENGINEERING_STARTER = BlueprintDefinition(
     description="End-to-end batch ELT and analytics stack combining Apache Airflow, Apache Doris, Apache Superset, and dedicated PostgreSQL metadata databases.",
     category="Data Engineering",
     recommended=True,
+    requires_git_repo=True,
     estimated_resources={
         "dev": BlueprintResourceEstimate(
             cpu="2.5–10 vCPU",

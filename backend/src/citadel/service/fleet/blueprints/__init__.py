@@ -12,12 +12,12 @@ from .streaming_starter import STREAMING_STARTER
 BLUEPRINT_CATALOG: dict[str, BlueprintDefinition] = {
     bp.id: bp
     for bp in (
+        DATA_ENGINEERING_STARTER,
         PGSQL_STARTER,
         LAKEHOUSE_STARTER,
         DORIS_WAREHOUSE,
         STREAMING_STARTER,
         BATCH_WORKFLOW_STARTER,
-        DATA_ENGINEERING_STARTER,
     )
 }
 

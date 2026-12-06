@@ -71,10 +71,13 @@ def test_list_blueprints(client: TestClient):
 
     pgsql = next(bp for bp in data if bp["id"] == "pgsql-starter")
     assert pgsql["requires_s3_storage"] is False
+    assert pgsql["requires_git_repo"] is False
     assert pgsql["recommended"] is False
 
     data_eng = next(bp for bp in data if bp["id"] == "data-engineering-starter")
     assert data_eng["recommended"] is True
+    assert data_eng["requires_git_repo"] is True
+    assert data[0]["id"] == "data-engineering-starter"
 
 
 def test_blueprints_never_share_postgresql_across_metadata_services(client: TestClient):
@@ -454,10 +457,25 @@ def test_provision_blueprint_batch_workflow_wires_fks(
         assert airflow.mem_request == 2.0
 
 
+def _create_git_repo(client: TestClient, name: str = "de-dags-repo") -> int:
+    """Create a Git repository connection for blueprint tests and return its ID."""
+    resp = client.post(
+        "/api/v1/git_repos",
+        json={
+            "name": name,
+            "title": "Data Engineering DAGs Repo",
+            "url": "https://github.com/example/dags.git",
+        },
+    )
+    assert resp.status_code in (200, 201), resp.text
+    return resp.json()["data"]["id"]
+
+
 def test_provision_blueprint_data_engineering_wires_fks(
     client: TestClient, test_project: dict
 ):
-    """Provisioning data-engineering-starter wires separate PostgreSQLs for Airflow and Superset, plus Doris."""
+    """Provisioning data-engineering-starter wires separate PostgreSQLs for Airflow and Superset, plus Doris and Airflow git-sync."""
+    git_repo_id = _create_git_repo(client)
     resp = client.post(
         "/api/v1/fleet/_provision-blueprint",
         json={
@@ -466,6 +484,9 @@ def test_provision_blueprint_data_engineering_wires_fks(
             "name_prefix": "de",
             "size_preset": "dev",
             "deploy_immediately": False,
+            "git_repo_id": git_repo_id,
+            "dags_git_branch": "production",
+            "dags_git_subpath": "airflow/dags",
         },
     )
     assert resp.status_code == 200, resp.text
@@ -486,6 +507,10 @@ def test_provision_blueprint_data_engineering_wires_fks(
             select(AirflowPlatform).where(AirflowPlatform.id == by_key["airflow"])
         ).one()
         assert airflow.platform_pgsql_id == by_key["pgsql_airflow"]
+        assert airflow.dags_git_sync_enabled is True
+        assert airflow.git_repo_id == git_repo_id
+        assert airflow.dags_git_branch == "production"
+        assert airflow.dags_git_subpath == "airflow/dags"
 
         doris = session.exec(
             select(DorisPlatform).where(DorisPlatform.id == by_key["doris"])
@@ -498,3 +523,38 @@ def test_provision_blueprint_data_engineering_wires_fks(
         ).one()
         assert superset.platform_pgsql_id == by_key["pgsql_superset"]
         assert superset.doris_ids == [by_key["doris"]]
+
+
+def test_provision_blueprint_data_engineering_requires_git_repo(
+    client: TestClient, test_project: dict
+):
+    """Provisioning data-engineering-starter without git_repo_id returns 422."""
+    resp = client.post(
+        "/api/v1/fleet/_provision-blueprint",
+        json={
+            "blueprint_id": "data-engineering-starter",
+            "project_id": test_project["id"],
+            "name_prefix": "denogit",
+            "size_preset": "dev",
+            "deploy_immediately": False,
+        },
+    )
+    assert resp.status_code == 422, resp.text
+
+
+def test_provision_blueprint_data_engineering_missing_git_repo_returns_404(
+    client: TestClient, test_project: dict
+):
+    """Provisioning data-engineering-starter with a non-existent git_repo_id returns 404."""
+    resp = client.post(
+        "/api/v1/fleet/_provision-blueprint",
+        json={
+            "blueprint_id": "data-engineering-starter",
+            "project_id": test_project["id"],
+            "name_prefix": "debadgit",
+            "size_preset": "dev",
+            "deploy_immediately": False,
+            "git_repo_id": 999999,
+        },
+    )
+    assert resp.status_code == 404, resp.text

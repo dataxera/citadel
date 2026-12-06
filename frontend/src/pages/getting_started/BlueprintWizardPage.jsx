@@ -24,10 +24,11 @@ import apiClient from '../../services/api';
 import PageLayout from '../../components/PageLayout';
 import SyncProgressAccordion from '../../components/SyncProgressAccordion';
 import WizardStepper from '../../components/WizardStepper';
-import { useK8sClusters, useLdapConfigs, useProjects, useS3Storages, useSmtpConfigs, useStacks } from '../../hooks/useResources';
+import { useGitRepos, useK8sClusters, useLdapConfigs, useProjects, useS3Storages, useSmtpConfigs, useStacks } from '../../hooks/useResources';
 import { useVisibilityPolling } from '../../hooks/useStatePolling';
 import { useNotification } from '../../providers/NotificationProvider';
 import { cn } from '../../utils/cn';
+import GitRepoSetupStep from './GitRepoSetupStep';
 import ProjectSetupStep from './ProjectSetupStep';
 import ResourceAllocationTable from './ResourceAllocationTable';
 import S3StorageSetupStep from './S3StorageSetupStep';
@@ -63,6 +64,11 @@ const BlueprintWizardPage = () => {
         loading: loadingS3Storages,
         fetchStorages: fetchS3Storages,
     } = useS3Storages();
+    const {
+        repos: gitRepos,
+        loading: loadingGitRepos,
+        fetchRepos: fetchGitRepos,
+    } = useGitRepos();
     const {
         stacks,
     } = useStacks();
@@ -112,6 +118,9 @@ const BlueprintWizardPage = () => {
     const [selectedLdapId, setSelectedLdapId] = useState('');
     const [selectedSmtpId, setSelectedSmtpId] = useState('');
     const [selectedS3StorageId, setSelectedS3StorageId] = useState('');
+    const [selectedGitRepoId, setSelectedGitRepoId] = useState('');
+    const [dagsGitBranch, setDagsGitBranch] = useState('main');
+    const [dagsGitSubpath, setDagsGitSubpath] = useState('dags');
     const [selectedStackId, setSelectedStackId] = useState('');
 
     const [targetProjectId, setTargetProjectId] = useState(() =>
@@ -156,6 +165,12 @@ const BlueprintWizardPage = () => {
     }, [s3Storages, selectedS3StorageId]);
 
     useEffect(() => {
+        if (!selectedGitRepoId && gitRepos.length > 0) {
+            setSelectedGitRepoId(String(gitRepos[0].id));
+        }
+    }, [gitRepos, selectedGitRepoId]);
+
+    useEffect(() => {
         if (!targetProjectId && projects.length > 0) {
             setTargetProjectId(String(selectedProject?.id || projects[0].id));
         }
@@ -191,6 +206,7 @@ const BlueprintWizardPage = () => {
 
     const selectedBlueprint = blueprints.find((b) => b.id === selectedBlueprintId) || null;
     const requiresS3Storage = Boolean(selectedBlueprint?.requires_s3_storage);
+    const requiresGitRepo = Boolean(selectedBlueprint?.requires_git_repo);
     const wizardSteps = useMemo(() => {
         const list = [
             { key: 'blueprint', label: 'Choose Blueprint' },
@@ -199,15 +215,19 @@ const BlueprintWizardPage = () => {
         if (requiresS3Storage) {
             list.push({ key: 's3', label: 'S3 Connection' });
         }
+        if (requiresGitRepo) {
+            list.push({ key: 'git', label: 'Git Repository' });
+        }
         list.push(
             { key: 'configure', label: 'Configure' },
             { key: 'provision', label: 'Provision & Deploy' },
         );
         return list.map((step, index) => ({ ...step, id: index + 1 }));
-    }, [requiresS3Storage]);
+    }, [requiresS3Storage, requiresGitRepo]);
 
     const activeStep = wizardSteps.find((s) => s.key === currentStepKey) || wizardSteps[0];
     const selectedS3Storage = s3Storages.find((s) => String(s.id) === String(selectedS3StorageId)) || null;
+    const selectedGitRepo = gitRepos.find((r) => String(r.id) === String(selectedGitRepoId)) || null;
     const targetProject = projects.find((p) => String(p.id) === String(targetProjectId)) || null;
     const isNameValid = /^[a-z0-9][a-z0-9-]{0,20}$/.test(namePrefix.trim().toLowerCase());
 
@@ -436,6 +456,11 @@ const BlueprintWizardPage = () => {
             if (requiresS3Storage && selectedS3StorageId) {
                 payload.s3_storage_id = Number(selectedS3StorageId);
             }
+            if (requiresGitRepo && selectedGitRepoId) {
+                payload.git_repo_id = Number(selectedGitRepoId);
+                payload.dags_git_branch = dagsGitBranch.trim() || 'main';
+                payload.dags_git_subpath = dagsGitSubpath.trim();
+            }
             if (Object.keys(stepOverrides).length > 0) {
                 payload.step_overrides = stepOverrides;
             }
@@ -475,16 +500,18 @@ const BlueprintWizardPage = () => {
                     </div>
                 )}
 
-                {/* Stepper */}
-                <WizardStepper
-                    steps={wizardSteps}
-                    currentStep={activeStep.id}
-                    isCompletedAll={Boolean(
-                        provisionResult && liveDeployState?.status === 'completed'
-                    )}
-                    disabled={provisioning}
-                    onStepClick={(step) => setCurrentStepKey(step.key)}
-                />
+                {/* Stepper (hidden on Choose Blueprint since different blueprints have different stages) */}
+                {activeStep.key !== 'blueprint' && (
+                    <WizardStepper
+                        steps={wizardSteps}
+                        currentStep={activeStep.id}
+                        isCompletedAll={Boolean(
+                            provisionResult && liveDeployState?.status === 'completed'
+                        )}
+                        disabled={provisioning}
+                        onStepClick={(step) => setCurrentStepKey(step.key)}
+                    />
+                )}
 
                 {/* Step 1: Choose Blueprint */}
                 {activeStep.key === 'blueprint' && (
@@ -573,7 +600,7 @@ const BlueprintWizardPage = () => {
                                                     {bp.recommended && (
                                                         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
                                                             <Sparkles size={12} />
-                                                            Recommended First
+                                                            Recommended
                                                         </span>
                                                     )}
                                                 </div>
@@ -703,8 +730,18 @@ const BlueprintWizardPage = () => {
                         onCreateStageChange={setCreateStage}
                         darkMode={darkMode}
                         onBack={() => setCurrentStepKey('blueprint')}
-                        onNext={() => setCurrentStepKey(requiresS3Storage ? 's3' : 'configure')}
-                        nextLabel={requiresS3Storage ? 'Next: S3 Connection' : 'Next: Configure'}
+                        onNext={() =>
+                            setCurrentStepKey(
+                                requiresS3Storage ? 's3' : requiresGitRepo ? 'git' : 'configure'
+                            )
+                        }
+                        nextLabel={
+                            requiresS3Storage
+                                ? 'Next: S3 Connection'
+                                : requiresGitRepo
+                                    ? 'Next: Git Repository'
+                                    : 'Next: Configure'
+                        }
                     />
                 )}
 
@@ -724,6 +761,31 @@ const BlueprintWizardPage = () => {
                         }}
                         darkMode={darkMode}
                         onBack={() => setCurrentStepKey('project')}
+                        onNext={() => setCurrentStepKey(requiresGitRepo ? 'git' : 'configure')}
+                    />
+                )}
+
+                {/* Optional Blueprint Step: Compulsory Git Repository (e.g. Airflow DAGs git-sync) */}
+                {activeStep.key === 'git' && (
+                    <GitRepoSetupStep
+                        repos={gitRepos}
+                        loading={loadingGitRepos}
+                        selectedGitRepoId={selectedGitRepoId}
+                        onSelectGitRepo={setSelectedGitRepoId}
+                        dagsGitBranch={dagsGitBranch}
+                        onChangeDagsGitBranch={setDagsGitBranch}
+                        dagsGitSubpath={dagsGitSubpath}
+                        onChangeDagsGitSubpath={setDagsGitSubpath}
+                        onGitRepoCreated={async (created) => {
+                            await fetchGitRepos();
+                            if (created?.id) {
+                                setSelectedGitRepoId(String(created.id));
+                            }
+                            showSuccess('Git repository created');
+                        }}
+                        darkMode={darkMode}
+                        backLabel={requiresS3Storage ? 'Back to S3 Connection' : 'Back to Target Project'}
+                        onBack={() => setCurrentStepKey(requiresS3Storage ? 's3' : 'project')}
                         onNext={() => setCurrentStepKey('configure')}
                     />
                 )}
@@ -830,7 +892,11 @@ const BlueprintWizardPage = () => {
                         <div className="flex justify-between pt-2">
                             <button
                                 type="button"
-                                onClick={() => setCurrentStepKey(requiresS3Storage ? 's3' : 'project')}
+                                onClick={() =>
+                                    setCurrentStepKey(
+                                        requiresGitRepo ? 'git' : requiresS3Storage ? 's3' : 'project'
+                                    )
+                                }
                                 className="dxc-btn-secondary px-4 py-2 text-sm font-semibold flex items-center gap-2"
                             >
                                 <ArrowLeft size={16} />
@@ -866,7 +932,7 @@ const BlueprintWizardPage = () => {
 
                                 <div className={cn(
                                     'grid grid-cols-1 gap-4 p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 text-sm',
-                                    requiresS3Storage ? 'sm:grid-cols-4' : 'sm:grid-cols-3'
+                                    requiresS3Storage || requiresGitRepo ? 'sm:grid-cols-4' : 'sm:grid-cols-3'
                                 )}>
                                     <div>
                                         <span className="text-slate-500 block text-xs">Blueprint</span>
@@ -881,6 +947,18 @@ const BlueprintWizardPage = () => {
                                             <span className="text-slate-500 block text-xs">S3 Connection</span>
                                             <span className="font-bold text-base">
                                                 {selectedS3Storage?.title || selectedS3Storage?.name}
+                                            </span>
+                                        </div>
+                                    )}
+                                    {requiresGitRepo && (
+                                        <div>
+                                            <span className="text-slate-500 block text-xs">Git Repository (DAGs)</span>
+                                            <span className="font-bold text-base">
+                                                {selectedGitRepo?.title || selectedGitRepo?.name}
+                                            </span>
+                                            <span className="block text-xs text-slate-500 font-mono">
+                                                {dagsGitBranch.trim() || 'main'}
+                                                {dagsGitSubpath.trim() ? `:${dagsGitSubpath.trim()}` : ''}
                                             </span>
                                         </div>
                                     )}
