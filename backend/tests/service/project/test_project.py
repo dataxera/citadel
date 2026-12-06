@@ -169,11 +169,19 @@ def test_project_scoping(client: TestClient, test_cluster: dict):
     return_value=None,
 )
 @patch(
+    "citadel.platform_service.base.PlatformService._check_decommission_remaining",
+    return_value=[],
+)
+@patch(
     "citadel.platform_service.pgsql.PgSqlPlatformService.poll_status",
     return_value=None,
 )
 def test_project_state(
-    mock_poll_status, mock_decommission, mock_deploy, client: TestClient
+    mock_poll_status,
+    mock_check_remaining,
+    mock_decommission,
+    mock_deploy,
+    client: TestClient,
 ):
     # Create cluster
     c1 = client.post(

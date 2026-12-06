@@ -29,6 +29,11 @@ def mock_k8s():
         mock_v.git_version = "v1.27.0"
         mock_version.return_value.get_code.return_value = mock_v
 
+        # Mock kube-system namespace UID
+        mock_core.return_value.read_namespace.return_value = MagicMock(
+            metadata=MagicMock(uid="test-cluster-uid")
+        )
+
         # Mock Nodes
         mock_node = MagicMock()
         mock_node.metadata.name = "node-1"
@@ -1887,6 +1892,9 @@ def test_poll_k8s_cluster_argocd_access_details(client: TestClient):
         mock_argo_pod.status.conditions = [MagicMock(type="Ready", status="True")]
 
         mock_core = mock_core_cls.return_value
+        mock_core.read_namespace.return_value = MagicMock(
+            metadata=MagicMock(uid="test-cluster-uid")
+        )
         mock_core.list_node.return_value = MagicMock(items=[mock_node])
         mock_core.list_pod_for_all_namespaces.side_effect = lambda label_selector="": MagicMock(
             items=[mock_argo_pod]
@@ -1957,6 +1965,9 @@ def test_poll_k8s_cluster_argocd_access_details_missing(client: TestClient):
         mock_node.status.node_info.kubelet_version = "v1.30.0"
 
         mock_core = mock_core_cls.return_value
+        mock_core.read_namespace.return_value = MagicMock(
+            metadata=MagicMock(uid="test-cluster-uid")
+        )
         mock_core.list_node.return_value = MagicMock(items=[mock_node])
         mock_core.list_pod_for_all_namespaces.side_effect = lambda label_selector="": MagicMock(
             items=[]

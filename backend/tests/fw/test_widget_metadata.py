@@ -14,10 +14,6 @@ async def test_widget_metadata_generation(client: TestClient):
     widgets = data["data"]["widgets"]
 
     # Preferred Defaults
-    # project_id (order 0, span 1)
-    assert widgets["project_id"]["order"] == 0
-    assert widgets["project_id"]["column_span"] == 1
-
     # name (order 1, span 1)
     assert widgets["name"]["order"] == 1
     assert widgets["name"]["column_span"] == 1

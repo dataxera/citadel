@@ -282,6 +282,9 @@ async def test_poll_status_stores_nodes_details_and_state_exposes_it(
         )
 
         mock_core_v1 = MagicMock()
+        mock_core_v1.read_namespace.return_value = SimpleNamespace(
+            metadata=SimpleNamespace(uid="test-cluster-uid")
+        )
         mock_core_v1.list_node.return_value = mock_nodes
         mock_core_v1.list_pod_for_all_namespaces.return_value = mock_pods
         mock_core_v1.list_namespaced_pod.return_value = SimpleNamespace(items=[])

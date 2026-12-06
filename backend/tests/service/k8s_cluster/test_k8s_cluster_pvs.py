@@ -264,6 +264,9 @@ async def test_poll_status_persists_pvs_details_and_state_exposes_it(
         mock_core_v1.list_namespaced_secret.return_value = SimpleNamespace(items=[])
         mock_core_v1.list_namespaced_pod.return_value = SimpleNamespace(items=[])
         mock_core_v1.list_service_for_all_namespaces.return_value = SimpleNamespace(items=[])
+        mock_core_v1.read_namespace.return_value = SimpleNamespace(
+            metadata=SimpleNamespace(uid="test-cluster-uid")
+        )
 
         mock_version_api = MagicMock()
         mock_version_api.get_code.return_value = SimpleNamespace(git_version="v1.36.3+k3s1")

@@ -11,7 +11,8 @@ def mock_k8s_config():
     """Mock kubernetes config loading globally for these tests to avoid parsing dummy kubeconfig."""
     with patch("kubernetes.config.new_client_from_config") as mock_new_client, \
          patch("kubernetes.config.load_incluster_config") as mock_load_incluster, \
-         patch("kubernetes.client.ApiClient") as mock_api_client:
+         patch("kubernetes.client.ApiClient") as mock_api_client, \
+         patch("citadel.platform_service.base.PlatformService._check_decommission_remaining", return_value=[]):
         yield
 
 

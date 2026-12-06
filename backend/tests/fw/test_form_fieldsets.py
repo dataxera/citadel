@@ -110,8 +110,14 @@ def test_form_endpoints_include_fieldsets(client: TestClient):
     """_create-form and _edit-form endpoints expose the fieldsets key."""
     create_resp = client.get("/api/v1/projects/_create-form")
     assert create_resp.status_code == 200
-    assert create_resp.json()["data"]["fieldsets"] == []
+    fieldsets = create_resp.json()["data"]["fieldsets"]
+    assert [fs["id"] for fs in fieldsets] == ["general", "infrastructure", "integrations"]
 
     edit_resp = client.get("/api/v1/projects/_edit-form")
     assert edit_resp.status_code == 200
-    assert edit_resp.json()["data"]["fieldsets"] == []
+    edit_fieldsets = edit_resp.json()["data"]["fieldsets"]
+    assert [fs["id"] for fs in edit_fieldsets] == ["general", "infrastructure", "integrations"]
+
+    s3_resp = client.get("/api/v1/s3_storages/_create-form")
+    assert s3_resp.status_code == 200
+    assert s3_resp.json()["data"]["fieldsets"] == []

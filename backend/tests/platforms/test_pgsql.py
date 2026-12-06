@@ -76,7 +76,11 @@ def test_pgsql_platform_crud(client: TestClient, test_project):
     ) as mock_core_v1, patch(
         "citadel.platform_service.pgsql.PgSqlPlatformService.poll_status",
         new_callable=AsyncMock,
-    ) as mock_poll_status:
+    ) as mock_poll_status, patch(
+        "citadel.platform_service.base.PlatformService._check_decommission_remaining",
+        new_callable=AsyncMock,
+        return_value=[],
+    ):
         # Mock poll_status to ensure it does not return MagicMock objects
         mock_poll_status.return_value = None
 

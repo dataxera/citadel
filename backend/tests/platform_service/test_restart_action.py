@@ -23,6 +23,7 @@ def mock_service_deps():
     """Return mocked request and session dependencies for platform services."""
     request = MagicMock(spec=Request)
     session = MagicMock(spec=Session)
+    session.exec = AsyncMock(return_value=SimpleNamespace(first=lambda: None))
     return request, session
 
 
@@ -76,6 +77,7 @@ async def test_base_restart_service_restarts_argocd_and_labeled_workloads(
 
     svc.kubeconfig = AsyncMock(return_value=None)
     svc._resolve_namespace = AsyncMock(return_value="proj-ns")
+    svc.platform_state = AsyncMock(return_value=None)
 
     mock_custom_api = MagicMock()
     mock_custom_api.get_namespaced_custom_object.return_value = {
@@ -137,6 +139,7 @@ async def test_base_restart_service_raises_when_no_workloads_found(mock_service_
 
     svc.kubeconfig = AsyncMock(return_value=None)
     svc._resolve_namespace = AsyncMock(return_value="proj-ns")
+    svc.platform_state = AsyncMock(return_value=None)
 
     mock_custom_api = MagicMock()
     mock_custom_api.get_namespaced_custom_object.side_effect = ApiException(
@@ -171,6 +174,7 @@ async def test_pgsql_restart_service_patches_cnpg_cluster_and_pooler(mock_servic
 
     svc.kubeconfig = AsyncMock(return_value=None)
     svc._resolve_namespace = AsyncMock(return_value="proj-ns")
+    svc.platform_state = AsyncMock(return_value=None)
 
     mock_custom_api = MagicMock()
     mock_apps_api = MagicMock()
@@ -209,6 +213,7 @@ async def test_kafka_restart_service_patches_strimzipodsets_and_deployments(
 
     svc.kubeconfig = AsyncMock(return_value=None)
     svc._resolve_namespace = AsyncMock(return_value="proj-ns")
+    svc.platform_state = AsyncMock(return_value=None)
 
     mock_custom_api = MagicMock()
     mock_custom_api.list_namespaced_custom_object.return_value = {
@@ -248,6 +253,7 @@ async def test_doris_restart_service_patches_fe_and_be_statefulsets(mock_service
 
     svc.kubeconfig = AsyncMock(return_value=None)
     svc._resolve_namespace = AsyncMock(return_value="proj-ns")
+    svc.platform_state = AsyncMock(return_value=None)
 
     mock_apps_api = MagicMock()
     mock_apps_api.list_namespaced_stateful_set.return_value = SimpleNamespace(

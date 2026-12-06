@@ -492,11 +492,23 @@ async def test_all_platform_subclass_states_clear(client: TestClient, test_proje
         assert reloaded.admin_password is None
 
         # 5. Hive Metastore
+        from citadel.service.s3_storage.model import S3Storage
+
+        s3 = S3Storage(
+            name="test-hms-s3",
+            title="Test HMS S3",
+            region="us-east-1",
+            access_key="ak",
+        )
+        session.add(s3)
+        await session.flush()
+
         hms_model = HiveMetastorePlatform(
             name="test-hms",
             title="Test HMS",
             project_id=test_project["id"],
             database_id=pg_base.id,
+            s3_storage_id=s3.id,
         )
         session.add(hms_model)
         await session.flush()

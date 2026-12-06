@@ -495,15 +495,20 @@ async def test_deploy_project_trusted_certs(test_cluster: dict):
         await session.commit()
         await session.refresh(project)
 
-        # Create a TrustedCert for the project
+        # Create a TrustedCert and link it to the project
         cert = TrustedCert(
             name="test-ca",
             title="Test CA",
             certificate="-----BEGIN CERTIFICATE-----\nMIIDXTCCAkWgAwIBAgIJAO...\n-----END CERTIFICATE-----",
-            project_id=project.id,
         )
         session.add(cert)
         await session.commit()
+        await session.refresh(cert)
+
+        project.trusted_cert_ids = [cert.id]
+        session.add(project)
+        await session.commit()
+        await session.refresh(project)
 
         mock_svc = MagicMock()
         mock_svc.session = session
