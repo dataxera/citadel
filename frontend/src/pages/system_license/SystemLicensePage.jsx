@@ -17,7 +17,6 @@ import {
     Check,
     Trash2,
     Fingerprint,
-    Cpu,
     Server,
     Download,
 } from 'lucide-react';
@@ -80,7 +79,6 @@ const SystemLicensePage = () => {
     const auth = useAuth();
     const [statusData, setStatusData] = useState(null);
     const [history, setHistory] = useState([]);
-    const [utilization, setUtilization] = useState(null);
     const [loading, setLoading] = useState(true);
     const [pasteMode, setPasteMode] = useState(false);
     const [licenseText, setLicenseText] = useState('');
@@ -99,14 +97,12 @@ const SystemLicensePage = () => {
          */
         setLoading(true);
         try {
-            const [statusRes, historyRes, utilRes] = await Promise.all([
+            const [statusRes, historyRes] = await Promise.all([
                 apiClient.get('/system/license'),
                 apiClient.get('/system/license/history'),
-                apiClient.get('/system/license/utilization').catch(() => ({ data: null })),
             ]);
             setStatusData(statusRes.data);
             setHistory(Array.isArray(historyRes.data) ? historyRes.data : []);
-            setUtilization(utilRes?.data || null);
         } catch (err) {
             console.error('Failed to load license data:', err);
         } finally {
@@ -586,7 +582,7 @@ const SystemLicensePage = () => {
                                             <th className="py-2.5 pr-4">Cluster</th>
                                             <th className="py-2.5 pr-4">Environment</th>
                                             <th className="py-2.5 pr-4">Cluster ID (kube-system UID)</th>
-                                            <th className="py-2.5 pr-4">vCPU (Used / Licensed)</th>
+                                            <th className="py-2.5 pr-4">vCPU Utilization</th>
                                             <th className="py-2.5">Compliance</th>
                                         </tr>
                                     </thead>
@@ -606,13 +602,38 @@ const SystemLicensePage = () => {
                                                 unlicensed: 'Unlicensed',
                                                 uid_pending: 'Sync Pending',
                                             };
+                                            const envStyleMap = {
+                                                production: 'bg-emerald-500/15 text-emerald-400',
+                                                development: 'bg-blue-500/15 text-blue-400',
+                                                testing: 'bg-purple-500/15 text-purple-400',
+                                                disaster_recovery: 'bg-amber-500/15 text-amber-400',
+                                            };
+                                            const envLabelMap = {
+                                                production: 'Production',
+                                                development: 'Development',
+                                                testing: 'Testing',
+                                                disaster_recovery: 'Disaster Recovery',
+                                            };
+                                            const licensedVcpu = cl.licensed_vcpu || 0;
+                                            const cpuTotal = cl.cpu_total || 0;
+                                            const cpuAllocated = cl.cpu_allocated || 0;
+                                            const utilPct = licensedVcpu > 0 ? Math.round((cpuTotal / licensedVcpu) * 1000) / 10 : 0;
+                                            const barWidth = licensedVcpu > 0 ? Math.min(100, Math.round(utilPct)) : 0;
+                                            const barColor =
+                                                cpuTotal > licensedVcpu && licensedVcpu > 0
+                                                    ? 'bg-red-500'
+                                                    : utilPct >= 80
+                                                        ? 'bg-amber-500'
+                                                        : 'bg-emerald-500';
                                             return (
                                                 <tr key={cl.id}>
                                                     <td className="py-2.5 pr-4 font-medium text-slate-900 dark:text-white">
                                                         {cl.title || cl.name}
                                                     </td>
-                                                    <td className="py-2.5 pr-4 capitalize text-slate-600 dark:text-slate-300">
-                                                        {cl.environment.replace('_', ' ')}
+                                                    <td className="py-2.5 pr-4">
+                                                        <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${envStyleMap[cl.environment] || 'bg-slate-500/15 text-slate-400'}`}>
+                                                            {envLabelMap[cl.environment] || cl.environment.replace('_', ' ')}
+                                                        </span>
                                                     </td>
                                                     <td className="py-2.5 pr-4">
                                                         {cl.cluster_uid ? (
@@ -633,8 +654,24 @@ const SystemLicensePage = () => {
                                                             <span className="text-xs text-slate-400">Sync cluster to detect UID</span>
                                                         )}
                                                     </td>
-                                                    <td className="py-2.5 pr-4 text-slate-700 dark:text-slate-300">
-                                                        {cl.cpu_total} / {cl.licensed_vcpu || 0} vCPU
+                                                    <td className="py-2.5 pr-4 min-w-[180px]">
+                                                        <div className="flex items-baseline justify-between gap-2 text-xs mb-1">
+                                                            <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                                                {cpuTotal} / {licensedVcpu} vCPU
+                                                            </span>
+                                                            <span className={cpuTotal > licensedVcpu && licensedVcpu > 0 ? 'text-red-400 font-semibold' : 'text-slate-500 dark:text-slate-400'}>
+                                                                {licensedVcpu > 0 ? `${utilPct}%` : '—'}
+                                                            </span>
+                                                        </div>
+                                                        <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden mb-1">
+                                                            <div
+                                                                className={`h-full rounded-full transition-all ${barColor}`}
+                                                                style={{ width: `${barWidth}%` }}
+                                                            />
+                                                        </div>
+                                                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                                                            Pod Req: {cpuAllocated} vCPU
+                                                        </div>
                                                     </td>
                                                     <td className="py-2.5">
                                                         <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${badgeMap[cl.compliance_status] || badgeMap.unlicensed}`}>
@@ -646,97 +683,6 @@ const SystemLicensePage = () => {
                                         })}
                                     </tbody>
                                 </table>
-                            </div>
-                        </div>
-                    )}
-
-                    {/* License Utilization by Environment */}
-                    {utilization?.environments?.length > 0 && (
-                        <div
-                            id="license-utilization-card"
-                            className="bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm"
-                        >
-                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
-                                <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-                                    <Cpu size={18} className="text-blue-500" />
-                                    License Utilization by Environment
-                                </h2>
-                                <span className="text-xs text-slate-500 dark:text-slate-400">
-                                    Allocation policy: 100% Production &bull; 30% Development &bull; 100% Disaster Recovery
-                                </span>
-                            </div>
-
-                            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                                {utilization.environments.map((env) => {
-                                    const pct = Math.min(100, Math.round(env.utilization_pct || 0));
-                                    const barColor = env.exceeded
-                                        ? 'bg-red-500'
-                                        : env.utilization_pct >= 80
-                                            ? 'bg-amber-500'
-                                            : 'bg-emerald-500';
-                                    const ratioPct = Math.round((env.allocation_ratio || 0) * 100);
-                                    return (
-                                        <div
-                                            key={env.environment}
-                                            id={`license-util-${env.environment}`}
-                                            className={`p-4 rounded-xl border ${
-                                                env.exceeded
-                                                    ? 'bg-red-500/5 border-red-500/30'
-                                                    : 'bg-slate-50 dark:bg-slate-950/50 border-slate-200/70 dark:border-slate-800/80'
-                                            }`}
-                                        >
-                                            <div className="flex items-center justify-between gap-2 mb-2">
-                                                <span className="text-sm font-semibold text-slate-900 dark:text-white">
-                                                    {env.label}
-                                                </span>
-                                                <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                                                    {ratioPct}% Allowance
-                                                </span>
-                                            </div>
-
-                                            <div className="flex items-baseline justify-between gap-2 mb-2">
-                                                <div className="text-lg font-bold text-slate-900 dark:text-white">
-                                                    {env.used_vcpu}{' '}
-                                                    <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
-                                                        / {env.allocated_vcpu} vCPU
-                                                    </span>
-                                                </div>
-                                                <span
-                                                    className={`text-xs font-semibold ${
-                                                        env.exceeded
-                                                            ? 'text-red-400'
-                                                            : 'text-slate-500 dark:text-slate-400'
-                                                    }`}
-                                                >
-                                                    {env.allocated_vcpu > 0 ? `${env.utilization_pct}%` : '—'}
-                                                </span>
-                                            </div>
-
-                                            <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden mb-2.5">
-                                                <div
-                                                    className={`h-full rounded-full transition-all ${barColor}`}
-                                                    style={{ width: `${env.allocated_vcpu > 0 ? pct : 0}%` }}
-                                                />
-                                            </div>
-
-                                            <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                                                <span>
-                                                    {env.cluster_count} {env.cluster_count === 1 ? 'cluster' : 'clusters'}
-                                                </span>
-                                                <span>
-                                                    Pod Req: {env.allocated_pod_vcpu} vCPU
-                                                </span>
-                                            </div>
-
-                                            {env.exceeded && (
-                                                <div className="mt-2 text-xs text-red-400 font-medium flex items-center gap-1">
-                                                    <AlertTriangle size={12} />
-                                                    Exceeds {env.label.toLowerCase()} vCPU allowance
-                                                </div>
-                                            )}
-                                        </div>
-                                    );
-                                })}
                             </div>
                         </div>
                     )}

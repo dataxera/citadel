@@ -2456,7 +2456,7 @@ def test_k8s_cluster_environment_crud_and_widgets(client: TestClient):
     widgets = K8sClusterService.widgets()
     assert "environment" in widgets
     option_values = [o["value"] for o in widgets["environment"]["options"]]
-    assert option_values == ["production", "development", "disaster_recovery"]
+    assert option_values == ["production", "development", "testing", "disaster_recovery"]
 
 
 

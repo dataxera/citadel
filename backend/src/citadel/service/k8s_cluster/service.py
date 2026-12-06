@@ -1495,6 +1495,7 @@ class K8sClusterService(Service[K8sCluster]):
                 "options": [
                     {"label": "Production", "value": "production"},
                     {"label": "Development", "value": "development"},
+                    {"label": "Testing", "value": "testing"},
                     {"label": "Disaster Recovery", "value": "disaster_recovery"},
                 ],
                 "label": "Environment",

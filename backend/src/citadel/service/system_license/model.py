@@ -60,6 +60,7 @@ class ClusterComplianceItem(BaseModel):
     environment: str
     cluster_uid: Optional[str] = None
     cpu_total: float = 0.0
+    cpu_allocated: float = 0.0
     licensed_vcpu: int = 0
     licensed_environments: list[str] = []
     compliance_status: str  # "compliant" | "over_capacity" | "environment_mismatch" | "unlicensed" | "uid_pending"

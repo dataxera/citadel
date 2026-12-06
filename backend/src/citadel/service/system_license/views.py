@@ -182,7 +182,8 @@ async def compute_cluster_compliance(
     for cl in clusters:
         st = status_by_cluster.get(cl.id)
         cluster_uid = st.cluster_uid if st else None
-        cpu_total = float(st.cpu_total) if st else 0.0
+        cpu_total = round(float(st.cpu_total), 2) if st else 0.0
+        cpu_allocated = round(float(st.cpu_allocated), 2) if st else 0.0
         env_str = cl.environment.value if hasattr(cl.environment, "value") else str(cl.environment)
 
         if not cluster_uid:
@@ -194,6 +195,7 @@ async def compute_cluster_compliance(
                     environment=env_str,
                     cluster_uid=None,
                     cpu_total=cpu_total,
+                    cpu_allocated=cpu_allocated,
                     compliance_status="uid_pending",
                 )
             )
@@ -209,6 +211,7 @@ async def compute_cluster_compliance(
                     environment=env_str,
                     cluster_uid=cluster_uid,
                     cpu_total=cpu_total,
+                    cpu_allocated=cpu_allocated,
                     compliance_status="unlicensed",
                 )
             )
@@ -231,6 +234,7 @@ async def compute_cluster_compliance(
                 environment=env_str,
                 cluster_uid=cluster_uid,
                 cpu_total=cpu_total,
+                cpu_allocated=cpu_allocated,
                 licensed_vcpu=licensed_vcpu,
                 licensed_environments=licensed_envs,
                 compliance_status=comp_status,
@@ -452,10 +456,11 @@ async def get_license_history(
     ]
 
 
-_ENVIRONMENT_LICENSE_POLICY: tuple[tuple[str, str, float], ...] = (
-    (K8sClusterEnvironment.PRODUCTION.value, "Production", 1.0),
-    (K8sClusterEnvironment.DEVELOPMENT.value, "Development", 0.30),
-    (K8sClusterEnvironment.DISASTER_RECOVERY.value, "Disaster Recovery", 1.0),
+_ENVIRONMENT_DEFINITIONS: tuple[tuple[str, str], ...] = (
+    (K8sClusterEnvironment.PRODUCTION.value, "Production"),
+    (K8sClusterEnvironment.DEVELOPMENT.value, "Development"),
+    (K8sClusterEnvironment.TESTING.value, "Testing"),
+    (K8sClusterEnvironment.DISASTER_RECOVERY.value, "Disaster Recovery"),
 )
 
 
@@ -464,7 +469,7 @@ async def get_license_utilization(
     session: AsyncSession,
     _user: User = Depends(get_current_user),
 ):
-    """Return vCPU license allocation and utilization across production, development, and DR clusters."""
+    """Return vCPU license allocation and utilization across production, development, testing, and DR clusters."""
     stmt = (
         select(EnterpriseLicense)
         .where(EnterpriseLicense.is_active == True)  # noqa: E712
@@ -473,12 +478,23 @@ async def get_license_utilization(
     records = (await session.exec(stmt)).all()
     licensed_vcpu = sum(r.licensed_vcpu for r in records) if records else None
 
+    licensed_vcpu_by_env: dict[str, float] = {
+        env_key: 0.0 for env_key, _ in _ENVIRONMENT_DEFINITIONS
+    }
+    for rec in records:
+        for alloc in rec.clusters or []:
+            if not isinstance(alloc, dict):
+                continue
+            alloc_env = str(alloc.get("environment") or "").strip().lower()
+            if alloc_env in licensed_vcpu_by_env:
+                licensed_vcpu_by_env[alloc_env] += float(alloc.get("licensed_vcpu") or 0)
+
     clusters = (await session.exec(select(K8sCluster).order_by(K8sCluster.id.asc()))).all()
     statuses = (await session.exec(select(K8sClusterStatus))).all()
     status_by_cluster = {s.k8s_cluster_id: s for s in statuses}
 
     clusters_by_env: dict[str, list[ClusterUtilizationItem]] = {
-        env_key: [] for env_key, _, _ in _ENVIRONMENT_LICENSE_POLICY
+        env_key: [] for env_key, _ in _ENVIRONMENT_DEFINITIONS
     }
     for cluster in clusters:
         env_val = (
@@ -500,10 +516,9 @@ async def get_license_utilization(
         )
 
     environments: list[EnvironmentUtilizationItem] = []
-    base_vcpu = float(licensed_vcpu) if licensed_vcpu else 0.0
-    for env_key, label, ratio in _ENVIRONMENT_LICENSE_POLICY:
+    for env_key, label in _ENVIRONMENT_DEFINITIONS:
         env_clusters = clusters_by_env[env_key]
-        allocated_vcpu = round(base_vcpu * ratio, 2)
+        allocated_vcpu = round(licensed_vcpu_by_env[env_key], 2)
         used_vcpu = round(sum(c.cpu_total for c in env_clusters), 2)
         allocated_pod_vcpu = round(sum(c.cpu_allocated for c in env_clusters), 2)
         utilization_pct = (
@@ -516,7 +531,7 @@ async def get_license_utilization(
             EnvironmentUtilizationItem(
                 environment=env_key,
                 label=label,
-                allocation_ratio=ratio,
+                allocation_ratio=1.0,
                 allocated_vcpu=allocated_vcpu,
                 used_vcpu=used_vcpu,
                 allocated_pod_vcpu=allocated_pod_vcpu,

@@ -25,6 +25,7 @@ const ListingView = ({ context, clustersHook, onSelectCluster }) => {
     const ENVIRONMENT_BADGE = {
         production: { text: 'Production', variant: 'dxc-badge-success' },
         development: { text: 'Development', variant: 'dxc-badge-info' },
+        testing: { text: 'Testing', variant: 'dxc-badge-info' },
         disaster_recovery: { text: 'Disaster Recovery', variant: 'dxc-badge-warning' },
     };
 
