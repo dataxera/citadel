@@ -68,6 +68,82 @@ describe('SystemLicensePage', () => {
         expect(screen.getAllByText('Acme Corp').length).toBeGreaterThanOrEqual(1);
     });
 
+    it('renders license utilization by environment when utilization data is returned', async () => {
+        apiClient.get.mockImplementation((url) => {
+            if (url === '/system/license') {
+                return Promise.resolve({
+                    data: {
+                        status: 'active',
+                        deployment_edition: 'enterprise',
+                        license_id: 'LIC-2026-0001',
+                        customer_name: 'Acme Corp',
+                        licensed_vcpu: 100,
+                        not_before: '2026-09-01T00:00:00Z',
+                        expires_at: '2027-08-31T23:59:59Z',
+                        days_remaining: 300,
+                    },
+                });
+            }
+            if (url === '/system/license/utilization') {
+                return Promise.resolve({
+                    data: {
+                        licensed_vcpu: 100,
+                        environments: [
+                            {
+                                environment: 'production',
+                                label: 'Production',
+                                allocation_ratio: 1.0,
+                                allocated_vcpu: 100,
+                                used_vcpu: 60,
+                                allocated_pod_vcpu: 24.5,
+                                utilization_pct: 60.0,
+                                exceeded: false,
+                                cluster_count: 1,
+                                clusters: [],
+                            },
+                            {
+                                environment: 'development',
+                                label: 'Development',
+                                allocation_ratio: 0.3,
+                                allocated_vcpu: 30,
+                                used_vcpu: 35,
+                                allocated_pod_vcpu: 12.0,
+                                utilization_pct: 116.7,
+                                exceeded: true,
+                                cluster_count: 1,
+                                clusters: [],
+                            },
+                            {
+                                environment: 'disaster_recovery',
+                                label: 'Disaster Recovery',
+                                allocation_ratio: 1.0,
+                                allocated_vcpu: 100,
+                                used_vcpu: 80,
+                                allocated_pod_vcpu: 10.0,
+                                utilization_pct: 80.0,
+                                exceeded: false,
+                                cluster_count: 1,
+                                clusters: [],
+                            },
+                        ],
+                    },
+                });
+            }
+            return Promise.resolve({ data: [] });
+        });
+
+        render(<SystemLicensePage />);
+
+        await waitFor(() => {
+            expect(screen.getByText('License Utilization by Environment')).toBeInTheDocument();
+        });
+        expect(screen.getByText('Production')).toBeInTheDocument();
+        expect(screen.getByText('Development')).toBeInTheDocument();
+        expect(screen.getByText('Disaster Recovery')).toBeInTheDocument();
+        expect(screen.getByText('30% Allowance')).toBeInTheDocument();
+        expect(screen.getByText(/Exceeds development vCPU allowance/i)).toBeInTheDocument();
+    });
+
     it('displays validation error when uploading an invalid license', async () => {
         apiClient.get.mockImplementation((url) => {
             if (url === '/system/license') {

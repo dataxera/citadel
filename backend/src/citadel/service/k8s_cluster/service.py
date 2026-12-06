@@ -493,7 +493,7 @@ class K8sClusterService(Service[K8sCluster]):
                 "label": "General",
                 "description": "Cluster identity and description.",
                 "order": 0,
-                "fields": ["name", "title", "description"],
+                "fields": ["name", "title", "environment", "description"],
             },
             {
                 "id": "connection",
@@ -1477,6 +1477,16 @@ class K8sClusterService(Service[K8sCluster]):
     def widgets(cls) -> dict[str, Any]:
         return {
             "description": {"order": 5, "column_span": 2},
+            "environment": {
+                "order": 8,
+                "type": "select",
+                "options": [
+                    {"label": "Production", "value": "production"},
+                    {"label": "Development", "value": "development"},
+                    {"label": "Disaster Recovery", "value": "disaster_recovery"},
+                ],
+                "label": "Environment",
+            },
             "type": {
                 "order": 10,
                 "type": "select",

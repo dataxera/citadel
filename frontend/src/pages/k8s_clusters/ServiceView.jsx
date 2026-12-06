@@ -326,6 +326,24 @@ const ServiceView = ({
                         <span>
                             Cluster ID: <span className="text-slate-500 dark:text-slate-300 font-mono font-semibold">{selectedCluster.id}</span>
                         </span>
+                        <span aria-hidden="true">&bull;</span>
+                        <span
+                            id="cluster-environment-badge"
+                            className={cn(
+                                "text-xs font-semibold px-2 py-0.5 rounded-md",
+                                selectedCluster.environment === 'disaster_recovery'
+                                    ? "bg-amber-500/15 text-amber-400 border border-amber-500/30"
+                                    : selectedCluster.environment === 'development'
+                                        ? "bg-blue-500/15 text-blue-400 border border-blue-500/30"
+                                        : "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
+                            )}
+                        >
+                            {selectedCluster.environment === 'disaster_recovery'
+                                ? 'Disaster Recovery'
+                                : selectedCluster.environment === 'development'
+                                    ? 'Development'
+                                    : 'Production'}
+                        </span>
                         {clusterState.k8s_version && (
                             <>
                                 <span aria-hidden="true">&bull;</span>
@@ -356,6 +374,22 @@ const ServiceView = ({
                     </button>
                 }
             />
+
+            {selectedCluster.environment === 'disaster_recovery' && (
+                <div
+                    id="cluster-dr-ingress-notice"
+                    role="status"
+                    className="flex items-start sm:items-center gap-4 p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-200"
+                >
+                    <div className="p-2 rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-400 shrink-0">
+                        <Shield size={20} />
+                    </div>
+                    <div className="text-sm">
+                        <span className="font-bold">Disaster Recovery Cluster:</span>{' '}
+                        Service ingress (HTTPRoute) and LoadBalancer Services are disabled on this cluster until failover.
+                    </div>
+                </div>
+            )}
 
             {needsIntegrationSync && (
                 <div

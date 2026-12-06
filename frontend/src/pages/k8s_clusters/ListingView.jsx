@@ -22,9 +22,22 @@ const ListingView = ({ context, clustersHook, onSelectCluster }) => {
         );
     };
 
-    const renderBadges = (cluster, state) => (
-        state.k8s_version ? [{ text: state.k8s_version, variant: "dxc-badge-neutral" }] : []
-    );
+    const ENVIRONMENT_BADGE = {
+        production: { text: 'Production', variant: 'dxc-badge-success' },
+        development: { text: 'Development', variant: 'dxc-badge-info' },
+        disaster_recovery: { text: 'Disaster Recovery', variant: 'dxc-badge-warning' },
+    };
+
+    const renderBadges = (cluster, state) => {
+        const badges = [];
+        const envKey = cluster.environment || 'production';
+        const envBadge = ENVIRONMENT_BADGE[envKey] || ENVIRONMENT_BADGE.production;
+        badges.push(envBadge);
+        if (state.k8s_version) {
+            badges.push({ text: state.k8s_version, variant: "dxc-badge-neutral" });
+        }
+        return badges;
+    };
 
     const renderActions = (cluster, state) => (
         <React.Fragment>

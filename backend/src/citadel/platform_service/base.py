@@ -28,7 +28,7 @@ from citadel.platform_service.version import (
 )
 from citadel.service.base import ProjectScopedNamedBase, ProjectScopedService
 from citadel.service.project import Project
-from citadel.service.k8s_cluster import K8sCluster, K8sClusterType, K8sClusterStatus
+from citadel.service.k8s_cluster import K8sCluster, K8sClusterEnvironment, K8sClusterType, K8sClusterStatus
 from citadel.service.k8s_cluster.model import DEFAULT_NODE_ROLES
 from citadel.service.k8s_cluster.service import (
     PROTECTED_NODE_ROLES,
@@ -398,6 +398,29 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
         self.populate_scheduling_vars(model, vars)
         return vars
 
+    async def _is_disaster_recovery_cluster(self, project: Project) -> bool:
+        """Return True if the project's target Kubernetes cluster is marked as disaster_recovery."""
+        cluster_id = getattr(project, "k8s_cluster_id", None)
+        if not isinstance(cluster_id, int):
+            return False
+        try:
+            cluster = (
+                await self.session.exec(
+                    select(K8sCluster).where(K8sCluster.id == cluster_id)
+                )
+            ).first()
+        except Exception as exc:
+            logger.debug(f"Failed to resolve cluster environment for DR check: {exc}")
+            return False
+        if not cluster or not hasattr(cluster, "environment"):
+            return False
+        env_val = (
+            cluster.environment.value
+            if isinstance(cluster.environment, K8sClusterEnvironment)
+            else str(cluster.environment or "")
+        )
+        return env_val == K8sClusterEnvironment.DISASTER_RECOVERY.value
+
     async def render_manifests(self, model: T) -> str:
         """renders the manifests from the template directory"""
         if not self.template_directory:
@@ -425,6 +448,14 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
         vars["project_name"] = project.name
         vars["project_title"] = sanitize_label_value(project.title)
         vars["service_title"] = sanitize_label_value(model.title)
+
+        is_dr = await self._is_disaster_recovery_cluster(project)
+        vars["is_disaster_recovery"] = is_dr
+        if is_dr:
+            # Disallow service ingress (HTTPRoute) and LoadBalancer Services on DR clusters until failover
+            vars["ingress_domain"] = None
+            vars["enable_loadbalancer"] = False
+            vars["enable_load_balancer"] = False
 
         for template_name in templates:
             if not template_name.endswith((".yaml", ".yml", ".yml.j2", ".yaml.j2")):

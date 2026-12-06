@@ -34,6 +34,14 @@ class K8sClusterType(enum.StrEnum):
     REMOTE = "remote"
 
 
+class K8sClusterEnvironment(enum.StrEnum):
+    """Deployment environment classification for a Kubernetes cluster."""
+
+    PRODUCTION = "production"
+    DEVELOPMENT = "development"
+    DISASTER_RECOVERY = "disaster_recovery"
+
+
 class K8sCluster(NamedBase, table=True):
     __tablename__ = "dxc_k8s_cluster"
     description: str = Field(default="", nullable=True)
@@ -48,6 +56,18 @@ class K8sCluster(NamedBase, table=True):
             ),
             nullable=False,
             server_default=K8sClusterType.REMOTE.value,
+        ),
+    )
+    environment: K8sClusterEnvironment = Field(
+        default=K8sClusterEnvironment.PRODUCTION,
+        sa_column=Column(
+            SQLEnum(
+                K8sClusterEnvironment,
+                native_enum=False,
+                values_callable=lambda x: [i.value for i in x],
+            ),
+            nullable=False,
+            server_default=K8sClusterEnvironment.PRODUCTION.value,
         ),
     )
     kubeconfig: Optional[str] = Field(default=None, sa_type=String)

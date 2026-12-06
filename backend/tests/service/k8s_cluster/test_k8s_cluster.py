@@ -2418,6 +2418,48 @@ async def test_sync_core_integrations_argocd_streams_logs_on_success(client: Tes
     assert "$ helm" in argocd_task["logs"]
 
 
+def test_k8s_cluster_environment_crud_and_widgets(client: TestClient):
+    """Verify K8sCluster environment field defaults to production, supports dev/DR, and has widget options."""
+    resp_default = client.post(
+        "/api/v1/k8s_clusters",
+        json={
+            "name": "env-default-cluster",
+            "title": "Default Env Cluster",
+            "type": "in-cluster",
+        },
+    )
+    assert resp_default.status_code == 200
+    assert resp_default.json()["data"]["environment"] == "production"
+
+    resp_dev = client.post(
+        "/api/v1/k8s_clusters",
+        json={
+            "name": "env-dev-cluster",
+            "title": "Dev Cluster",
+            "type": "in-cluster",
+            "environment": "development",
+        },
+    )
+    assert resp_dev.status_code == 200
+    dev_id = resp_dev.json()["data"]["id"]
+    assert resp_dev.json()["data"]["environment"] == "development"
+
+    resp_update = client.put(
+        f"/api/v1/k8s_clusters/{dev_id}",
+        json={"environment": "disaster_recovery"},
+    )
+    assert resp_update.status_code == 200
+    assert resp_update.json()["data"]["environment"] == "disaster_recovery"
+
+    from citadel.service.k8s_cluster.service import K8sClusterService
+
+    widgets = K8sClusterService.widgets()
+    assert "environment" in widgets
+    option_values = [o["value"] for o in widgets["environment"]["options"]]
+    assert option_values == ["production", "development", "disaster_recovery"]
+
+
+
 
 
 

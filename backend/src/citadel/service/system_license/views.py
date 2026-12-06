@@ -12,12 +12,16 @@ from citadel.config import settings
 from citadel.fw.auth import User, get_current_user, get_superadmin
 from citadel.fw.auth.license_crypto import LicenseValidationError, verify_license_document
 from citadel.fw.model import AsyncSession
+from citadel.service.k8s_cluster.model import K8sCluster, K8sClusterEnvironment, K8sClusterStatus
 
 from .model import (
+    ClusterUtilizationItem,
     EnterpriseLicense,
+    EnvironmentUtilizationItem,
     InstallationIdentity,
     LicenseHistoryItem,
     LicenseStatusResponse,
+    LicenseUtilizationResponse,
 )
 
 router = APIRouter(prefix="/system/license", tags=["system-license"])
@@ -283,3 +287,85 @@ async def get_license_history(
         )
         for rec in records
     ]
+
+
+_ENVIRONMENT_LICENSE_POLICY: tuple[tuple[str, str, float], ...] = (
+    (K8sClusterEnvironment.PRODUCTION.value, "Production", 1.0),
+    (K8sClusterEnvironment.DEVELOPMENT.value, "Development", 0.30),
+    (K8sClusterEnvironment.DISASTER_RECOVERY.value, "Disaster Recovery", 1.0),
+)
+
+
+@router.get("/utilization", response_model=LicenseUtilizationResponse)
+async def get_license_utilization(
+    session: AsyncSession,
+    _user: User = Depends(get_current_user),
+):
+    """Return vCPU license allocation and utilization across production, development, and DR clusters."""
+    stmt = (
+        select(EnterpriseLicense)
+        .where(EnterpriseLicense.is_active == True)  # noqa: E712
+        .order_by(EnterpriseLicense.id.desc())
+        .limit(1)
+    )
+    record = (await session.exec(stmt)).first()
+    licensed_vcpu = record.licensed_vcpu if record else None
+
+    clusters = (await session.exec(select(K8sCluster).order_by(K8sCluster.id.asc()))).all()
+    statuses = (await session.exec(select(K8sClusterStatus))).all()
+    status_by_cluster = {s.k8s_cluster_id: s for s in statuses}
+
+    clusters_by_env: dict[str, list[ClusterUtilizationItem]] = {
+        env_key: [] for env_key, _, _ in _ENVIRONMENT_LICENSE_POLICY
+    }
+    for cluster in clusters:
+        env_val = (
+            cluster.environment.value
+            if isinstance(cluster.environment, K8sClusterEnvironment)
+            else str(cluster.environment or K8sClusterEnvironment.PRODUCTION.value)
+        )
+        if env_val not in clusters_by_env:
+            env_val = K8sClusterEnvironment.PRODUCTION.value
+        st = status_by_cluster.get(cluster.id)
+        clusters_by_env[env_val].append(
+            ClusterUtilizationItem(
+                id=cluster.id,
+                name=cluster.name,
+                title=cluster.title or cluster.name,
+                cpu_total=round(float(st.cpu_total), 2) if st else 0.0,
+                cpu_allocated=round(float(st.cpu_allocated), 2) if st else 0.0,
+            )
+        )
+
+    environments: list[EnvironmentUtilizationItem] = []
+    base_vcpu = float(licensed_vcpu) if licensed_vcpu else 0.0
+    for env_key, label, ratio in _ENVIRONMENT_LICENSE_POLICY:
+        env_clusters = clusters_by_env[env_key]
+        allocated_vcpu = round(base_vcpu * ratio, 2)
+        used_vcpu = round(sum(c.cpu_total for c in env_clusters), 2)
+        allocated_pod_vcpu = round(sum(c.cpu_allocated for c in env_clusters), 2)
+        utilization_pct = (
+            round((used_vcpu / allocated_vcpu) * 100.0, 1)
+            if allocated_vcpu > 0
+            else 0.0
+        )
+        exceeded = bool(licensed_vcpu and used_vcpu > allocated_vcpu)
+        environments.append(
+            EnvironmentUtilizationItem(
+                environment=env_key,
+                label=label,
+                allocation_ratio=ratio,
+                allocated_vcpu=allocated_vcpu,
+                used_vcpu=used_vcpu,
+                allocated_pod_vcpu=allocated_pod_vcpu,
+                utilization_pct=utilization_pct,
+                exceeded=exceeded,
+                cluster_count=len(env_clusters),
+                clusters=env_clusters,
+            )
+        )
+
+    return LicenseUtilizationResponse(
+        licensed_vcpu=licensed_vcpu,
+        environments=environments,
+    )

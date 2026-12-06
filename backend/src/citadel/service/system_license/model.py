@@ -76,3 +76,35 @@ class LicenseHistoryItem(BaseModel):
     uploaded_by: Optional[str] = None
     is_active: bool
     created: datetime
+
+
+class ClusterUtilizationItem(BaseModel):
+    """Per-cluster vCPU summary for license audit reporting."""
+
+    id: int
+    name: str
+    title: str
+    cpu_total: float
+    cpu_allocated: float
+
+
+class EnvironmentUtilizationItem(BaseModel):
+    """License vCPU allocation and utilization for a cluster environment category."""
+
+    environment: str
+    label: str
+    allocation_ratio: float
+    allocated_vcpu: float
+    used_vcpu: float
+    allocated_pod_vcpu: float
+    utilization_pct: float
+    exceeded: bool
+    cluster_count: int
+    clusters: list[ClusterUtilizationItem] = []
+
+
+class LicenseUtilizationResponse(BaseModel):
+    """Enterprise license utilization breakdown across cluster environments."""
+
+    licensed_vcpu: Optional[int] = None
+    environments: list[EnvironmentUtilizationItem] = []

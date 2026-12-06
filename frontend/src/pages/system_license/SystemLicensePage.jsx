@@ -17,6 +17,7 @@ import {
     Check,
     Trash2,
     Fingerprint,
+    Cpu,
 } from 'lucide-react';
 import apiClient from '../../services/api';
 import { useAuth } from '../../providers/AuthProvider';
@@ -77,6 +78,7 @@ const SystemLicensePage = () => {
     const auth = useAuth();
     const [statusData, setStatusData] = useState(null);
     const [history, setHistory] = useState([]);
+    const [utilization, setUtilization] = useState(null);
     const [loading, setLoading] = useState(true);
     const [pasteMode, setPasteMode] = useState(false);
     const [licenseText, setLicenseText] = useState('');
@@ -94,12 +96,14 @@ const SystemLicensePage = () => {
          */
         setLoading(true);
         try {
-            const [statusRes, historyRes] = await Promise.all([
+            const [statusRes, historyRes, utilRes] = await Promise.all([
                 apiClient.get('/system/license'),
                 apiClient.get('/system/license/history'),
+                apiClient.get('/system/license/utilization').catch(() => ({ data: null })),
             ]);
             setStatusData(statusRes.data);
             setHistory(Array.isArray(historyRes.data) ? historyRes.data : []);
+            setUtilization(utilRes?.data || null);
         } catch (err) {
             console.error('Failed to load license data:', err);
         } finally {
@@ -392,6 +396,97 @@ const SystemLicensePage = () => {
                             </>
                         )}
                     </div>
+
+                    {/* License Utilization by Environment */}
+                    {utilization?.environments?.length > 0 && (
+                        <div
+                            id="license-utilization-card"
+                            className="bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm"
+                        >
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+                                <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                                    <Cpu size={18} className="text-blue-500" />
+                                    License Utilization by Environment
+                                </h2>
+                                <span className="text-xs text-slate-500 dark:text-slate-400">
+                                    Allocation policy: 100% Production &bull; 30% Development &bull; 100% Disaster Recovery
+                                </span>
+                            </div>
+
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                {utilization.environments.map((env) => {
+                                    const pct = Math.min(100, Math.round(env.utilization_pct || 0));
+                                    const barColor = env.exceeded
+                                        ? 'bg-red-500'
+                                        : env.utilization_pct >= 80
+                                            ? 'bg-amber-500'
+                                            : 'bg-emerald-500';
+                                    const ratioPct = Math.round((env.allocation_ratio || 0) * 100);
+                                    return (
+                                        <div
+                                            key={env.environment}
+                                            id={`license-util-${env.environment}`}
+                                            className={`p-4 rounded-xl border ${
+                                                env.exceeded
+                                                    ? 'bg-red-500/5 border-red-500/30'
+                                                    : 'bg-slate-50 dark:bg-slate-950/50 border-slate-200/70 dark:border-slate-800/80'
+                                            }`}
+                                        >
+                                            <div className="flex items-center justify-between gap-2 mb-2">
+                                                <span className="text-sm font-semibold text-slate-900 dark:text-white">
+                                                    {env.label}
+                                                </span>
+                                                <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                                                    {ratioPct}% Allowance
+                                                </span>
+                                            </div>
+
+                                            <div className="flex items-baseline justify-between gap-2 mb-2">
+                                                <div className="text-lg font-bold text-slate-900 dark:text-white">
+                                                    {env.used_vcpu}{' '}
+                                                    <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
+                                                        / {env.allocated_vcpu} vCPU
+                                                    </span>
+                                                </div>
+                                                <span
+                                                    className={`text-xs font-semibold ${
+                                                        env.exceeded
+                                                            ? 'text-red-400'
+                                                            : 'text-slate-500 dark:text-slate-400'
+                                                    }`}
+                                                >
+                                                    {env.allocated_vcpu > 0 ? `${env.utilization_pct}%` : '—'}
+                                                </span>
+                                            </div>
+
+                                            <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden mb-2.5">
+                                                <div
+                                                    className={`h-full rounded-full transition-all ${barColor}`}
+                                                    style={{ width: `${env.allocated_vcpu > 0 ? pct : 0}%` }}
+                                                />
+                                            </div>
+
+                                            <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                                                <span>
+                                                    {env.cluster_count} {env.cluster_count === 1 ? 'cluster' : 'clusters'}
+                                                </span>
+                                                <span>
+                                                    Pod Req: {env.allocated_pod_vcpu} vCPU
+                                                </span>
+                                            </div>
+
+                                            {env.exceeded && (
+                                                <div className="mt-2 text-xs text-red-400 font-medium flex items-center gap-1">
+                                                    <AlertTriangle size={12} />
+                                                    Exceeds {env.label.toLowerCase()} vCPU allowance
+                                                </div>
+                                            )}
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    )}
 
                     {/* Upload / Renew Form */}
                     <div className="bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm">

@@ -368,3 +368,94 @@ def test_delete_uploaded_license(client: TestClient, ed25519_keys):
         assert del_resp.json()["status"] == "missing"
         assert del_resp.json()["installation_id"] == inst_id
         assert c.get("/feature-flags").json()["edition"] == "community"
+
+
+def test_license_utilization_by_environment(client: TestClient, ed25519_keys):
+    """Verify GET /api/v1/system/license/utilization calculates 100% prod, 30% dev, 100% DR."""
+    import asyncio
+    from citadel.service.k8s_cluster.model import K8sCluster, K8sClusterEnvironment, K8sClusterStatus, K8sClusterType
+
+    private_pem, _ = ed25519_keys
+    with client as c:
+        headers = _get_superadmin_headers(c)
+        inst_id = _get_installation_id(c, headers)
+
+        # Seed clusters in each environment with known cpu_total and cpu_allocated
+        async def _seed_clusters():
+            engine = get_engine()
+            async with AsyncSession(engine) as session:
+                c_prod = K8sCluster(
+                    name="util-prod-1",
+                    title="Prod 1",
+                    type=K8sClusterType.IN_CLUSTER,
+                    environment=K8sClusterEnvironment.PRODUCTION,
+                )
+                c_dev = K8sCluster(
+                    name="util-dev-1",
+                    title="Dev 1",
+                    type=K8sClusterType.IN_CLUSTER,
+                    environment=K8sClusterEnvironment.DEVELOPMENT,
+                )
+                c_dr = K8sCluster(
+                    name="util-dr-1",
+                    title="DR 1",
+                    type=K8sClusterType.IN_CLUSTER,
+                    environment=K8sClusterEnvironment.DISASTER_RECOVERY,
+                )
+                session.add_all([c_prod, c_dev, c_dr])
+                await session.commit()
+                await session.refresh(c_prod)
+                await session.refresh(c_dev)
+                await session.refresh(c_dr)
+
+                session.add_all([
+                    K8sClusterStatus(k8s_cluster_id=c_prod.id, status="online", cpu_total=60.0, cpu_allocated=24.5),
+                    K8sClusterStatus(k8s_cluster_id=c_dev.id, status="online", cpu_total=35.0, cpu_allocated=12.0),
+                    K8sClusterStatus(k8s_cluster_id=c_dr.id, status="online", cpu_total=80.0, cpu_allocated=10.0),
+                ])
+                await session.commit()
+
+        asyncio.run(_seed_clusters())
+
+        # Before license upload -> licensed_vcpu is None / 0
+        resp_empty = c.get("/api/v1/system/license/utilization", headers=headers)
+        assert resp_empty.status_code == 200
+        empty_data = resp_empty.json()
+        assert empty_data["licensed_vcpu"] is None
+        assert len(empty_data["environments"]) == 3
+
+        # Upload 100 vCPU license
+        lic = sign_license_payload(
+            _build_payload(license_id="LIC-UTIL-1", licensed_vcpu=100, installation_id=inst_id),
+            private_pem,
+        )
+        up_resp = c.post("/api/v1/system/license", headers=headers, json={"license_content": lic})
+        assert up_resp.status_code == 200
+
+        util_resp = c.get("/api/v1/system/license/utilization", headers=headers)
+        assert util_resp.status_code == 200
+        util = util_resp.json()
+        assert util["licensed_vcpu"] == 100
+
+        by_env = {e["environment"]: e for e in util["environments"]}
+        # Production: 100% -> 100 vCPU allocated, 60 used
+        assert by_env["production"]["allocated_vcpu"] == 100.0
+        assert by_env["production"]["used_vcpu"] == 60.0
+        assert by_env["production"]["allocated_pod_vcpu"] == 24.5
+        assert by_env["production"]["exceeded"] is False
+        assert by_env["production"]["cluster_count"] == 1
+
+        # Development: 30% -> 30 vCPU allocated, 35 used -> exceeded!
+        assert by_env["development"]["allocated_vcpu"] == 30.0
+        assert by_env["development"]["used_vcpu"] == 35.0
+        assert by_env["development"]["allocated_pod_vcpu"] == 12.0
+        assert by_env["development"]["exceeded"] is True
+        assert by_env["development"]["cluster_count"] == 1
+
+        # Disaster Recovery: 100% -> 100 vCPU allocated, 80 used
+        assert by_env["disaster_recovery"]["allocated_vcpu"] == 100.0
+        assert by_env["disaster_recovery"]["used_vcpu"] == 80.0
+        assert by_env["disaster_recovery"]["allocated_pod_vcpu"] == 10.0
+        assert by_env["disaster_recovery"]["exceeded"] is False
+        assert by_env["disaster_recovery"]["cluster_count"] == 1
+
