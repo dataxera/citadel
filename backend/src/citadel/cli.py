@@ -15,6 +15,14 @@ from citadel.datasource_service import (
     DatabaseSource,
 )
 from citadel.crypto import generate_fernet_key, rotate_key, EncryptionError
+from citadel.fw.auth.license_crypto import (
+    LicenseValidationError,
+    generate_keypair,
+    sign_license_payload,
+    verify_license_document,
+)
+from datetime import datetime, timedelta, timezone
+import uuid
 import asyncio
 import time
 from watchdog.observers import Observer
@@ -599,12 +607,97 @@ def get_parser() -> argparse.ArgumentParser:
     )
     queue_flush_cmd.set_defaults(handler=handle_queue_flush)
 
+    # license
+    license_cmd = subparsers.add_parser("license", help="Enterprise license keygen, signing, and verification")
+    license_cmd_subparser = license_cmd.add_subparsers(dest="license_command")
+
+    # license keygen
+    license_keygen_cmd = license_cmd_subparser.add_parser(
+        "keygen", help="Generate an Ed25519 keypair for signing enterprise licenses"
+    )
+    license_keygen_cmd.add_argument(
+        "--out-dir", default=".", help="Directory to write koslab-private.pem and koslab-public.pem"
+    )
+    license_keygen_cmd.set_defaults(handler=handle_license_keygen)
+
+    # license sign
+    license_sign_cmd = license_cmd_subparser.add_parser(
+        "sign", help="Sign a new enterprise license file with an Ed25519 private key"
+    )
+    license_sign_cmd.add_argument("--private-key", required=True, help="Path to Ed25519 private key PEM")
+    license_sign_cmd.add_argument("--customer", required=True, help="Customer / Licensee legal name")
+    license_sign_cmd.add_argument("--email", default=None, help="Customer contact email")
+    license_sign_cmd.add_argument("--order-ref", default=None, help="Order reference ID")
+    license_sign_cmd.add_argument("--license-id", default=None, help="Unique license ID (auto-generated if omitted)")
+    license_sign_cmd.add_argument("--vcpu", type=int, required=True, help="Licensed Production vCPU capacity")
+    license_sign_cmd.add_argument("--days", type=int, default=365, help="Validity duration in days (default: 365)")
+    license_sign_cmd.add_argument("--out", default="citadel-enterprise.lic", help="Output .lic file path")
+    license_sign_cmd.set_defaults(handler=handle_license_sign)
+
+    # license verify
+    license_verify_cmd = license_cmd_subparser.add_parser(
+        "verify", help="Verify an enterprise license file against an Ed25519 public key"
+    )
+    license_verify_cmd.add_argument("license_file", help="Path to .lic / .json license file")
+    license_verify_cmd.add_argument("--public-key", default=None, help="Optional path to Ed25519 public key PEM")
+    license_verify_cmd.set_defaults(handler=handle_license_verify)
+
     return parser
 
 
 
 class MainArgs(argparse.Namespace):
     handler: Callable[[argparse.Namespace], None]
+
+
+def handle_license_keygen(args: argparse.Namespace):
+    """Generate an Ed25519 keypair for signing enterprise licenses."""
+    out_dir = Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    private_pem, public_pem = generate_keypair()
+    priv_path = out_dir / "koslab-private.pem"
+    pub_path = out_dir / "koslab-public.pem"
+    priv_path.write_text(private_pem, encoding="utf-8")
+    pub_path.write_text(public_pem, encoding="utf-8")
+    print(f"Generated Ed25519 keypair:\n  Private (keep offline!): {priv_path}\n  Public: {pub_path}")
+
+
+def handle_license_sign(args: argparse.Namespace):
+    """Sign an enterprise license file with an Ed25519 private key."""
+    private_pem = Path(args.private_key).read_text(encoding="utf-8")
+    now = datetime.now(timezone.utc)
+    payload = {
+        "license_id": args.license_id or f"LIC-{now.strftime('%Y%m%d')}-{uuid.uuid4().hex[:6].upper()}",
+        "customer_name": args.customer,
+        "customer_email": args.email,
+        "order_ref": args.order_ref,
+        "edition": "enterprise",
+        "licensed_vcpu": args.vcpu,
+        "max_prod_clusters": 1,
+        "max_dev_clusters": 1,
+        "max_test_clusters": 1,
+        "issued_at": now.isoformat(),
+        "not_before": now.isoformat(),
+        "expires_at": (now + timedelta(days=args.days)).isoformat(),
+    }
+    signed = sign_license_payload(payload, private_pem)
+    out_path = Path(args.out)
+    out_path.write_text(signed, encoding="utf-8")
+    print(f"Signed enterprise license written to {out_path} (ID: {payload['license_id']})")
+
+
+def handle_license_verify(args: argparse.Namespace):
+    """Verify an enterprise license file against an Ed25519 public key."""
+    raw = Path(args.license_file).read_text(encoding="utf-8")
+    try:
+        verified = verify_license_document(raw, public_key_pem=args.public_key)
+    except LicenseValidationError as exc:
+        print(f"INVALID LICENSE: {exc}")
+        sys.exit(1)
+    print(
+        f"VALID ({verified.status}): {verified.license_id} | Customer: {verified.customer_name} | "
+        f"vCPU: {verified.licensed_vcpu} | Expires: {verified.expires_at.isoformat()} ({verified.days_remaining}d left)"
+    )
 
 
 def main():

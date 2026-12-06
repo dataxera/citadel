@@ -33,6 +33,7 @@ const StacksPage = lazy(() => import('./pages/stacks/Page'))
 const UsersPage = lazy(() => import('./pages/users/Page'))
 const UserSettingsPage = lazy(() => import('./pages/user_settings/Page'))
 const SystemUpdatesPage = lazy(() => import('./pages/system_updates/SystemUpdatesPage'))
+const SystemLicensePage = lazy(() => import('./pages/system_license/SystemLicensePage'))
 
 import { ProtectedRoute } from './components/ProtectedRoute'
 
@@ -133,6 +134,10 @@ const router = createBrowserRouter([
       {
         path: 'system/updates',
         element: <SystemUpdatesPage />,
+      },
+      {
+        path: 'system/license',
+        element: <SystemLicensePage />,
       },
 
       {

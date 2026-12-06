@@ -15,6 +15,7 @@ from citadel.config import settings
 from citadel.fw.hash import get_password_hash
 from citadel.fw.model import AsyncSession, ts_now
 from citadel.fw.permission import require
+from citadel.service.system_license.views import get_effective_edition
 
 from .model import (
     LicenseInfoResponse,
@@ -294,7 +295,8 @@ async def me(
     user: User = Depends(get_current_user),
 ):
     """Retrieve current authenticated user profile."""
-    return redact_user(user)
+    edition = await get_effective_edition(session)
+    return redact_user(user, edition=edition)
 
 
 @router.put("/me", response_model=User, dependencies=[require(UpdateMe)])
@@ -314,13 +316,15 @@ async def update_me(
     await session.commit()
     await session.refresh(user)
 
-    return redact_user(user)
+    edition = await get_effective_edition(session)
+    return redact_user(user, edition=edition)
 
 
 @router.get("/_license", response_model=LicenseInfoResponse)
-async def get_license():
-    """Return the active software license text and metadata for the current edition."""
-    return get_active_license()
+async def get_license(session: AsyncSession):
+    """Return the active software license text and metadata for the current effective edition."""
+    edition = await get_effective_edition(session)
+    return get_active_license(edition=edition)
 
 
 @router.post("/_accept-license", response_model=User)
@@ -329,12 +333,13 @@ async def accept_license(
     user: User = Depends(get_current_user),
 ):
     """Record the authenticated user's acceptance of the active software license."""
+    edition = await get_effective_edition(session)
     user.license_accepted = True
     user.license_accepted_at = ts_now()
-    user.license_accepted_edition = settings.edition
+    user.license_accepted_edition = edition
 
     session.add(user)
     await session.commit()
     await session.refresh(user)
 
-    return redact_user(user)
+    return redact_user(user, edition=edition)

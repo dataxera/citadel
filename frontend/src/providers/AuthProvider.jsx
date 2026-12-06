@@ -175,7 +175,7 @@ export const AuthProvider = ({ children }) => {
     };
 
     return (
-        <AuthContext.Provider value={{ user, loading, error, login, loginLocal, logout, handleCallback, completeOidcRegistration, checkAuth, acceptLicense, edition, brandName, brandLogo, brandBgColor, fetchBrand }}>
+        <AuthContext.Provider value={{ user, loading, error, login, loginLocal, logout, handleCallback, completeOidcRegistration, checkAuth, acceptLicense, edition, fetchEdition, brandName, brandLogo, brandBgColor, fetchBrand }}>
             {children}
         </AuthContext.Provider>
     );

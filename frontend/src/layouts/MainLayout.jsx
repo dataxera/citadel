@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { Outlet } from 'react-router-dom';
+import { Outlet, Link } from 'react-router-dom';
+import { AlertTriangle } from 'lucide-react';
 import Sidebar from '../components/Sidebar';
 import Header from '../components/Header';
 import { cn } from '../utils/cn';
+import { useAuth } from '../providers/AuthProvider';
 import { useProjects } from '../hooks/useResources';
 import { useVisibilityPolling } from '../hooks/useStatePolling';
 import apiClient from '../services/api';
@@ -73,9 +75,37 @@ const MainLayout = () => {
         return () => mediaQuery.removeEventListener('change', handleMediaChange);
     }, []);
 
+    const { user, edition } = useAuth();
     const { projects, fetchProjects } = useProjects();
     const [fleetOverview, setFleetOverview] = useState(null);
+    const [licenseWarning, setLicenseWarning] = useState(null);
     const selectedProjectId = selectedProject?.id;
+
+    useEffect(() => {
+        if (edition !== 'enterprise' || !user?.is_superadmin) {
+            return;
+        }
+        let cancelled = false;
+        apiClient.get('/system/license')
+            .then((res) => {
+                if (cancelled) return;
+                const st = res?.data?.status;
+                if (st && st !== 'active') {
+                    setLicenseWarning(res.data);
+                } else {
+                    setLicenseWarning(null);
+                }
+            })
+            .catch(() => {
+                // Ignore banner fetch errors
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [edition, user?.is_superadmin]);
+
+    const activeLicenseWarning =
+        edition === 'enterprise' && user?.is_superadmin ? licenseWarning : null;
 
     const fetchPlatformAlerts = useCallback(async () => {
         try {
@@ -180,6 +210,30 @@ const MainLayout = () => {
                     />
 
                     <main className="flex-1 min-w-0 p-4 sm:p-5 md:p-6 overflow-y-auto">
+                        {activeLicenseWarning && (
+                            <div
+                                id="enterprise-license-banner"
+                                role="alert"
+                                className="mb-4 rounded-xl bg-amber-500/10 border border-amber-500/30 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-sm text-amber-200"
+                            >
+                                <div className="flex items-center gap-2.5">
+                                    <AlertTriangle size={18} className="text-amber-400 shrink-0" />
+                                    <span>
+                                        {activeLicenseWarning.status === 'missing'
+                                            ? 'No Enterprise License is installed for this deployment.'
+                                            : activeLicenseWarning.status === 'expiring_soon'
+                                                ? `Your Enterprise License expires in ${activeLicenseWarning.days_remaining} day(s).`
+                                                : `Enterprise License status: ${activeLicenseWarning.status}.`}
+                                    </span>
+                                </div>
+                                <Link
+                                    to="/system/license"
+                                    className="px-3 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 font-medium text-xs transition-colors"
+                                >
+                                    Manage License
+                                </Link>
+                            </div>
+                        )}
                         <Outlet key={`${selectedProject?.id || 'all'}-${refreshKey}`} context={{ darkMode, selectedProject, setSelectedProject: handleProjectChange, projects, refreshProjects: fetchProjects }} />
                     </main>
                 </div>

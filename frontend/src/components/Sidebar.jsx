@@ -53,6 +53,7 @@ const ADMIN_ITEMS = [
 
 const SUPERADMIN_ITEMS = [
     { name: 'Users', to: '/users', icon: Users },
+    { name: 'Enterprise License', to: '/system/license', icon: Key },
     { name: 'System Updates', to: '/system/updates', icon: ArrowUpCircle },
 ];
 

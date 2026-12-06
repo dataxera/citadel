@@ -136,11 +136,11 @@ def create_access_token(user: User) -> Token:
     return Token(access_token=app_token, token_type="bearer")
 
 
-def get_active_license() -> dict[str, str]:
-    """Return metadata and full text of the license corresponding to the configured edition."""
+def get_active_license(edition: Optional[str] = None) -> dict[str, str]:
+    """Return metadata and full text of the license corresponding to the effective edition."""
     licenses_dir = Path(__file__).resolve().parents[2] / "resources" / "licenses"
-    edition = settings.edition
-    if edition == "enterprise":
+    effective_edition = edition or settings.edition
+    if effective_edition == "enterprise":
         filename = "enterprise-v1.0.0.txt"
         title = "KOSLAB Enterprise License Agreement (v1.0.0)"
         version = "1.0.0"
@@ -152,20 +152,21 @@ def get_active_license() -> dict[str, str]:
     license_path = licenses_dir / filename
     content = license_path.read_text(encoding="utf-8") if license_path.is_file() else ""
     return {
-        "edition": edition,
+        "edition": effective_edition,
         "title": title,
         "version": version,
         "content": content,
     }
 
 
-def redact_user(user: User) -> User:
+def redact_user(user: User, edition: Optional[str] = None) -> User:
     """Return a copy of user with password redacted and edition-scoped license status."""
+    effective_edition = edition or settings.edition
     user_dict = user.model_dump()
     if user.password:
         user_dict["password"] = "__REDACTED__"
     user_dict["license_accepted"] = bool(
-        user.license_accepted and user.license_accepted_edition == settings.edition
+        user.license_accepted and user.license_accepted_edition == effective_edition
     )
     return User.model_validate(user_dict)
 

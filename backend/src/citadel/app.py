@@ -39,6 +39,8 @@ from .service.trusted_certs import router as trusted_certs_router
 from .service.fleet import fleet_router
 from .service.data_platform import router as data_platform_router
 from .service.system_update import router as system_update_router
+from .service.system_license import router as system_license_router
+from .service.system_license.views import get_effective_edition
 
 
 import asyncio
@@ -188,11 +190,12 @@ async def feature_flags(session: AsyncSession):
     """Return application feature flags and initial setup status."""
     result = await session.exec(select(User.id).limit(1))
     has_users = result.first() is not None
+    edition = await get_effective_edition(session)
     return {
         "oidc_enabled": settings.oidc_issuer is not None,
         "enable_dex": settings.enable_dex,
         "has_users": has_users,
-        "edition": settings.edition,
+        "edition": edition,
     }
 
 
@@ -253,6 +256,7 @@ app.include_router(trusted_certs_router, prefix="/api/v1")
 app.include_router(fleet_router, prefix="/api/v1")
 app.include_router(data_platform_router, prefix="/api/v1")
 app.include_router(system_update_router, prefix="/api/v1")
+app.include_router(system_license_router, prefix="/api/v1")
 
 
 app.include_router(db_router, prefix="/api/v1/database-sources")

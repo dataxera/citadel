@@ -62,6 +62,8 @@ class Settings(BaseSettings):
     update_oci_insecure: bool = False
 
     edition: str = "community"  # "community" | "enterprise"
+    # Must be an Ed25519 public key (PEM string or path to a .pem file)
+    license_public_key: str | None = None
 
     @field_validator("edition", mode="before")
     @classmethod
