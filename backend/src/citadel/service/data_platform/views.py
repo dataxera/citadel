@@ -32,7 +32,7 @@ async def deploy_data_platform(
     id: int,
     svc: DataPlatformService = Depends(DataPlatformService.get_service),
 ):
-    """Enqueue sequential background deployment for all services in the DataPlatform."""
+    """Enqueue sequential deployment for all services in the DataPlatform."""
     data = await svc.deploy_all(id)
     return {"data": data}
 
@@ -44,7 +44,7 @@ async def resume_deploy_data_platform(
     id: int,
     svc: DataPlatformService = Depends(DataPlatformService.get_service),
 ):
-    """Manually trigger recovery for a stuck DataPlatform background deployment."""
+    """Manually trigger recovery for a stuck DataPlatform deployment."""
     data = await svc.resume_deploy(id)
     return {"data": data}
 

@@ -24,6 +24,7 @@ const SyncProgressAccordion = ({
     subtitle,
     completedCount = 0,
     totalCount = 0,
+    progressPercent: progressPercentProp,
     steps = [],
     onResume,
     resuming = false,
@@ -31,7 +32,12 @@ const SyncProgressAccordion = ({
 }) => {
     const [manualExpanded, setManualExpanded] = useState(null);
     const isExpanded = manualExpanded !== null ? manualExpanded : status !== 'completed';
-    const progressPercent = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
+    const progressPercent =
+        progressPercentProp !== undefined
+            ? progressPercentProp
+            : totalCount > 0
+                ? Math.round((completedCount / totalCount) * 100)
+                : 0;
 
     return (
         <div
@@ -123,7 +129,11 @@ const SyncProgressAccordion = ({
                         <div className="flex flex-wrap gap-2 pt-0.5">
                             {steps.map((step) => {
                                 const isDone = step.status === 'completed';
-                                const isRunning = step.status === 'running' || step.status === 'deploying';
+                                const isRunning =
+                                    step.status === 'running' ||
+                                    step.status === 'deploying' ||
+                                    step.status === 'creating' ||
+                                    step.status === 'provisioning';
                                 const isFailed = step.status === 'failed' || step.status === 'error';
                                 const isWaiting = step.status === 'waiting_ready';
                                 const chipClass = cn(

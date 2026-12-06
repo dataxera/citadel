@@ -97,7 +97,7 @@ const DetailView = ({ platformId, onBack }) => {
         setActionLoading(true);
         try {
             await apiClient.post(`/data-platforms/${platformId}/_deploy`);
-            showSuccess('Sequential background deployment queued for this Data Platform');
+            showSuccess('Sequential deployment queued for this Data Platform');
             await fetchStatus(true);
         } catch (err) {
             showError(err?.response?.data?.detail || 'Failed to trigger suite deployment');

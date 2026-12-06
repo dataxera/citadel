@@ -76,6 +76,11 @@ vi.mock('../../hooks/useResources', () => ({
         loading: false,
         fetchStorages: mockFetchS3Storages,
     }),
+    useGitRepos: () => ({
+        repos: [],
+        loading: false,
+        fetchRepos: vi.fn(),
+    }),
     useStacks: () => ({
         stacks: mockStacks,
         loading: false,
@@ -258,7 +263,7 @@ describe('BlueprintWizardPage', () => {
                 { headers: { 'X-Project-ID': '3' } }
             );
             expect(screen.getByText('Deploying Data Platform Services...')).toBeInTheDocument();
-            expect(screen.getByText('Background Deployment in Progress')).toBeInTheDocument();
+            expect(screen.getByText('Deployment in Progress')).toBeInTheDocument();
             expect(document.getElementById('wizard-service-badge-pgsql')).toHaveAttribute('data-status', 'running');
         });
     });

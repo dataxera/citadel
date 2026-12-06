@@ -297,13 +297,15 @@ async def _run_deploy_data_platform(
                 engine,
                 data_platform_id,
                 lambda st, sk=step_key, lbl=label: (
-                    st.__setitem__("message", f"Deploying {lbl}..."),
-                    st.get("steps", {}).get(sk, {}).__setitem__("status", "deploying"),
+                    st.__setitem__("message", f"Creating {lbl} resources..."),
+                    st.get("steps", {}).get(sk, {}).__setitem__("status", "creating"),
                     st.get("steps", {}).get(sk, {}).__setitem__(
                         "attempts",
                         int(st.get("steps", {}).get(sk, {}).get("attempts", 0)) + 1,
                     ),
-                    st.get("steps", {}).get(sk, {}).__setitem__("message", f"Deploying {lbl}..."),
+                    st.get("steps", {}).get(sk, {}).__setitem__(
+                        "message", f"Creating {lbl} resources..."
+                    ),
                     st.get("steps", {}).get(sk, {}).__setitem__("updated_at", ts_now().isoformat()),
                 ),
             )
@@ -331,6 +333,19 @@ async def _run_deploy_data_platform(
                 )
                 return
 
+            await _update_deploy_state(
+                engine,
+                data_platform_id,
+                lambda st, sk=step_key, lbl=label: (
+                    st.__setitem__("message", f"Provisioning {lbl}..."),
+                    st.get("steps", {}).get(sk, {}).__setitem__("status", "provisioning"),
+                    st.get("steps", {}).get(sk, {}).__setitem__(
+                        "message", f"Provisioning {lbl}..."
+                    ),
+                    st.get("steps", {}).get(sk, {}).__setitem__("updated_at", ts_now().isoformat()),
+                ),
+            )
+
             # 3. Wait until this service itself is online before marking completed
             ok_self, self_err = await _wait_for_services_online(
                 engine,
@@ -339,7 +354,7 @@ async def _run_deploy_data_platform(
                 [entry],
                 poll_interval=poll_interval,
                 wait_timeout=wait_timeout,
-                step_status="deploying",
+                step_status="provisioning",
                 error_prefix="Service",
             )
             if not ok_self:

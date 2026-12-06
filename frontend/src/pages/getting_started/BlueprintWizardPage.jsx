@@ -23,6 +23,7 @@ import {
 import apiClient from '../../services/api';
 import PageLayout from '../../components/PageLayout';
 import SyncProgressAccordion from '../../components/SyncProgressAccordion';
+import { computeDeployProgressPercent } from '../../utils/deployProgress';
 import WizardStepper from '../../components/WizardStepper';
 import { useGitRepos, useK8sClusters, useLdapConfigs, useProjects, useS3Storages, useSmtpConfigs, useStacks } from '../../hooks/useResources';
 import { useVisibilityPolling } from '../../hooks/useStatePolling';
@@ -1044,6 +1045,7 @@ const BlueprintWizardPage = () => {
                                 const stepEntries = Object.values(deploySteps);
                                 const completedSteps = stepEntries.filter((s) => s.status === 'completed').length;
                                 const totalSteps = stepEntries.length || liveServices.length;
+                                const progressPercent = computeDeployProgressPercent(deploySteps, totalSteps);
                                 const deployStatus = liveDeployState?.status;
                                 const isFailed = deployStatus === 'error' || deployStatus === 'failed';
                                 const isCompleted = deployStatus === 'completed';
@@ -1057,10 +1059,10 @@ const BlueprintWizardPage = () => {
 
                                 const progressTitle =
                                     deployStatus === 'in_progress'
-                                        ? 'Background Deployment in Progress'
+                                        ? 'Deployment in Progress'
                                         : isCompleted
-                                        ? 'Background Deployment Completed'
-                                        : 'Background Deployment Failed';
+                                        ? 'Deployment Completed'
+                                        : 'Deployment Failed';
 
                                 return (
                                     <div id="wizard-provision-success" className="space-y-5">
@@ -1120,6 +1122,7 @@ const BlueprintWizardPage = () => {
                                                 subtitle={liveDeployState.message}
                                                 completedCount={completedSteps}
                                                 totalCount={totalSteps}
+                                                progressPercent={progressPercent}
                                                 steps={accordionSteps}
                                                 onResume={handleResumePlatformDeploy}
                                                 resuming={resumingDeploy}
@@ -1134,12 +1137,23 @@ const BlueprintWizardPage = () => {
                                                 const isSvcCompleted =
                                                     stepState === 'completed' ||
                                                     (!stepState && (svc.status === 'online' || svc.deployed));
-                                                const isSvcRunning = stepState === 'running';
+                                                const isSvcRunning =
+                                                    stepState === 'running' ||
+                                                    stepState === 'creating' ||
+                                                    stepState === 'provisioning' ||
+                                                    stepState === 'deploying' ||
+                                                    stepState === 'waiting_ready';
                                                 const isSvcFailed = stepState === 'error' || stepState === 'failed';
                                                 const stepStatusLabel = isSvcCompleted
                                                     ? svc.status === 'online'
                                                         ? 'Online'
                                                         : 'Deployed'
+                                                    : stepState === 'creating'
+                                                    ? 'Creating resource...'
+                                                    : stepState === 'provisioning' || stepState === 'deploying'
+                                                    ? 'Provisioning...'
+                                                    : stepState === 'waiting_ready'
+                                                    ? 'Waiting on dependency...'
                                                     : isSvcRunning
                                                     ? 'Deploying...'
                                                     : isSvcFailed

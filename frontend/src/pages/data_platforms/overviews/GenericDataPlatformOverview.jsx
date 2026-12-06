@@ -17,10 +17,13 @@ import { cn } from '../../../utils/cn';
 import PanelCard from '../../../components/PanelCard';
 import StatusBadge from '../../../components/StatusBadge';
 import SyncProgressAccordion from '../../../components/SyncProgressAccordion';
+import { computeDeployProgressPercent } from '../../../utils/deployProgress';
 
 const DEPLOY_STEP_STYLE = {
     pending: 'bg-slate-500/10 text-slate-500 border-slate-500/20',
     waiting_ready: 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30',
+    creating: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/30',
+    provisioning: 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/30',
     deploying: 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/30',
     completed: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30',
     failed: 'bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/30',
@@ -29,8 +32,10 @@ const DEPLOY_STEP_STYLE = {
 const DEPLOY_STEP_LABEL = {
     pending: 'Queued',
     waiting_ready: 'Waiting on dependency',
-    deploying: 'Deploying',
-    completed: 'Triggered',
+    creating: 'Creating resource',
+    provisioning: 'Provisioning',
+    deploying: 'Provisioning',
+    completed: 'Online',
     failed: 'Failed',
 };
 
@@ -42,7 +47,7 @@ const ENDPOINT_LABELS = {
 
 /**
  * Generic Overview tab content for a deployed Data Platform suite,
- * showing live background deployment progress, service cards, and quick-access endpoints.
+ * showing live deployment progress, service cards, and quick-access endpoints.
  */
 const GenericDataPlatformOverview = ({
     statusData,
@@ -62,13 +67,14 @@ const GenericDataPlatformOverview = ({
     const stepEntries = Object.values(deploySteps);
     const completedSteps = stepEntries.filter((s) => s.status === 'completed').length;
     const totalSteps = stepEntries.length || services.length;
+    const progressPercent = computeDeployProgressPercent(deploySteps, totalSteps);
 
     const progressTitle =
         deployState.status === 'in_progress'
-            ? 'Background Deployment in Progress'
+            ? 'Deployment in Progress'
             : deployState.status === 'completed'
-                ? 'Background Deployment Completed'
-                : 'Background Deployment Failed';
+                ? 'Deployment Completed'
+                : 'Deployment Failed';
 
     const accordionSteps = services.map((svc) => {
         const stepDeploy = deploySteps[svc.step_key];
@@ -101,6 +107,7 @@ const GenericDataPlatformOverview = ({
                     subtitle={deployState.message}
                     completedCount={completedSteps}
                     totalCount={totalSteps}
+                    progressPercent={progressPercent}
                     steps={accordionSteps}
                     onResume={canExecute && onResumeDeploy ? onResumeDeploy : undefined}
                     resuming={actionLoading}
@@ -140,7 +147,9 @@ const GenericDataPlatformOverview = ({
                                                 stepStyle
                                             )}
                                         >
-                                            {(stepDeploy.status === 'deploying' ||
+                                            {(stepDeploy.status === 'creating' ||
+                                                stepDeploy.status === 'provisioning' ||
+                                                stepDeploy.status === 'deploying' ||
                                                 stepDeploy.status === 'waiting_ready') && (
                                                 <Clock size={11} />
                                             )}

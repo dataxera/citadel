@@ -142,4 +142,80 @@ describe('DataPlatform DetailView', () => {
             expect(uiLink).toHaveAttribute('href', 'https://superset.example.com');
         });
     });
+
+    it('renders Deployment in Progress with intermediate percentages for creating and provisioning phases', async () => {
+        apiClient.get.mockImplementation((url) => {
+            if (url === '/data-platforms/11') {
+                return Promise.resolve({ data: { data: { id: 11, name: 'cnpg', title: 'CNPG' } } });
+            }
+            if (url === '/data-platforms/11/_status') {
+                return Promise.resolve({
+                    data: {
+                        data: {
+                            id: 11,
+                            name: 'cnpg',
+                            title: 'CNPG',
+                            project_id: 1,
+                            blueprint_id: 'pgsql-starter',
+                            deploy_state: {
+                                status: 'in_progress',
+                                message: 'Creating CloudNativePG resources...',
+                                steps: {
+                                    pgsql: { status: 'creating', message: 'Creating CloudNativePG resources...' },
+                                },
+                            },
+                            summary: { total: 1, online: 0, pending: 0, offline: 1, health: 'offline' },
+                            services: [
+                                { id: 1, step_key: 'pgsql', label: 'CloudNativePG', title: 'CNPG', name: 'cnpg-pg', route: '/platform/pgsql/1', status: 'offline', endpoints: {} },
+                            ],
+                        },
+                    },
+                });
+            }
+            return Promise.resolve({ data: {} });
+        });
+
+        render(
+            <MemoryRouter>
+                <DetailView platformId={11} onBack={vi.fn()} />
+            </MemoryRouter>
+        );
+
+        await waitFor(() => {
+            expect(screen.getByText('Deployment in Progress')).toBeInTheDocument();
+            expect(screen.getByText('0/1 (33%)')).toBeInTheDocument();
+            expect(screen.getByText('Creating resource')).toBeInTheDocument();
+        });
+
+        // Transition to provisioning -> 67%
+        apiClient.post.mockResolvedValueOnce({
+            data: {
+                data: {
+                    id: 11,
+                    name: 'cnpg',
+                    title: 'CNPG',
+                    project_id: 1,
+                    blueprint_id: 'pgsql-starter',
+                    deploy_state: {
+                        status: 'in_progress',
+                        message: 'Provisioning CloudNativePG...',
+                        steps: {
+                            pgsql: { status: 'provisioning', message: 'Provisioning CloudNativePG...' },
+                        },
+                    },
+                    summary: { total: 1, online: 0, pending: 0, offline: 1, health: 'offline' },
+                    services: [
+                        { id: 1, step_key: 'pgsql', label: 'CloudNativePG', title: 'CNPG', name: 'cnpg-pg', route: '/platform/pgsql/1', status: 'offline', endpoints: {} },
+                    ],
+                },
+            },
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: /Refresh/i }));
+
+        await waitFor(() => {
+            expect(screen.getByText('0/1 (67%)')).toBeInTheDocument();
+            expect(screen.getByText('Provisioning')).toBeInTheDocument();
+        });
+    });
 });

@@ -682,3 +682,65 @@ async def test_data_platform_task_fails_when_service_times_out_waiting_online(
         dp = session.exec(select(DataPlatform).where(DataPlatform.id == dp_id)).one()
         assert dp.deploy_state["status"] == "error"
         assert dp.deploy_state["steps"]["pgsql"]["status"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_data_platform_task_reports_creating_provisioning_and_completed_phases(
+    client: TestClient, test_project: dict
+):
+    """Deployment task transitions each step through creating, provisioning, and completed phases."""
+    from citadel.tasks.data_platform_tasks import _run_deploy_data_platform
+    from citadel.tasks.resiliency import clear_memory_locks
+
+    clear_memory_locks()
+    resp = client.post(
+        "/api/v1/fleet/_provision-blueprint",
+        json={
+            "blueprint_id": "pgsql-starter",
+            "project_id": test_project["id"],
+            "name_prefix": "phases",
+            "size_preset": "dev",
+            "deploy_immediately": False,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    dp_id = resp.json()["data"]["data_platform_id"]
+
+    observed_statuses: list[str] = []
+    poll_count = 0
+    engine = _get_sync_engine()
+
+    def _record_step_status():
+        with Session(engine) as session:
+            dp = session.exec(select(DataPlatform).where(DataPlatform.id == dp_id)).one()
+            st = dp.deploy_state.get("steps", {}).get("pgsql", {}).get("status")
+            if st and (not observed_statuses or observed_statuses[-1] != st):
+                observed_statuses.append(st)
+
+    async def fake_deploy(self_svc, model):
+        _record_step_status()
+        state = self_svc.state_model(
+            platform_id=model.id, status="pending", active=True
+        )
+        self_svc.session.add(state)
+        await self_svc.session.flush()
+
+    async def fake_poll_status(self_svc, model):
+        nonlocal poll_count
+        poll_count += 1
+        _record_step_status()
+        state = await self_svc.platform_state(model)
+        if poll_count >= 2 and state:
+            state.status = "online"
+            state.active = True
+            await self_svc.session.flush()
+
+    with (
+        patch.object(PlatformService, "deploy", new=fake_deploy),
+        patch.object(PlatformService, "poll_status", new=fake_poll_status),
+    ):
+        await _run_deploy_data_platform(dp_id, poll_interval=0.01, wait_timeout=5.0)
+
+    _record_step_status()
+    assert observed_statuses == ["creating", "provisioning", "completed"]
+
