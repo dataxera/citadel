@@ -224,10 +224,10 @@ const MainLayout = () => {
                             <div
                                 id="enterprise-license-banner"
                                 role="alert"
-                                className="mb-4 rounded-xl bg-amber-500/10 border border-amber-500/30 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-sm text-amber-200"
+                                className="mb-4 rounded-xl bg-amber-500/10 border border-amber-500/30 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-sm text-amber-900 dark:text-amber-200"
                             >
                                 <div className="flex items-center gap-2.5">
-                                    <AlertTriangle size={18} className="text-amber-400 shrink-0" />
+                                    <AlertTriangle size={18} className="text-amber-600 dark:text-amber-400 shrink-0" />
                                     <span>
                                         {activeLicenseWarning.status === 'missing'
                                             ? 'No Enterprise License is installed for this deployment.'
@@ -238,7 +238,7 @@ const MainLayout = () => {
                                 </div>
                                 <Link
                                     to="/system/license"
-                                    className="px-3 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 font-medium text-xs transition-colors"
+                                    className="px-3 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-800 dark:text-amber-300 font-medium text-xs transition-colors"
                                 >
                                     Manage License
                                 </Link>

@@ -26,32 +26,32 @@ import { useAuth } from '../../providers/AuthProvider';
 const STATUS_CONFIG = {
     active: {
         label: 'Active',
-        badgeClass: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
+        badgeClass: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30',
         Icon: ShieldCheck,
     },
     expiring_soon: {
         label: 'Expiring Soon',
-        badgeClass: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
+        badgeClass: 'bg-amber-500/15 text-amber-800 dark:text-amber-400 border-amber-500/30',
         Icon: Clock,
     },
     expired: {
         label: 'Expired',
-        badgeClass: 'bg-red-500/15 text-red-400 border-red-500/30',
+        badgeClass: 'bg-red-500/15 text-red-700 dark:text-red-400 border-red-500/30',
         Icon: XCircle,
     },
     not_yet_valid: {
         label: 'Not Yet Valid',
-        badgeClass: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
+        badgeClass: 'bg-amber-500/15 text-amber-800 dark:text-amber-400 border-amber-500/30',
         Icon: Clock,
     },
     invalid: {
         label: 'Invalid Signature',
-        badgeClass: 'bg-red-500/15 text-red-400 border-red-500/30',
+        badgeClass: 'bg-red-500/15 text-red-700 dark:text-red-400 border-red-500/30',
         Icon: XCircle,
     },
     missing: {
         label: 'No License Installed',
-        badgeClass: 'bg-slate-500/15 text-slate-400 border-slate-500/30',
+        badgeClass: 'bg-slate-500/15 text-slate-700 dark:text-slate-400 border-slate-500/30',
         Icon: AlertTriangle,
     },
 };
@@ -275,7 +275,7 @@ const SystemLicensePage = () => {
             {/* Header */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
-                    <div className="w-11 h-11 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400">
+                    <div className="w-11 h-11 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-600 dark:text-amber-400">
                         <KeyRound size={22} />
                     </div>
                     <div>
@@ -309,9 +309,9 @@ const SystemLicensePage = () => {
                         <div
                             id="license-expiring-alert"
                             role="alert"
-                            className="rounded-2xl bg-amber-500/10 border border-amber-500/30 p-4 text-sm text-amber-200 flex items-center gap-3"
+                            className="rounded-2xl bg-amber-500/10 border border-amber-500/30 p-4 text-sm text-amber-900 dark:text-amber-200 flex items-center gap-3"
                         >
-                            <AlertTriangle size={18} className="text-amber-400 shrink-0" />
+                            <AlertTriangle size={18} className="text-amber-600 dark:text-amber-400 shrink-0" />
                             <span>
                                 Your Enterprise License expires in <strong>{statusData?.days_remaining}</strong> day(s) ({formatDate(statusData?.expires_at)}). Please upload a renewed license below before expiration.
                             </span>
@@ -321,9 +321,9 @@ const SystemLicensePage = () => {
                         <div
                             id="license-expired-alert"
                             role="alert"
-                            className="rounded-2xl bg-red-500/10 border border-red-500/30 p-4 text-sm text-red-300 flex items-center gap-3"
+                            className="rounded-2xl bg-red-500/10 border border-red-500/30 p-4 text-sm text-red-900 dark:text-red-300 flex items-center gap-3"
                         >
-                            <XCircle size={18} className="text-red-400 shrink-0" />
+                            <XCircle size={18} className="text-red-600 dark:text-red-400 shrink-0" />
                             <span>
                                 Your Enterprise License expired on {formatDate(statusData?.expires_at)}. Upload a renewed license immediately to maintain commercial support and avoid AGPLv3 fallback.
                             </span>
