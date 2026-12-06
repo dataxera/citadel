@@ -420,3 +420,60 @@ def test_fleet_overview_invalid_project_returns_404(client: TestClient):
     """Requesting overview for a non-existent project_id returns 404."""
     resp = client.get("/api/v1/fleet/_overview?project_id=999999")
     assert resp.status_code == 404
+
+
+def test_fleet_overview_unsynced_project_on_online_cluster_needs_sync(
+    client: TestClient, test_cluster: dict, test_project: dict
+):
+    """A project with empty/unsynced sync_state on an online cluster appears in actions_required."""
+    engine = _get_sync_engine()
+    with Session(engine) as session:
+        session.add(
+            K8sClusterStatus(
+                k8s_cluster_id=test_cluster["id"],
+                status="online",
+                node_count=1,
+                nodes_details=[{"name": "node-1", "status": "Ready", "conditions": []}],
+                argocd_installed=True,
+                cert_manager_installed=True,
+                cnpg_installed=True,
+                envoy_gateway_installed=True,
+                kafka_operator_installed=True,
+                nifikop_installed=True,
+                doris_operator_installed=True,
+                kube_prometheus_stack_installed=True,
+                integrations_status={
+                    "argocd": {"status": "online"},
+                    "cert_manager": {"status": "online"},
+                    "cnpg": {"status": "online"},
+                    "envoy_gateway": {"status": "online"},
+                    "kafka_operator": {"status": "online"},
+                    "nifikop": {"status": "online"},
+                    "doris_operator": {"status": "online"},
+                    "kube_prometheus_stack": {"status": "online"},
+                },
+                sync_state={"status": "completed"},
+            )
+        )
+        proj = session.exec(
+            select(Project).where(Project.id == test_project["id"])
+        ).one()
+        proj.sync_state = {}
+        session.add(proj)
+        session.commit()
+
+    with patch(
+        "citadel.service.fleet.service.fetch_cluster_alerts",
+        return_value=([], False),
+    ):
+        resp = client.get("/api/v1/fleet/_overview")
+
+    assert resp.status_code == 200, resp.text
+    data = resp.json()["data"]
+    assert data["summary"]["projects_needing_sync"] == 1
+    assert any(
+        a["id"] == f"project-sync-{test_project['id']}"
+        and a["category"] == "integration_sync"
+        and a["target_route"] == f"/projects/{test_project['id']}"
+        for a in data["actions_required"]
+    )

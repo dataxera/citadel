@@ -79,7 +79,7 @@ const INFRA_ITEMS = [
     { name: 'Custom Apps', to: '/platform/custom-app', icon: Box },
 ];
 
-const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, isMobileOpen = false, onCloseMobile, onNavItemClick }) => {
+const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, isMobileOpen = false, onCloseMobile, onNavItemClick, platformAlerts = {} }) => {
     const { user, brandName, brandLogo, brandBgColor } = useAuth();
     const location = useLocation();
     const sidebarBg = darkMode ? "bg-[#0c0e12]" : "bg-white";
@@ -125,13 +125,20 @@ const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, isMobileOpen = false, o
 
     const renderNavItem = (item) => {
         const Icon = item.icon;
+        const alertInfo = platformAlerts?.[item.to];
+        const alertCount = alertInfo?.count || 0;
+        const isCritical = alertInfo?.severity === 'critical';
+        const tooltipLabel = alertCount > 0
+            ? `${item.name} (${alertCount} ${alertCount === 1 ? 'alert' : 'alerts'})`
+            : item.name;
+
         return (
-            <Tooltip key={item.to} content={item.name} disabled={!effectiveCollapsed} side="right">
+            <Tooltip key={item.to} content={tooltipLabel} disabled={!effectiveCollapsed} side="right">
                 <NavLink
                     to={item.to}
                     onClick={() => handleClick(item.to)}
                     className={({ isActive }) => cn(
-                        "dxc-nav-item flex items-center transition-all duration-200 min-h-[38px]",
+                        "dxc-nav-item relative flex items-center transition-all duration-200 min-h-[38px]",
                         effectiveCollapsed ? "justify-center p-2 rounded-lg" : "px-3 py-1.5 rounded-lg gap-2.5",
                         isActive
                             ? 'bg-blue-600/10 text-blue-500 dark:text-blue-400 border border-blue-500/20 font-semibold'
@@ -139,7 +146,35 @@ const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, isMobileOpen = false, o
                     )}
                 >
                     <Icon size={18} className="shrink-0" />
-                    {!effectiveCollapsed && <span className="whitespace-nowrap overflow-hidden truncate text-sm">{item.name}</span>}
+                    {!effectiveCollapsed && (
+                        <>
+                            <span className="whitespace-nowrap overflow-hidden truncate text-sm flex-1">{item.name}</span>
+                            {alertCount > 0 && (
+                                <span
+                                    aria-label={`${alertCount} ${alertCount === 1 ? 'alert' : 'alerts'}`}
+                                    className={cn(
+                                        "sidebar-alert-pill shrink-0 inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-bold tabular-nums border",
+                                        isCritical
+                                            ? "bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30"
+                                            : "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30"
+                                    )}
+                                >
+                                    {alertCount}
+                                </span>
+                            )}
+                        </>
+                    )}
+                    {effectiveCollapsed && alertCount > 0 && (
+                        <span
+                            aria-label={`${alertCount} ${alertCount === 1 ? 'alert' : 'alerts'}`}
+                            className={cn(
+                                "sidebar-alert-pill absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full text-[10px] font-bold tabular-nums flex items-center justify-center text-white shadow-sm",
+                                isCritical ? "bg-red-500" : "bg-amber-500"
+                            )}
+                        >
+                            {alertCount > 99 ? '99+' : alertCount}
+                        </span>
+                    )}
                 </NavLink>
             </Tooltip>
         );
@@ -251,6 +286,13 @@ const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, isMobileOpen = false, o
 
                     const hasActiveItem = section.items.some((item) => location.pathname.startsWith(item.to));
                     const isSectionOpen = filterQuery ? true : (hasActiveItem || !collapsedSections[section.title]);
+                    const sectionAlertCount = section.items.reduce(
+                        (sum, item) => sum + (platformAlerts?.[item.to]?.count || 0),
+                        0
+                    );
+                    const sectionHasCritical = section.items.some(
+                        (item) => platformAlerts?.[item.to]?.severity === 'critical'
+                    );
 
                     return (
                         <div key={section.title}>
@@ -265,10 +307,25 @@ const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, isMobileOpen = false, o
                                         className="w-full min-h-[34px] px-3 py-1.5 rounded-lg flex items-center justify-between text-xs font-bold uppercase tracking-[0.14em] text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors"
                                     >
                                         <span>{section.title}</span>
-                                        <ChevronDown
-                                            size={14}
-                                            className={cn("transition-transform duration-200", isSectionOpen ? "" : "-rotate-90")}
-                                        />
+                                        <span className="flex items-center gap-1.5">
+                                            {!isSectionOpen && sectionAlertCount > 0 && (
+                                                <span
+                                                    aria-label={`${sectionAlertCount} ${sectionAlertCount === 1 ? 'alert' : 'alerts'}`}
+                                                    className={cn(
+                                                        "sidebar-section-alert-pill inline-flex items-center justify-center min-w-[18px] h-4 px-1.5 rounded-full text-[10px] font-bold tabular-nums border tracking-normal",
+                                                        sectionHasCritical
+                                                            ? "bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30"
+                                                            : "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30"
+                                                    )}
+                                                >
+                                                    {sectionAlertCount}
+                                                </span>
+                                            )}
+                                            <ChevronDown
+                                                size={14}
+                                                className={cn("transition-transform duration-200", isSectionOpen ? "" : "-rotate-90")}
+                                            />
+                                        </span>
                                     </button>
                                 )}
                             </div>

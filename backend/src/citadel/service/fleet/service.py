@@ -576,6 +576,8 @@ async def collect_fleet_overview(
     projects_needing_sync = 0
     for proj in scoped_projects:
         p_sync = (proj.sync_state or {}).get("status")
+        cluster_st = status_by_cluster.get(proj.k8s_cluster_id)
+        cluster_online = bool(cluster_st and cluster_st.status == "online")
         if p_sync in ("error", "completed_with_errors"):
             projects_needing_sync += 1
             actions_required.append(
@@ -585,6 +587,22 @@ async def collect_fleet_overview(
                     "category": "integration_sync",
                     "title": f"Project '{proj.title}' integration sync failed",
                     "detail": (proj.sync_state or {}).get("error") or "One or more project integrations failed to sync",
+                    "target_route": f"/projects/{proj.id}",
+                    "cluster_name": None,
+                    "project_name": proj.title,
+                }
+            )
+        elif cluster_online and p_sync in (None, "stale"):
+            projects_needing_sync += 1
+            actions_required.append(
+                {
+                    "id": f"project-sync-{proj.id}",
+                    "severity": "warning",
+                    "category": "integration_sync",
+                    "title": f"Project '{proj.title}' integrations require sync",
+                    "detail": "Project integrations have not been synced yet"
+                    if p_sync is None
+                    else "Project integrations are out of date",
                     "target_route": f"/projects/{proj.id}",
                     "cluster_name": None,
                     "project_name": proj.title,

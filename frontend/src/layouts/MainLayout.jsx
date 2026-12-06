@@ -1,12 +1,16 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Outlet } from 'react-router-dom';
 import Sidebar from '../components/Sidebar';
 import Header from '../components/Header';
 import { cn } from '../utils/cn';
 import { useProjects } from '../hooks/useResources';
+import { useVisibilityPolling } from '../hooks/useStatePolling';
+import apiClient from '../services/api';
 import { NotificationProvider } from '../providers/NotificationProvider';
 import GuidedTourModal from '../components/GuidedTourModal';
 import CommandPalette from '../components/CommandPalette';
+
+const SIDEBAR_ALERT_POLL_INTERVAL_MS = 30000;
 
 const MainLayout = () => {
     const [darkMode, setDarkMode] = useState(() => {
@@ -70,6 +74,66 @@ const MainLayout = () => {
     }, []);
 
     const { projects, fetchProjects } = useProjects();
+    const [fleetOverview, setFleetOverview] = useState(null);
+    const selectedProjectId = selectedProject?.id;
+
+    const fetchPlatformAlerts = useCallback(async () => {
+        try {
+            const params = {};
+            if (selectedProjectId) {
+                params.project_id = selectedProjectId;
+            }
+            const res = await apiClient.get('/fleet/_overview', { params });
+            setFleetOverview(res?.data?.data || null);
+        } catch {
+            // Silently ignore sidebar badge polling errors so navigation remains uninterrupted
+        }
+    }, [selectedProjectId]);
+
+    useVisibilityPolling(fetchPlatformAlerts, true, SIDEBAR_ALERT_POLL_INTERVAL_MS);
+
+    const platformAlerts = useMemo(() => {
+        const map = {};
+        const platforms = fleetOverview?.platforms || [];
+        for (const pf of platforms) {
+            const criticalCount = (pf.error || 0) + (pf.offline || 0);
+            const pendingCount = pf.pending || 0;
+            const totalAlerts = criticalCount + pendingCount;
+            if (totalAlerts > 0 && pf.route) {
+                map[pf.route] = {
+                    count: totalAlerts,
+                    severity: criticalCount > 0 ? 'critical' : 'warning',
+                };
+            }
+        }
+
+        const actionsRequired = fleetOverview?.actions_required || [];
+        const clusterActions = actionsRequired.filter(
+            (a) =>
+                a.category === 'cluster' ||
+                a.category === 'node' ||
+                a.category === 'alert' ||
+                (a.category === 'integration_sync' && a.target_route?.startsWith('/k8s_clusters'))
+        );
+        if (clusterActions.length > 0) {
+            map['/k8s-clusters'] = {
+                count: clusterActions.length,
+                severity: clusterActions.some((a) => a.severity === 'critical') ? 'critical' : 'warning',
+            };
+        }
+
+        const projectActions = actionsRequired.filter(
+            (a) => a.category === 'integration_sync' && a.target_route?.startsWith('/projects')
+        );
+        if (projectActions.length > 0) {
+            map['/projects'] = {
+                count: projectActions.length,
+                severity: projectActions.some((a) => a.severity === 'critical') ? 'critical' : 'warning',
+            };
+        }
+
+        return map;
+    }, [fleetOverview]);
 
     const handleProjectChange = (project) => {
         setSelectedProject(project);
@@ -97,6 +161,7 @@ const MainLayout = () => {
                     isMobileOpen={isMobileSidebarOpen}
                     onCloseMobile={() => setIsMobileSidebarOpen(false)}
                     onNavItemClick={triggerRefresh}
+                    platformAlerts={platformAlerts}
                 />
 
                 <div className={cn(

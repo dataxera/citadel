@@ -87,7 +87,7 @@ describe('HomePage Fleet Overview', () => {
         mockOutletContext = { selectedProject: null, projects: [] };
     });
 
-    it('renders healthy fleet overview with KPIs, operational banner, cluster card, and platform matrix', async () => {
+    it('renders healthy fleet overview with KPIs, operational banner, and cluster card without platform matrix', async () => {
         apiClient.get.mockResolvedValueOnce({ data: { data: HEALTHY_OVERVIEW } });
 
         render(
@@ -102,8 +102,7 @@ describe('HomePage Fleet Overview', () => {
 
         expect(screen.getByText('All Systems Operational')).toBeInTheDocument();
         expect(screen.getByText('Prod Cluster')).toBeInTheDocument();
-        expect(screen.getByText('CloudNative PG')).toBeInTheDocument();
-        expect(screen.getByText('2 online')).toBeInTheDocument();
+        expect(screen.queryByText('Platform Services Health')).not.toBeInTheDocument();
     });
 
     it('renders Action Required triage queue, alerts, and supports Refresh', async () => {

@@ -3,9 +3,22 @@
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import MainLayout from '../MainLayout';
+import apiClient from '../../services/api';
+
+vi.mock('../../services/api', () => ({
+    default: {
+        get: vi.fn(),
+        interceptors: {
+            response: {
+                use: vi.fn(() => 1),
+                eject: vi.fn(),
+            },
+        },
+    },
+}));
 
 vi.mock('../../hooks/useResources', () => ({
     useProjects: () => ({
@@ -24,7 +37,9 @@ vi.mock('../../providers/AuthProvider', () => ({
 }));
 
 vi.mock('../../components/Sidebar', () => ({
-    default: () => <aside data-testid="mock-sidebar" />,
+    default: ({ platformAlerts }) => (
+        <aside data-testid="mock-sidebar" data-alerts={JSON.stringify(platformAlerts || {})} />
+    ),
 }));
 
 vi.mock('../../components/Header', () => ({
@@ -41,6 +56,8 @@ vi.mock('../../components/CommandPalette', () => ({
 
 describe('MainLayout', () => {
     beforeEach(() => {
+        vi.clearAllMocks();
+        apiClient.get.mockResolvedValue({ data: { data: { platforms: [] } } });
         Object.defineProperty(window, 'matchMedia', {
             writable: true,
             value: vi.fn().mockImplementation((query) => ({
@@ -66,5 +83,64 @@ describe('MainLayout', () => {
         expect(screen.getByText('Dashboard Content')).toBeInTheDocument();
         expect(container.querySelector('footer')).toBeNull();
         expect(screen.queryByText(/Orchestrator: Operational/i)).not.toBeInTheDocument();
+    });
+
+    it('fetches fleet overview and passes platform, cluster, and project alert counts to Sidebar', async () => {
+        apiClient.get.mockResolvedValue({
+            data: {
+                data: {
+                    platforms: [
+                        { route: '/platform/pgsql', error: 1, offline: 1, pending: 0 },
+                        { route: '/platform/kafka', error: 0, offline: 0, pending: 2 },
+                        { route: '/platform/trino', error: 0, offline: 0, pending: 0 },
+                    ],
+                    actions_required: [
+                        {
+                            id: 'cluster-1',
+                            severity: 'critical',
+                            category: 'cluster',
+                            target_route: '/k8s_clusters/1',
+                        },
+                        {
+                            id: 'cluster-sync-2',
+                            severity: 'warning',
+                            category: 'integration_sync',
+                            target_route: '/k8s_clusters/2',
+                        },
+                        {
+                            id: 'project-sync-5',
+                            severity: 'warning',
+                            category: 'integration_sync',
+                            target_route: '/projects/5',
+                        },
+                    ],
+                },
+            },
+        });
+
+        render(
+            <MemoryRouter initialEntries={['/']}>
+                <Routes>
+                    <Route element={<MainLayout />}>
+                        <Route path="/" element={<div>Dashboard Content</div>} />
+                    </Route>
+                </Routes>
+            </MemoryRouter>
+        );
+
+        await waitFor(() => {
+            expect(apiClient.get).toHaveBeenCalledWith('/fleet/_overview', { params: {} });
+        });
+
+        await waitFor(() => {
+            const sidebar = screen.getByTestId('mock-sidebar');
+            const parsed = JSON.parse(sidebar.getAttribute('data-alerts'));
+            expect(parsed).toEqual({
+                '/platform/pgsql': { count: 2, severity: 'critical' },
+                '/platform/kafka': { count: 2, severity: 'warning' },
+                '/k8s-clusters': { count: 2, severity: 'critical' },
+                '/projects': { count: 1, severity: 'warning' },
+            });
+        });
     });
 });
