@@ -560,3 +560,125 @@ def test_delete_data_platform_fails_when_linked_service_active(
     assert del_resp.status_code == 422
     with Session(engine) as session:
         assert len(session.exec(select(PgSqlPlatform)).all()) == 1
+
+
+def test_data_platform_service_maps_include_all_blueprint_services():
+    """Every service_key used in BLUEPRINT_CATALOG must be registered in all DataPlatform service maps."""
+    from citadel.service.data_platform.service import PLATFORM_SERVICE_MAP as DP_MAP
+    from citadel.service.fleet.blueprint_service import PLATFORM_SERVICE_MAP as BP_MAP
+    from citadel.service.fleet.blueprints import BLUEPRINT_CATALOG
+    from citadel.tasks.data_platform_tasks import _PLATFORM_SERVICE_MAP as TASK_MAP
+
+    blueprint_service_keys = {
+        step.service_key
+        for bp in BLUEPRINT_CATALOG.values()
+        for step in bp.steps
+    }
+    assert blueprint_service_keys <= set(BP_MAP.keys())
+    assert blueprint_service_keys <= set(DP_MAP.keys())
+    assert blueprint_service_keys <= set(TASK_MAP.keys())
+
+
+@pytest.mark.asyncio
+async def test_data_platform_task_waits_for_each_service_to_become_online(
+    client: TestClient, test_project: dict
+):
+    """Background deploy waits for each deployed service itself to become online before marking completed."""
+    from citadel.tasks.data_platform_tasks import _run_deploy_data_platform
+    from citadel.tasks.resiliency import clear_memory_locks
+
+    clear_memory_locks()
+    resp = client.post(
+        "/api/v1/fleet/_provision-blueprint",
+        json={
+            "blueprint_id": "pgsql-starter",
+            "project_id": test_project["id"],
+            "name_prefix": "waiton",
+            "size_preset": "dev",
+            "deploy_immediately": False,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    dp_id = resp.json()["data"]["data_platform_id"]
+
+    poll_count = 0
+
+    async def fake_deploy(self_svc, model):
+        state = await self_svc.platform_state(model)
+        if not state:
+            state = self_svc.state_model(
+                platform_id=model.id, status="pending", active=True
+            )
+            self_svc.session.add(state)
+        else:
+            state.status = "pending"
+            state.active = True
+        await self_svc.session.flush()
+
+    async def fake_poll_status(self_svc, model):
+        nonlocal poll_count
+        poll_count += 1
+        state = await self_svc.platform_state(model)
+        if poll_count >= 2 and state:
+            state.status = "online"
+            state.active = True
+            await self_svc.session.flush()
+
+    with (
+        patch.object(PlatformService, "deploy", new=fake_deploy),
+        patch.object(PlatformService, "poll_status", new=fake_poll_status),
+    ):
+        await _run_deploy_data_platform(dp_id, poll_interval=0.01, wait_timeout=5.0)
+
+    assert poll_count >= 2
+    engine = _get_sync_engine()
+    with Session(engine) as session:
+        dp = session.exec(select(DataPlatform).where(DataPlatform.id == dp_id)).one()
+        assert dp.deploy_state["status"] == "completed"
+        assert dp.deploy_state["steps"]["pgsql"]["status"] == "completed"
+        assert dp.deploy_state["steps"]["pgsql"]["message"] == "CloudNativePG is online"
+
+
+@pytest.mark.asyncio
+async def test_data_platform_task_fails_when_service_times_out_waiting_online(
+    client: TestClient, test_project: dict
+):
+    """Background deploy marks step failed and overall status error if a service never becomes online."""
+    from citadel.tasks.data_platform_tasks import _run_deploy_data_platform
+    from citadel.tasks.resiliency import clear_memory_locks
+
+    clear_memory_locks()
+    resp = client.post(
+        "/api/v1/fleet/_provision-blueprint",
+        json={
+            "blueprint_id": "pgsql-starter",
+            "project_id": test_project["id"],
+            "name_prefix": "waitto",
+            "size_preset": "dev",
+            "deploy_immediately": False,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    dp_id = resp.json()["data"]["data_platform_id"]
+
+    async def fake_deploy(self_svc, model):
+        state = self_svc.state_model(
+            platform_id=model.id, status="pending", active=True
+        )
+        self_svc.session.add(state)
+        await self_svc.session.flush()
+
+    async def fake_poll_status(self_svc, model):
+        pass
+
+    with (
+        patch.object(PlatformService, "deploy", new=fake_deploy),
+        patch.object(PlatformService, "poll_status", new=fake_poll_status),
+    ):
+        await _run_deploy_data_platform(dp_id, poll_interval=0.01, wait_timeout=0.03)
+
+    engine = _get_sync_engine()
+    with Session(engine) as session:
+        dp = session.exec(select(DataPlatform).where(DataPlatform.id == dp_id)).one()
+        assert dp.deploy_state["status"] == "error"
+        assert dp.deploy_state["steps"]["pgsql"]["status"] == "failed"

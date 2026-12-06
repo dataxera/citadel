@@ -13,6 +13,7 @@ from citadel.celery_app import app as celery_app
 from citadel.config import settings
 from citadel.fw.auth.service import get_current_user
 from citadel.fw.permission import has_permission
+from citadel.platform_service.airflow.service import AirflowPlatformService
 from citadel.platform_service.base import PlatformService
 from citadel.platform_service.doris.service import DorisPlatformService
 from citadel.platform_service.hive_metastore.service import HiveMetastorePlatformService
@@ -38,6 +39,7 @@ PLATFORM_SERVICE_MAP: dict[str, type[PlatformService[Any]]] = {
     "doris": DorisPlatformService,
     "kafka": KafkaPlatformService,
     "nifi": NifiPlatformService,
+    "airflow": AirflowPlatformService,
 }
 
 NAME_PREFIX_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{0,20}$")

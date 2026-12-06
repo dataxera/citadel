@@ -14,6 +14,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from citadel.celery_app import app
 from citadel.fw.model import get_engine, ts_now
 from citadel.tasks.base import run_async
+from citadel.platform_service.airflow.service import AirflowPlatformService
 from citadel.platform_service.base import PlatformService
 from citadel.platform_service.doris.service import DorisPlatformService
 from citadel.platform_service.hive_metastore.service import HiveMetastorePlatformService
@@ -44,6 +45,7 @@ _PLATFORM_SERVICE_MAP: dict[str, type[PlatformService[Any]]] = {
     "doris": DorisPlatformService,
     "kafka": KafkaPlatformService,
     "nifi": NifiPlatformService,
+    "airflow": AirflowPlatformService,
 }
 
 
@@ -99,16 +101,19 @@ async def _update_deploy_state(
         return state
 
 
-async def _wait_for_upstream_dependencies(
+async def _wait_for_services_online(
     engine: Any,
     data_platform_id: int,
     step_key: str,
-    upstream_entries: list[dict[str, Any]],
+    entries: list[dict[str, Any]],
     poll_interval: float,
     wait_timeout: float,
+    *,
+    step_status: str = "waiting_ready",
+    error_prefix: str = "Dependency",
 ) -> tuple[bool, str | None]:
-    """Poll upstream services until all are online or timeout/error occurs."""
-    if not upstream_entries:
+    """Poll target services until all are online or timeout/error occurs."""
+    if not entries:
         return True, None
 
     deadline = asyncio.get_running_loop().time() + wait_timeout
@@ -121,7 +126,7 @@ async def _wait_for_upstream_dependencies(
         waiting_labels: list[str] = []
 
         async with AsyncSession(engine) as session:
-            for dep in upstream_entries:
+            for dep in entries:
                 dep_key = dep.get("service_key", "")
                 dep_id = dep.get("id") or dep.get("service_id")
                 dep_label = dep.get("label") or dep.get("name") or dep_key
@@ -132,12 +137,12 @@ async def _wait_for_upstream_dependencies(
                 svc = svc_cls(req, session)
                 model = await svc.get(dep_id)
                 if not model:
-                    return False, f"Dependency {dep_label} no longer exists"
+                    return False, f"{error_prefix} {dep_label} no longer exists"
 
                 try:
                     await svc.poll_status(model)
                 except Exception as poll_exc:
-                    logger.warning(f"Transient poll error for dependency {dep_label}: {poll_exc}")
+                    logger.warning(f"Transient poll error for {error_prefix.lower()} {dep_label}: {poll_exc}")
                 state = await svc.platform_state(model)
                 dep_status = state.status if state else None
                 dep_active = bool(getattr(state, "active", False)) if state else False
@@ -152,7 +157,7 @@ async def _wait_for_upstream_dependencies(
                     err_count = consecutive_errors.get(dep_label, 0) + 1
                     consecutive_errors[dep_label] = err_count
                     if not is_reconciling and err_count >= max_consecutive_errors:
-                        return False, f"Dependency {dep_label} entered error state: {dep_msg or 'unknown error'}"
+                        return False, f"{error_prefix} {dep_label} entered error state: {dep_msg or 'unknown error'}"
                     all_ready = False
                     waiting_labels.append(dep_label)
                     continue
@@ -169,9 +174,9 @@ async def _wait_for_upstream_dependencies(
         await _update_deploy_state(
             engine,
             data_platform_id,
-            lambda st, msg=waiting_msg, sk=step_key: (
+            lambda st, msg=waiting_msg, sk=step_key, st_status=step_status: (
                 st.__setitem__("message", msg),
-                st.get("steps", {}).get(sk, {}).__setitem__("status", "waiting_ready"),
+                st.get("steps", {}).get(sk, {}).__setitem__("status", st_status),
                 st.get("steps", {}).get(sk, {}).__setitem__("message", msg),
                 st.get("steps", {}).get(sk, {}).__setitem__("updated_at", ts_now().isoformat()),
             ),
@@ -259,13 +264,15 @@ async def _run_deploy_data_platform(
             upstream_entries = [
                 services_by_step[k] for k in dep_keys if k in services_by_step
             ]
-            ok, err_msg = await _wait_for_upstream_dependencies(
+            ok, err_msg = await _wait_for_services_online(
                 engine,
                 data_platform_id,
                 step_key,
                 upstream_entries,
                 poll_interval=poll_interval,
                 wait_timeout=wait_timeout,
+                step_status="waiting_ready",
+                error_prefix="Dependency",
             )
             if not ok:
                 await _update_deploy_state(
@@ -324,12 +331,37 @@ async def _run_deploy_data_platform(
                 )
                 return
 
+            # 3. Wait until this service itself is online before marking completed
+            ok_self, self_err = await _wait_for_services_online(
+                engine,
+                data_platform_id,
+                step_key,
+                [entry],
+                poll_interval=poll_interval,
+                wait_timeout=wait_timeout,
+                step_status="deploying",
+                error_prefix="Service",
+            )
+            if not ok_self:
+                await _update_deploy_state(
+                    engine,
+                    data_platform_id,
+                    lambda st, sk=step_key, msg=self_err: (
+                        st.__setitem__("status", "error"),
+                        st.__setitem__("message", msg),
+                        st.get("steps", {}).get(sk, {}).__setitem__("status", "failed"),
+                        st.get("steps", {}).get(sk, {}).__setitem__("message", msg),
+                        st.get("steps", {}).get(sk, {}).__setitem__("updated_at", ts_now().isoformat()),
+                    ),
+                )
+                return
+
             await _update_deploy_state(
                 engine,
                 data_platform_id,
                 lambda st, sk=step_key, lbl=label: (
                     st.get("steps", {}).get(sk, {}).__setitem__("status", "completed"),
-                    st.get("steps", {}).get(sk, {}).__setitem__("message", f"{lbl} deployment triggered"),
+                    st.get("steps", {}).get(sk, {}).__setitem__("message", f"{lbl} is online"),
                     st.get("steps", {}).get(sk, {}).__setitem__("updated_at", ts_now().isoformat()),
                 ),
             )
@@ -341,7 +373,7 @@ async def _run_deploy_data_platform(
                 st.__setitem__("status", "completed"),
                 st.__setitem__("current_step", None),
                 st.__setitem__("completed_at", ts_now().isoformat()),
-                st.__setitem__("message", "All services deployed"),
+                st.__setitem__("message", "All services online"),
             ),
         )
 

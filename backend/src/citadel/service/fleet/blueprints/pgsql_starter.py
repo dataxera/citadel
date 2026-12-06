@@ -8,7 +8,7 @@ PGSQL_STARTER = BlueprintDefinition(
     title="PostgreSQL Quickstart",
     description="Deploy a managed CloudNativePG PostgreSQL cluster—ideal as your first database or metadata store.",
     category="Database",
-    recommended=True,
+    recommended=False,
     estimated_resources={
         "dev": BlueprintResourceEstimate(
             cpu="0.25–1 vCPU",

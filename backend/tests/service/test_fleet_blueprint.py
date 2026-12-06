@@ -7,7 +7,9 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session, create_engine, select
 
 from citadel.config import settings
+from citadel.platform_service.airflow.model import AirflowPlatform
 from citadel.platform_service.base import PlatformService
+from citadel.platform_service.doris.model import DorisPlatform
 from citadel.platform_service.hive_metastore.model import HiveMetastorePlatform
 from citadel.platform_service.pgsql.model import PgSqlPlatform
 from citadel.platform_service.superset.model import SupersetPlatform
@@ -46,7 +48,14 @@ def test_list_blueprints(client: TestClient):
     data = resp.json()["data"]
 
     ids = {bp["id"] for bp in data}
-    assert {"pgsql-starter", "lakehouse-starter", "doris-warehouse", "streaming-starter"} <= ids
+    assert {
+        "pgsql-starter",
+        "lakehouse-starter",
+        "doris-warehouse",
+        "streaming-starter",
+        "batch-workflow-starter",
+        "data-engineering-starter",
+    } <= ids
 
     lakehouse = next(bp for bp in data if bp["id"] == "lakehouse-starter")
     assert [s["step_key"] for s in lakehouse["steps"]] == [
@@ -62,6 +71,10 @@ def test_list_blueprints(client: TestClient):
 
     pgsql = next(bp for bp in data if bp["id"] == "pgsql-starter")
     assert pgsql["requires_s3_storage"] is False
+    assert pgsql["recommended"] is False
+
+    data_eng = next(bp for bp in data if bp["id"] == "data-engineering-starter")
+    assert data_eng["recommended"] is True
 
 
 def test_blueprints_never_share_postgresql_across_metadata_services(client: TestClient):
@@ -408,3 +421,80 @@ def test_provision_blueprint_step_overrides_ignores_non_resource_fields(
         assert pg.project_id == test_project["id"]
         assert pg.name == "ovrsafe-pg"
         assert pg.instances == 3
+
+
+def test_provision_blueprint_batch_workflow_wires_fks(
+    client: TestClient, test_project: dict
+):
+    """Provisioning batch-workflow-starter creates dedicated PostgreSQL and wires Airflow to it."""
+    resp = client.post(
+        "/api/v1/fleet/_provision-blueprint",
+        json={
+            "blueprint_id": "batch-workflow-starter",
+            "project_id": test_project["id"],
+            "name_prefix": "wf",
+            "size_preset": "dev",
+            "deploy_immediately": False,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    services = resp.json()["data"]["services"]
+    assert [s["service_key"] for s in services] == ["pgsql", "airflow"]
+    by_key = {s["step_key"]: s["id"] for s in services}
+
+    engine = _get_sync_engine()
+    with Session(engine) as session:
+        airflow = session.exec(
+            select(AirflowPlatform).where(AirflowPlatform.id == by_key["airflow"])
+        ).one()
+        assert airflow.project_id == test_project["id"]
+        assert airflow.name == "wf-airflow"
+        assert airflow.platform_pgsql_id == by_key["pgsql_airflow"]
+        assert airflow.cpu_request == 0.5
+        assert airflow.mem_request == 2.0
+
+
+def test_provision_blueprint_data_engineering_wires_fks(
+    client: TestClient, test_project: dict
+):
+    """Provisioning data-engineering-starter wires separate PostgreSQLs for Airflow and Superset, plus Doris."""
+    resp = client.post(
+        "/api/v1/fleet/_provision-blueprint",
+        json={
+            "blueprint_id": "data-engineering-starter",
+            "project_id": test_project["id"],
+            "name_prefix": "de",
+            "size_preset": "dev",
+            "deploy_immediately": False,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    services = resp.json()["data"]["services"]
+    assert [s["service_key"] for s in services] == [
+        "pgsql",
+        "airflow",
+        "doris",
+        "pgsql",
+        "superset",
+    ]
+    by_key = {s["step_key"]: s["id"] for s in services}
+    assert by_key["pgsql_airflow"] != by_key["pgsql_superset"]
+
+    engine = _get_sync_engine()
+    with Session(engine) as session:
+        airflow = session.exec(
+            select(AirflowPlatform).where(AirflowPlatform.id == by_key["airflow"])
+        ).one()
+        assert airflow.platform_pgsql_id == by_key["pgsql_airflow"]
+
+        doris = session.exec(
+            select(DorisPlatform).where(DorisPlatform.id == by_key["doris"])
+        ).one()
+        assert doris.fe_replicas == 1
+        assert doris.be_replicas == 1
+
+        superset = session.exec(
+            select(SupersetPlatform).where(SupersetPlatform.id == by_key["superset"])
+        ).one()
+        assert superset.platform_pgsql_id == by_key["pgsql_superset"]
+        assert superset.doris_ids == [by_key["doris"]]
