@@ -101,7 +101,7 @@ const BlueprintWizardPage = () => {
     const [blueprintSearch, setBlueprintSearch] = useState('');
     const [selectedCategory, setSelectedCategory] = useState('all');
 
-    const [selectedBlueprintId, setSelectedBlueprintId] = useState('pgsql-starter');
+    const [selectedBlueprintId, setSelectedBlueprintId] = useState('');
     const [createStage, setCreateStage] = useState('basics');
     const [projectBasics, setProjectBasics] = useState({
         name: '',
@@ -188,8 +188,10 @@ const BlueprintWizardPage = () => {
                 if (mounted) {
                     const list = res.data?.data || [];
                     setBlueprints(list);
-                    if (list.length > 0 && !list.some((b) => b.id === selectedBlueprintId)) {
-                        setSelectedBlueprintId(list[0].id);
+                    if (list.length > 0) {
+                        setSelectedBlueprintId((prev) =>
+                            prev && list.some((b) => b.id === prev) ? prev : list[0].id
+                        );
                     }
                 }
             } catch (err) {
@@ -206,7 +208,7 @@ const BlueprintWizardPage = () => {
         return () => {
             mounted = false;
         };
-    }, [selectedBlueprintId]);
+    }, []);
 
     const selectedBlueprint = blueprints.find((b) => b.id === selectedBlueprintId) || null;
     const requiresS3Storage = Boolean(selectedBlueprint?.requires_s3_storage);

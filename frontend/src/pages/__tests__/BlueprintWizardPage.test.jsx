@@ -663,4 +663,44 @@ describe('BlueprintWizardPage', () => {
         });
         expect(document.getElementById('wizard-next-step2')).toBeDisabled();
     });
+
+    it('defaults to the first blueprint in the list even when pgsql-starter is present later', async () => {
+        apiClient.get.mockImplementation((url) => {
+            if (url === '/fleet/_blueprints') {
+                return Promise.resolve({
+                    data: {
+                        data: [SAMPLE_BLUEPRINTS[1], SAMPLE_BLUEPRINTS[0]],
+                    },
+                });
+            }
+            if (url === '/s3-storages') {
+                return Promise.resolve({ data: { data: [{ id: 1, title: 'Default S3' }] } });
+            }
+            if (url === '/git-repos') {
+                return Promise.resolve({ data: { data: [] } });
+            }
+            if (url === '/clusters') {
+                return Promise.resolve({ data: { data: mockClusters } });
+            }
+            if (url === '/stacks') {
+                return Promise.resolve({ data: { data: mockStacks } });
+            }
+            return Promise.resolve({ data: { data: [] } });
+        });
+
+        render(
+            <MemoryRouter>
+                <BlueprintWizardPage />
+            </MemoryRouter>
+        );
+
+        await waitFor(() => {
+            expect(screen.getByText('SQL Lakehouse Starter')).toBeInTheDocument();
+        });
+
+        const firstCard = document.getElementById('blueprint-card-lakehouse-starter');
+        const pgsqlCard = document.getElementById('blueprint-card-pgsql-starter');
+        expect(firstCard.className).toContain('border-blue-500');
+        expect(pgsqlCard.className).not.toContain('border-blue-500');
+    });
 });
