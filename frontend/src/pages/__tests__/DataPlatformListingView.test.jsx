@@ -100,6 +100,7 @@ describe('DataPlatform ListingView', () => {
             expect(screen.getByText('Analytics Stack')).toBeInTheDocument();
         });
 
+        expect(screen.queryByTitle('Edit')).not.toBeInTheDocument();
         expect(screen.queryByTitle('Delete')).not.toBeInTheDocument();
     });
 });

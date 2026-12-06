@@ -28,7 +28,6 @@ const ListingView = ({ darkMode, selectedProject, projects = [], onSelectPlatfor
             fetchItems={fetchPlatforms}
             getItemState={getPlatformState}
             onSelectItem={(platform) => onSelectPlatform(platform.id)}
-            onEditItem={(platform) => onSelectPlatform(platform.id, 'configure')}
             icon={Database}
             entityPath="/platform/doris"
             createConfig={{

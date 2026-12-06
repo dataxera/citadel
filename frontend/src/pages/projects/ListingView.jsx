@@ -1,7 +1,5 @@
-import React, { useState } from 'react';
-import { Briefcase, AlertTriangle, Edit2, ChevronRight } from 'lucide-react';
-import Modal from '../../components/Modal';
-import DynamicForm from '../../components/DynamicForm';
+import React from 'react';
+import { Briefcase, AlertTriangle, ChevronRight } from 'lucide-react';
 import GenericListingView from '../../components/GenericListingView';
 import { useK8sClusters } from '../../hooks/useResources';
 import { projectNeedsIntegrationSync } from './projectIntegrations';
@@ -10,8 +8,6 @@ const ListingView = ({ context, projectsHook, onSelectProject }) => {
     const { darkMode, refreshProjects } = context;
     const { projects, loading, fetchProjects, getProjectState } = projectsHook;
     const { clusters } = useK8sClusters();
-    const [isEditModalOpen, setIsEditModalOpen] = useState(false);
-    const [selectedProjectForEdit, setSelectedProjectForEdit] = useState(null);
 
     const renderSubtitle = (proj) => (
         <span>{proj.description}</span>
@@ -26,7 +22,7 @@ const ListingView = ({ context, projectsHook, onSelectProject }) => {
         ] : []
     );
 
-    const renderActions = (proj, state, { canUpdate }) => {
+    const renderActions = (proj, state) => {
         const resourceCount = (state.pgsql || 0) + (state.trino || 0) + (state.airflow || 0);
 
         return (
@@ -47,19 +43,6 @@ const ListingView = ({ context, projectsHook, onSelectProject }) => {
                 </div>
 
                 <div className="flex items-center gap-2">
-                    {canUpdate && (
-                        <button
-                            onClick={(e) => {
-                                e.stopPropagation();
-                                setSelectedProjectForEdit(proj);
-                                setIsEditModalOpen(true);
-                            }}
-                            className="dxc-btn-icon p-2"
-                            title="Edit"
-                        >
-                            <Edit2 size={18} />
-                        </button>
-                    )}
                     <div className="w-px h-8 bg-slate-200 dark:bg-slate-800 mx-2" />
                     <ChevronRight size={20} className="text-slate-300 dark:text-slate-600" />
                 </div>
@@ -98,35 +81,6 @@ const ListingView = ({ context, projectsHook, onSelectProject }) => {
                 darkMode={darkMode}
                 searchFields={["title", "description"]}
             />
-
-            <Modal
-                isOpen={isEditModalOpen}
-                onClose={() => {
-                    setIsEditModalOpen(false);
-                    setSelectedProjectForEdit(null);
-                }}
-                title="Edit Project"
-                darkMode={darkMode}
-            >
-                {selectedProjectForEdit && (
-                    <DynamicForm
-                        entityPath="/projects"
-                        mode="edit"
-                        initialData={selectedProjectForEdit}
-                        darkMode={darkMode}
-                        onSuccess={() => {
-                            setIsEditModalOpen(false);
-                            setSelectedProjectForEdit(null);
-                            fetchProjects();
-                            refreshProjects?.();
-                        }}
-                        onCancel={() => {
-                            setIsEditModalOpen(false);
-                            setSelectedProjectForEdit(null);
-                        }}
-                    />
-                )}
-            </Modal>
         </React.Fragment>
     );
 };

@@ -1,7 +1,5 @@
-import React, { useState } from 'react';
-import { Server, AlertTriangle, Edit2, ChevronRight } from 'lucide-react';
-import Modal from '../../components/Modal';
-import DynamicForm from '../../components/DynamicForm';
+import React from 'react';
+import { Server, AlertTriangle, ChevronRight } from 'lucide-react';
 import GenericListingView from '../../components/GenericListingView';
 import { getStatusStyle } from '../../utils/statusStyles';
 import { clusterNeedsIntegrationSync } from './coreIntegrations';
@@ -9,8 +7,6 @@ import { clusterNeedsIntegrationSync } from './coreIntegrations';
 const ListingView = ({ context, clustersHook, onSelectCluster }) => {
     const { darkMode } = context;
     const { clusters, loading, fetchClusters, getClusterState } = clustersHook;
-    const [isEditModalOpen, setIsEditModalOpen] = useState(false);
-    const [selectedClusterForEdit, setSelectedClusterForEdit] = useState(null);
 
     const renderSubtitle = (cluster, state) => {
         const { dot } = getStatusStyle(state.status);
@@ -30,7 +26,7 @@ const ListingView = ({ context, clustersHook, onSelectCluster }) => {
         state.k8s_version ? [{ text: state.k8s_version, variant: "dxc-badge-neutral" }] : []
     );
 
-    const renderActions = (cluster, state, { canUpdate }) => (
+    const renderActions = (cluster, state) => (
         <React.Fragment>
             <div className="flex items-center gap-12">
                 {clusterNeedsIntegrationSync(state) && (
@@ -49,20 +45,6 @@ const ListingView = ({ context, clustersHook, onSelectCluster }) => {
                 </div>
 
                 <div className="flex items-center gap-2">
-                    {canUpdate && (
-                        <button
-                            onClick={(e) => {
-                                e.stopPropagation();
-                                setSelectedClusterForEdit(cluster);
-                                setIsEditModalOpen(true);
-                            }}
-                            className="dxc-btn-icon"
-                            title="Edit Cluster"
-                            aria-label="Edit Cluster"
-                        >
-                            <Edit2 size={18} />
-                        </button>
-                    )}
                     <div className="w-px h-8 bg-slate-200 dark:bg-slate-800 mx-2" />
                     <ChevronRight size={20} className="text-slate-300 dark:text-slate-600" />
                 </div>
@@ -98,34 +80,6 @@ const ListingView = ({ context, clustersHook, onSelectCluster }) => {
                 darkMode={darkMode}
                 searchFields={["title", "description"]}
             />
-
-            <Modal
-                isOpen={isEditModalOpen}
-                onClose={() => {
-                    setIsEditModalOpen(false);
-                    setSelectedClusterForEdit(null);
-                }}
-                title="Edit Cluster"
-                darkMode={darkMode}
-            >
-                {selectedClusterForEdit && (
-                    <DynamicForm
-                        entityPath="/k8s_clusters"
-                        mode="edit"
-                        initialData={selectedClusterForEdit}
-                        darkMode={darkMode}
-                        onSuccess={() => {
-                            setIsEditModalOpen(false);
-                            setSelectedClusterForEdit(null);
-                            fetchClusters();
-                        }}
-                        onCancel={() => {
-                            setIsEditModalOpen(false);
-                            setSelectedClusterForEdit(null);
-                        }}
-                    />
-                )}
-            </Modal>
         </React.Fragment>
     );
 };
