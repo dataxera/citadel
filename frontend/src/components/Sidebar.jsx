@@ -79,7 +79,7 @@ const INFRA_ITEMS = [
 ];
 
 const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, isMobileOpen = false, onCloseMobile, onNavItemClick, platformAlerts = {} }) => {
-    const { user, brandName, brandLogo, brandBgColor } = useAuth();
+    const { user, brandName, brandLogo, brandBgColor, edition } = useAuth();
     const location = useLocation();
     const sidebarBg = darkMode ? "bg-[#0c0e12]" : "bg-white";
     const borderCol = darkMode ? "border-slate-800" : "border-slate-200";
@@ -214,12 +214,28 @@ const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, isMobileOpen = false, o
                         )}
                     </div>
                     {!effectiveCollapsed && (
-                        <h1 className={cn(
-                            "text-xl font-bold tracking-tight whitespace-nowrap overflow-hidden transition-opacity duration-300",
-                            darkMode ? 'text-white' : 'text-slate-900'
-                        )}>
-                            {brandName}
-                        </h1>
+                        <div className="flex items-center gap-2 min-w-0">
+                            <h1 className={cn(
+                                "text-xl font-bold tracking-tight whitespace-nowrap overflow-hidden transition-opacity duration-300",
+                                darkMode ? 'text-white' : 'text-slate-900'
+                            )}>
+                                {brandName}
+                            </h1>
+                            {edition && (
+                                <span
+                                    id="sidebar-edition-badge"
+                                    title={edition === 'enterprise' ? 'Enterprise Edition' : 'Community Edition'}
+                                    className={cn(
+                                        "px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider shrink-0 border",
+                                        edition === 'enterprise'
+                                            ? "bg-amber-500/15 text-amber-600 dark:text-amber-300 border-amber-500/30"
+                                            : "bg-blue-500/15 text-blue-600 dark:text-blue-300 border-blue-500/30"
+                                    )}
+                                >
+                                    {edition === 'enterprise' ? 'EE' : 'CE'}
+                                </span>
+                            )}
+                        </div>
                     )}
                 </div>
                 {onCloseMobile && (

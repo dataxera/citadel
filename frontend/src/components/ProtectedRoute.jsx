@@ -1,9 +1,10 @@
 import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../providers/AuthProvider';
+import LicenseAgreementModal from './LicenseAgreementModal';
 
 export const ProtectedRoute = ({ children }) => {
-    const { user, loading } = useAuth();
+    const { user, loading, edition } = useAuth();
     const location = useLocation();
 
     if (loading) {
@@ -17,6 +18,14 @@ export const ProtectedRoute = ({ children }) => {
 
     if (!user) {
         return <Navigate to="/login" state={{ from: location }} replace />;
+    }
+
+    const requiresLicenseAcceptance =
+        !user.license_accepted ||
+        (edition && user.license_accepted_edition !== edition);
+
+    if (requiresLicenseAcceptance) {
+        return <LicenseAgreementModal />;
     }
 
     return children;

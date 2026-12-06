@@ -3,6 +3,7 @@
 
 import asyncio
 import logging
+from pathlib import Path
 import time
 from typing import Optional
 
@@ -107,6 +108,7 @@ async def verify_token(
         "/api/v1/auth/login" in path
         or "/api/v1/auth/callback" in path
         or "/api/v1/auth/oidc/register" in path
+        or "/api/v1/auth/_license" in path
     ):
         return
 
@@ -134,12 +136,37 @@ def create_access_token(user: User) -> Token:
     return Token(access_token=app_token, token_type="bearer")
 
 
+def get_active_license() -> dict[str, str]:
+    """Return metadata and full text of the license corresponding to the configured edition."""
+    licenses_dir = Path(__file__).resolve().parents[2] / "resources" / "licenses"
+    edition = settings.edition
+    if edition == "enterprise":
+        filename = "enterprise-v1.0.0.txt"
+        title = "KOSLAB Enterprise License Agreement (v1.0.0)"
+        version = "1.0.0"
+    else:
+        filename = "agpl-3.0.txt"
+        title = "GNU Affero General Public License v3 (AGPLv3)"
+        version = "3.0"
+
+    license_path = licenses_dir / filename
+    content = license_path.read_text(encoding="utf-8") if license_path.is_file() else ""
+    return {
+        "edition": edition,
+        "title": title,
+        "version": version,
+        "content": content,
+    }
+
+
 def redact_user(user: User) -> User:
-    """Return a copy of user with password redacted."""
-    if not user.password:
-        return user
+    """Return a copy of user with password redacted and edition-scoped license status."""
     user_dict = user.model_dump()
-    user_dict["password"] = "__REDACTED__"
+    if user.password:
+        user_dict["password"] = "__REDACTED__"
+    user_dict["license_accepted"] = bool(
+        user.license_accepted and user.license_accepted_edition == settings.edition
+    )
     return User.model_validate(user_dict)
 
 

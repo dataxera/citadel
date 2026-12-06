@@ -1,8 +1,10 @@
 # SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 # SPDX-License-Identifier: AGPLv3+
 
+from datetime import datetime
 from typing import Optional
 from pydantic import BaseModel, EmailStr, Field as PydanticField
+from sqlalchemy import DateTime
 from sqlmodel import Field
 from citadel.fw.model import NamedBase
 
@@ -18,6 +20,11 @@ class User(NamedBase, table=True):
     display_name: Optional[str] = Field(default=None, nullable=True)
     is_active: bool = Field(default=True)
     is_superadmin: bool = Field(default=False)
+    license_accepted: bool = Field(default=False)
+    license_accepted_at: Optional[datetime] = Field(
+        default=None, nullable=True, sa_type=DateTime(timezone=True)
+    )
+    license_accepted_edition: Optional[str] = Field(default=None, nullable=True)
 
 
 class Token(BaseModel):
@@ -66,3 +73,12 @@ class OidcRegisterRequest(BaseModel):
 
     registration_token: str
     username: str
+
+
+class LicenseInfoResponse(BaseModel):
+    """Response schema for active software license metadata and text."""
+
+    edition: str
+    title: str
+    version: str
+    content: str

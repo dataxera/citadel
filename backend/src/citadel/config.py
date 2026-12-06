@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: Copyright © 2025 Mohd Izhar Firdaus Bin Ismail
 # SPDX-License-Identifier: AGPLv3+
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from urllib.parse import quote as urlquote
 from pathlib import Path
@@ -59,6 +60,19 @@ class Settings(BaseSettings):
     update_channel: str = "stable"  # "stable" | "rc" | "beta" | "alpha"
     update_check_interval_seconds: int = 21600
     update_oci_insecure: bool = False
+
+    edition: str = "community"  # "community" | "enterprise"
+
+    @field_validator("edition", mode="before")
+    @classmethod
+    def validate_edition(cls, v: str) -> str:
+        """Normalize and validate the deployment edition ('community' or 'enterprise')."""
+        if not isinstance(v, str):
+            raise ValueError("edition must be 'community' or 'enterprise'")
+        normalized = v.strip().lower()
+        if normalized not in ("community", "enterprise"):
+            raise ValueError("edition must be 'community' or 'enterprise'")
+        return normalized
 
 
 

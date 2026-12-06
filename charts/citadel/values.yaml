@@ -145,9 +145,10 @@ config:
     importStacks: true
   timezone: "Asia/Kuala_Lumpur"
   enableAuth: true
+  edition: "community" # "community" | "enterprise"
   brand:
     name: "Citadel"
-    logo: "citadel.svg"
+    logo: "dataxera-icon.svg"
     bgcolor: "#fff"
   updateCheck:
     enabled: true

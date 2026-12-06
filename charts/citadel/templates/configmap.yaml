@@ -7,10 +7,11 @@ metadata:
 data:
   CITADEL_TIMEZONE: {{ .Values.config.timezone | quote }}
   CITADEL_ENABLE_AUTH: {{ .Values.config.enableAuth | quote }}
+  CITADEL_EDITION: {{ .Values.config.edition | default "community" | quote }}
   CITADEL_EMBEDDED_WORKER: "false"
   {{- if .Values.config.brand }}
   CITADEL_BRAND_NAME: {{ .Values.config.brand.name | default "Citadel" | quote }}
-  CITADEL_BRAND_LOGO: {{ .Values.config.brand.logo | default "citadel.svg" | quote }}
+  CITADEL_BRAND_LOGO: {{ .Values.config.brand.logo | default "dataxera-icon.svg" | quote }}
   CITADEL_BRAND_BGCOLOR: {{ .Values.config.brand.bgcolor | default "#fff" | quote }}
   {{- end }}
   CITADEL_APP_VERSION: {{ .Chart.AppVersion | quote }}

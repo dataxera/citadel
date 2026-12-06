@@ -13,10 +13,11 @@ from sqlmodel import select
 
 from citadel.config import settings
 from citadel.fw.hash import get_password_hash
-from citadel.fw.model import AsyncSession
+from citadel.fw.model import AsyncSession, ts_now
 from citadel.fw.permission import require
 
 from .model import (
+    LicenseInfoResponse,
     LoginRequest,
     OidcCallbackResponse,
     OidcRegisterRequest,
@@ -27,6 +28,7 @@ from .model import (
 from .permission import Me, UpdateMe
 from .service import (
     create_access_token,
+    get_active_license,
     get_current_user,
     get_oidc_config,
     has_any_users,
@@ -307,6 +309,29 @@ async def update_me(
         user.display_name = data.display_name
     if data.title is not None:
         user.title = data.title
+
+    session.add(user)
+    await session.commit()
+    await session.refresh(user)
+
+    return redact_user(user)
+
+
+@router.get("/_license", response_model=LicenseInfoResponse)
+async def get_license():
+    """Return the active software license text and metadata for the current edition."""
+    return get_active_license()
+
+
+@router.post("/_accept-license", response_model=User)
+async def accept_license(
+    session: AsyncSession,
+    user: User = Depends(get_current_user),
+):
+    """Record the authenticated user's acceptance of the active software license."""
+    user.license_accepted = True
+    user.license_accepted_at = ts_now()
+    user.license_accepted_edition = settings.edition
 
     session.add(user)
     await session.commit()

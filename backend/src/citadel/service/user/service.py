@@ -43,6 +43,15 @@ class UserService(Service[User]):
         return ["name", "email"]
 
     @classmethod
+    def internal_fields(cls) -> list[str]:
+        """Exclude license acceptance tracking fields from user CRUD forms."""
+        return super().internal_fields() + [
+            "license_accepted",
+            "license_accepted_at",
+            "license_accepted_edition",
+        ]
+
+    @classmethod
     def updatemodel_class(cls):
         """Return dynamically generated update schema excluding password."""
         model_class = cls.model_class()

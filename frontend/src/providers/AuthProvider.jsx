@@ -13,6 +13,26 @@ export const AuthProvider = ({ children }) => {
     const [brandName, setBrandName] = useState('Citadel');
     const [brandLogo, setBrandLogo] = useState('');
     const [brandBgColor, setBrandBgColor] = useState(null);
+    const [edition, setEdition] = useState(null);
+
+    const fetchEdition = async () => {
+        /**
+         * Fetch deployment edition ('community' | 'enterprise') from /feature-flags.
+         */
+        try {
+            const baseUrl = apiClient.defaults.baseURL || '/api/v1';
+            const rootUrl = baseUrl.replace(/\/api\/v1\/?$/, '');
+            const response = await fetch(`${rootUrl}/feature-flags`);
+            if (response.ok) {
+                const data = await response.json();
+                if (data.edition) {
+                    setEdition(data.edition);
+                }
+            }
+        } catch (err) {
+            console.error('Failed to fetch deployment edition:', err);
+        }
+    };
 
     const fetchBrand = async () => {
         try {
@@ -34,14 +54,18 @@ export const AuthProvider = ({ children }) => {
     const checkAuth = async () => {
         const token = localStorage.getItem('citadel-token');
         if (!token) {
+            await fetchEdition();
             setLoading(false);
             setUser(null);
             return;
         }
 
         try {
-            const response = await apiClient.get('/auth/me');
-            setUser(response.data);
+            const [meResponse] = await Promise.all([
+                apiClient.get('/auth/me'),
+                fetchEdition(),
+            ]);
+            setUser(meResponse.data);
         } catch (err) {
             console.error('Auth check failed:', err);
             localStorage.removeItem('citadel-token');
@@ -136,13 +160,22 @@ export const AuthProvider = ({ children }) => {
         }
     };
 
+    const acceptLicense = async () => {
+        /**
+         * Submit user's acceptance of the active software license and update user state.
+         */
+        const response = await apiClient.post('/auth/_accept-license');
+        setUser(response.data);
+        return response.data;
+    };
+
     const logout = () => {
         localStorage.removeItem('citadel-token');
         setUser(null);
     };
 
     return (
-        <AuthContext.Provider value={{ user, loading, error, login, loginLocal, logout, handleCallback, completeOidcRegistration, checkAuth, brandName, brandLogo, brandBgColor, fetchBrand }}>
+        <AuthContext.Provider value={{ user, loading, error, login, loginLocal, logout, handleCallback, completeOidcRegistration, checkAuth, acceptLicense, edition, brandName, brandLogo, brandBgColor, fetchBrand }}>
             {children}
         </AuthContext.Provider>
     );

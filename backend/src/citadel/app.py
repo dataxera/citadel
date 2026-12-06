@@ -192,6 +192,7 @@ async def feature_flags(session: AsyncSession):
         "oidc_enabled": settings.oidc_issuer is not None,
         "enable_dex": settings.enable_dex,
         "has_users": has_users,
+        "edition": settings.edition,
     }
 
 

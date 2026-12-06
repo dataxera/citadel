@@ -7,12 +7,15 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import Sidebar from '../Sidebar';
 
+let mockEdition = 'community';
+
 vi.mock('../../providers/AuthProvider', () => ({
     useAuth: () => ({
         user: { username: 'admin', is_superadmin: true },
         brandName: 'Citadel',
         brandLogo: null,
         brandBgColor: null,
+        edition: mockEdition,
     }),
 }));
 
@@ -88,5 +91,31 @@ describe('Sidebar platform alert pills', () => {
         const sectionPill = screen.getByLabelText('3 alerts');
         expect(sectionPill).toBeInTheDocument();
         expect(sectionPill).toHaveTextContent('3');
+    });
+
+    it('renders CE or EE edition badge right after brand name', () => {
+        mockEdition = 'community';
+        const { rerender } = render(
+            <MemoryRouter>
+                <Sidebar
+                    darkMode={true}
+                    isCollapsed={false}
+                    toggleSidebar={vi.fn()}
+                />
+            </MemoryRouter>
+        );
+        expect(screen.getByText('CE')).toBeInTheDocument();
+
+        mockEdition = 'enterprise';
+        rerender(
+            <MemoryRouter>
+                <Sidebar
+                    darkMode={true}
+                    isCollapsed={false}
+                    toggleSidebar={vi.fn()}
+                />
+            </MemoryRouter>
+        );
+        expect(screen.getByText('EE')).toBeInTheDocument();
     });
 });

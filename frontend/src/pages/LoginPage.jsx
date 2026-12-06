@@ -8,7 +8,7 @@ import { Layers, Rocket, LogIn, Loader2, WifiOff, RefreshCw, Info, UserCheck, Ey
 import apiClient from '../services/api';
 
 const LoginPage = () => {
-    const { login, loginLocal, brandName, brandLogo, brandBgColor, fetchBrand } = useAuth();
+    const { login, loginLocal, brandName, brandLogo, brandBgColor, fetchBrand, edition: contextEdition } = useAuth();
     const navigate = useNavigate();
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
@@ -21,6 +21,7 @@ const LoginPage = () => {
     const [showLocalLogin, setShowLocalLogin] = useState(false);
     const [hasUsers, setHasUsers] = useState(true);
     const [connectionError, setConnectionError] = useState(false);
+    const [edition, setEdition] = useState(null);
 
     const fetchFeatureFlags = async () => {
         setConnectionError(false);
@@ -36,6 +37,9 @@ const LoginPage = () => {
             setOidcEnabled(enabled);
             setShowLocalLogin(!enabled);
             setHasUsers(data.has_users ?? true);
+            if (data.edition) {
+                setEdition(data.edition);
+            }
             // Immediately load/refresh the brand config on successful connection
             fetchBrand();
         } catch (err) {
@@ -134,7 +138,22 @@ const LoginPage = () => {
                             )}
                         </div>
 
-                        <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-white mb-2">{brandName}</h1>
+                        <div className="flex items-center justify-center gap-2.5 mb-2">
+                            <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-white">{brandName}</h1>
+                            {(edition || contextEdition) && (
+                                <span
+                                    id="login-edition-badge"
+                                    title={(edition || contextEdition) === 'enterprise' ? 'Enterprise Edition' : 'Community Edition'}
+                                    className={
+                                        (edition || contextEdition) === 'enterprise'
+                                            ? 'px-2 py-0.5 rounded-lg text-xs font-bold uppercase tracking-wider bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                                            : 'px-2 py-0.5 rounded-lg text-xs font-bold uppercase tracking-wider bg-blue-500/15 text-blue-300 border border-blue-500/30'
+                                    }
+                                >
+                                    {(edition || contextEdition) === 'enterprise' ? 'EE' : 'CE'}
+                                </span>
+                            )}
+                        </div>
                         <p className="text-slate-500 text-sm sm:text-base">Deployment and metadata layer for data platforms.</p>
                     </div>
                 )}
