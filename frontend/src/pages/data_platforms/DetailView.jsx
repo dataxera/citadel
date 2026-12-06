@@ -224,6 +224,7 @@ const DetailView = ({ platformId, onBack }) => {
                         label: 'Overview',
                         render: () => (
                             <OverviewComponent
+                                darkMode={darkMode}
                                 statusData={statusData}
                                 canExecute={canExecute}
                                 actionLoading={actionLoading}
