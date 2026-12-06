@@ -68,7 +68,7 @@ services:
       CITADEL_CELERY_RESULT_BACKEND: redis://redis:6379/0
       CITADEL_EMBEDDED_WORKER: "false"
       CITADEL_BRAND_NAME: "Citadel"
-      CITADEL_BRAND_LOGO: "citadel.svg"
+      CITADEL_BRAND_LOGO: "dataxera-icon.svg"
       CITADEL_BRAND_BGCOLOR: "#fff"
     volumes:
       - ./backend/src:/app/src
