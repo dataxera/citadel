@@ -1,0 +1,39 @@
+name: E2E Tests
+
+on:
+  workflow_dispatch:
+
+jobs:
+  tier2-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies and Playwright Chromium
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Run Tier 2 E2E suite
+        run: |
+          chmod +x run-e2e-tests.sh
+          ./run-e2e-tests.sh --tier2
+
+      - name: Upload E2E failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-failure-artifacts
+          path: |
+            logs/e2e/
+            frontend/playwright-report/
+            frontend/test-results/
+          retention-days: 7

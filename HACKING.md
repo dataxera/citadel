@@ -106,11 +106,25 @@ uv run --package citadel pytest backend/tests
 - **Fixtures**: Use `crud_client` for standard testing and `project_scoped_crud_client` for multi-tenant features.
 
 ### Docker-based Testing
-To run the full suite (including system-level checks) in a containerized environment:
+To run the full unit suite in a containerized environment:
 ```bash
 ./run-all-tests.sh
 ```
 This builds a test-targeted Docker image and runs it.
+
+### Real-System E2E & Kubernetes Integration
+- **Tier 2 (Real App Stack + Playwright + SeaweedFS/Dex/Mailpit/Gitea on port `18080`):**
+  ```bash
+  ./run-e2e-tests.sh --tier2
+  ```
+- **Tier 3 (Real Linked `kubectl` Cluster, isolated `citadel-e2e-*` namespaces):**
+  ```bash
+  ./run-e2e-tests.sh --all
+  ```
+- **Orphaned K8s Cleanup Sweeper:**
+  ```bash
+  ./scripts/cleanup-e2e-k8s.sh
+  ```
 
 ---
 

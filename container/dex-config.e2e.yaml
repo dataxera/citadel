@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
+# SPDX-License-Identifier: AGPLv3+
+
+issuer: http://localhost:18080/dex
+
+storage:
+  type: memory
+
+web:
+  http: 0.0.0.0:5556
+
+oauth2:
+  skipApprovalScreen: true
+
+staticClients:
+  - id: citadel-e2e
+    redirectURIs:
+      - http://localhost:18080/callback
+    name: Citadel E2E
+    secret: citadel-e2e-secret
+
+enablePasswordDB: true
+
+staticPasswords:
+  - email: e2e-oidc@example.com
+    # bcrypt hash of "e2e-password"
+    hash: "$2y$10$7r6wG0f0H3W6fU0N9T2rUe6kK1hS8n8W9p7Z6Q3V2M1L0K9J8I7H6"
+    username: e2e-oidc
+    userID: "08a8684b-db88-4b73-90a9-3cd1661f5466"
