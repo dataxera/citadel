@@ -3,10 +3,12 @@
 
 import logging
 from sqlmodel import select, func
+from citadel.fw.argocd_drift import extract_argo_app_sources
 from citadel.fw.state import BaseState
 from .k8s import (
     check_project_integrations as _check_project_integrations,
     check_project_k8s_status,
+    render_project_integration_manifest,
 )
 from .service import ProjectService
 
@@ -103,11 +105,28 @@ class ProjectState(BaseState):
             res_c = await self.svc.session.exec(stmt_c)
             cluster_model = res_c.one_or_none()
             if cluster_model:
+                expected_integrations_source = None
+                try:
+                    manifest, _ = await render_project_integration_manifest(
+                        self.svc.session,
+                        self.model,
+                        "citadel_project_integrations",
+                    )
+                    sources = extract_argo_app_sources(manifest)
+                    expected_integrations_source = sources.get(
+                        f"{self.model.name}-citadel-project-integrations"
+                    )
+                except Exception as e:
+                    logger.debug(
+                        f"Could not render expected project integrations manifest for {self.model.name}: {e}"
+                    )
+
                 ingress_ports, integrations_status = await check_project_k8s_status(
                     cluster_model,
                     project_name=self.model.name,
                     namespace=namespace,
                     ingress_domain=self.model.ingress_domain,
+                    expected_integrations_source=expected_integrations_source,
                 )
 
         has_active_platforms = any(

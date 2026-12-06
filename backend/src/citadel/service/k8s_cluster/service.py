@@ -15,6 +15,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from sqlmodel import select
 
 from citadel.crypto import encrypt_password
+from citadel.fw.argocd_drift import has_argo_source_drift
 from citadel.fw.k8s_metrics import (
     find_prometheus_service as _find_prometheus_service,
     query_prometheus_volume_stats,
@@ -688,38 +689,6 @@ class K8sClusterService(Service[K8sCluster]):
                 except Exception as e:
                     logger.debug(f"Could not list ArgoCD applications: {e}")
 
-                def _normalize_argo_source(source: dict[str, Any] | None) -> dict[str, Any]:
-                    """Normalize an ArgoCD Application spec.source dict for drift comparison."""
-                    if not isinstance(source, dict):
-                        return {}
-                    helm_cfg = source.get("helm") if isinstance(source.get("helm"), dict) else {}
-                    raw_values = helm_cfg.get("values")
-                    parsed_values: Any = {}
-                    if isinstance(raw_values, str) and raw_values.strip():
-                        try:
-                            parsed_values = yaml.safe_load(raw_values) or {}
-                        except yaml.YAMLError:
-                            parsed_values = raw_values.strip()
-                    elif isinstance(helm_cfg.get("valuesObject"), dict):
-                        parsed_values = helm_cfg["valuesObject"]
-                    return {
-                        "repoURL": str(source.get("repoURL") or "").rstrip("/"),
-                        "chart": str(source.get("chart") or ""),
-                        "targetRevision": str(source.get("targetRevision") or ""),
-                        "values": parsed_values,
-                    }
-
-                def _has_argo_source_drift(
-                    expected_source: dict[str, Any] | None, app_obj: dict[str, Any]
-                ) -> bool:
-                    """Return True when a live ArgoCD Application spec.source differs from expected."""
-                    if not expected_source:
-                        return False
-                    live_source = app_obj.get("spec", {}).get("source")
-                    if not isinstance(live_source, dict):
-                        return False
-                    return _normalize_argo_source(expected_source) != _normalize_argo_source(live_source)
-
                 def _integration_status(
                     installed: bool,
                     version: str | None,
@@ -738,7 +707,7 @@ class K8sClusterService(Service[K8sCluster]):
                             .get("health", {})
                             .get("status", "Unknown")
                         )
-                        drifted = _has_argo_source_drift(
+                        drifted = has_argo_source_drift(
                             expected_argo_sources.get(argo_app_name), app_obj
                         )
                         if health_st == "Healthy" and drifted:

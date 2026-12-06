@@ -13,6 +13,7 @@ import kubernetes
 from kubernetes import client, config, utils, dynamic
 import logging
 from citadel.config import settings
+from citadel.fw.argocd_drift import extract_argo_app_sources, has_argo_source_drift
 from citadel.fw.util import format_k8s_resource, sanitize_label_value
 from citadel.fw.model import Base, ts_now
 from citadel.fw.exc import ModelValidationError, NotFoundError
@@ -759,6 +760,8 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
             if self._poller_class:
                 poller = self._poller_class(self, model)
                 await poller.poll()
+                state = await self.platform_state(model)
+                await self._check_argo_drift(model, state)
         except Exception as e:
             logger.error(
                 f"Error polling {self.__class__.__name__} for {model.name}: {e}"
@@ -769,6 +772,45 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
                 state.message = f"Cluster is unreachable: {str(e)}"
                 state.last_heartbeat = ts_now()
                 await self.session.flush()
+
+    async def _check_argo_drift(self, model: T, state: Any) -> None:
+        """Mark an online platform service as outdated when its live ArgoCD Application spec.source drifted."""
+        if not state or state.status != "online":
+            return
+        try:
+            full_manifest = await self.render_manifests(model)
+            expected_sources = extract_argo_app_sources(full_manifest)
+            if not expected_sources:
+                return
+            kubeconfig = await self.kubeconfig(model)
+
+            def _has_drift() -> bool:
+                k8s_client = self._build_k8s_client(kubeconfig)
+                custom_api = client.CustomObjectsApi(k8s_client)
+                for app_name, expected_source in expected_sources.items():
+                    try:
+                        live_app = custom_api.get_namespaced_custom_object(
+                            group="argoproj.io",
+                            version="v1alpha1",
+                            namespace="argocd",
+                            plural="applications",
+                            name=app_name,
+                        )
+                    except Exception:
+                        continue
+                    if has_argo_source_drift(expected_source, live_app):
+                        return True
+                return False
+
+            if await asyncio.to_thread(_has_drift):
+                state.status = "outdated"
+                if state.message and not state.message.startswith("Config outdated"):
+                    state.message = f"Config outdated ({state.message})"
+                elif not state.message:
+                    state.message = "Config outdated"
+                await self.session.flush()
+        except Exception as e:
+            logger.debug(f"Could not check ArgoCD drift for {model.name}: {e}")
 
     async def _poll_decommissioning_status(self, model: T, state: Any):
         """Check whether Kubernetes resources and pods have finished terminating."""

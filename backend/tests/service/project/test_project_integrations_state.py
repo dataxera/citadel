@@ -614,3 +614,105 @@ async def test_render_citadel_project_integrations_manifest(client: TestClient):
     assert "chart: citadel-project-integrations" in manifest
     assert "citadel-probe" in manifest
 
+
+def test_project_state_detects_citadel_project_integrations_drift(
+    client: TestClient,
+):
+    """Verify citadel_project_integrations is marked outdated when live spec.source differs from expected."""
+    _, project = _make_project_and_cluster_sync(client, "drift")
+
+    mock_core_v1 = MagicMock()
+    mock_core_v1.read_namespace.return_value = SimpleNamespace(
+        status=SimpleNamespace(phase="Active")
+    )
+    mock_core_v1.list_namespaced_service.return_value = SimpleNamespace(items=[])
+    mock_core_v1.list_namespaced_secret.return_value = SimpleNamespace(items=[])
+
+    def _get_custom_object(group, version, namespace, plural, name):
+        if plural == "applications" and name.endswith("-citadel-project-integrations"):
+            return {
+                "spec": {
+                    "source": {
+                        "repoURL": "ghcr.io/dataxera/citadel/charts",
+                        "chart": "citadel-project-integrations",
+                        "targetRevision": "0.0.1",
+                        "helm": {"values": "serviceMonitor:\n  enabled: false\n"},
+                    }
+                },
+                "status": {
+                    "sync": {"status": "Synced"},
+                    "health": {"status": "Healthy"},
+                },
+            }
+        raise ApiException(status=404)
+
+    mock_custom_api = MagicMock()
+    mock_custom_api.get_namespaced_custom_object.side_effect = _get_custom_object
+
+    with (
+        patch("kubernetes.config.load_incluster_config"),
+        patch("kubernetes.client.ApiClient"),
+        patch("kubernetes.client.CoreV1Api", return_value=mock_core_v1),
+        patch("kubernetes.client.CustomObjectsApi", return_value=mock_custom_api),
+    ):
+        resp = client.get(f"/api/v1/projects/{project['id']}/_state")
+
+    assert resp.status_code == 200
+    info = resp.json()["integrations_status"]["citadel_project_integrations"]
+    assert info["status"] == "outdated"
+    assert info["drifted"] is True
+    assert "outdated" in info["message"].lower()
+
+
+@pytest.mark.asyncio
+async def test_project_state_no_drift_when_citadel_project_integrations_matches(
+    client: TestClient,
+):
+    """Verify citadel_project_integrations stays online with drifted=False when spec.source matches."""
+    import yaml
+    from citadel.service.project.k8s import render_project_integration_manifest
+
+    _, project_data = _make_project_and_cluster_sync(client, "nodrift")
+
+    engine = get_engine()
+    async with AsyncSession(engine, expire_on_commit=False) as session:
+        project = await session.get(Project, project_data["id"])
+        manifest, _ = await render_project_integration_manifest(
+            session, project, "citadel_project_integrations"
+        )
+    expected_source = yaml.safe_load(manifest)["spec"]["source"]
+
+    mock_core_v1 = MagicMock()
+    mock_core_v1.read_namespace.return_value = SimpleNamespace(
+        status=SimpleNamespace(phase="Active")
+    )
+    mock_core_v1.list_namespaced_service.return_value = SimpleNamespace(items=[])
+    mock_core_v1.list_namespaced_secret.return_value = SimpleNamespace(items=[])
+
+    def _get_custom_object(group, version, namespace, plural, name):
+        if plural == "applications" and name.endswith("-citadel-project-integrations"):
+            return {
+                "spec": {"source": expected_source},
+                "status": {
+                    "sync": {"status": "Synced"},
+                    "health": {"status": "Healthy"},
+                },
+            }
+        raise ApiException(status=404)
+
+    mock_custom_api = MagicMock()
+    mock_custom_api.get_namespaced_custom_object.side_effect = _get_custom_object
+
+    with (
+        patch("kubernetes.config.load_incluster_config"),
+        patch("kubernetes.client.ApiClient"),
+        patch("kubernetes.client.CoreV1Api", return_value=mock_core_v1),
+        patch("kubernetes.client.CustomObjectsApi", return_value=mock_custom_api),
+    ):
+        resp = client.get(f"/api/v1/projects/{project_data['id']}/_state")
+
+    assert resp.status_code == 200
+    info = resp.json()["integrations_status"]["citadel_project_integrations"]
+    assert info["status"] == "online"
+    assert info["drifted"] is False
+

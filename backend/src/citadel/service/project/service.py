@@ -394,7 +394,7 @@ class ProjectService(Service[Project]):
                     ingress_domain=model.ingress_domain,
                 )
                 if any(
-                    info.get("status") in ("online", "pending", "stale")
+                    info.get("status") in ("online", "pending", "stale", "outdated")
                     for info in integrations_status.values()
                 ):
                     raise ModelValidationError(

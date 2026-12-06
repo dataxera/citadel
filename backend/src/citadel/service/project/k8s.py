@@ -18,6 +18,7 @@ from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from citadel.crypto import decrypt_password
+from citadel.fw.argocd_drift import extract_argo_app_sources, has_argo_source_drift
 from citadel.service.container_registry.model import ContainerRegistry
 from citadel.service.k8s_cluster.model import (
     K8sCluster,
@@ -114,9 +115,10 @@ def check_project_integrations(
     ingress_domain: str | None,
     secret_names: set[str],
     ports_info: list,
-) -> dict[str, dict[str, str]]:
+    expected_integrations_source: dict[str, Any] | None = None,
+) -> dict[str, dict[str, Any]]:
     """Evaluate health and presence of all project-level Kubernetes integrations."""
-    integrations: dict[str, dict[str, str]] = {}
+    integrations: dict[str, dict[str, Any]] = {}
 
     # 1. Namespace
     try:
@@ -307,20 +309,30 @@ def check_project_integrations(
         sync_status = (
             (app_obj or {}).get("status", {}).get("sync", {}).get("status", "Unknown")
         )
-        if health_status == "Healthy":
+        drifted = has_argo_source_drift(expected_integrations_source, app_obj)
+        if health_status == "Healthy" and drifted:
+            integrations["citadel_project_integrations"] = {
+                "status": "outdated",
+                "message": f"Config outdated (Sync: {sync_status}, Health: {health_status})",
+                "drifted": True,
+            }
+        elif health_status == "Healthy":
             integrations["citadel_project_integrations"] = {
                 "status": "online",
                 "message": f"Sync: {sync_status}, Health: {health_status}",
+                "drifted": False,
             }
         elif health_status in ("Progressing", "Unknown"):
             integrations["citadel_project_integrations"] = {
                 "status": "pending",
                 "message": f"Sync: {sync_status}, Health: {health_status}",
+                "drifted": drifted,
             }
         else:
             integrations["citadel_project_integrations"] = {
                 "status": "error",
                 "message": f"Sync: {sync_status}, Health: {health_status}",
+                "drifted": drifted,
             }
     except Exception as exc:
         if _is_not_found_error(exc):
@@ -355,7 +367,8 @@ async def check_project_k8s_status(
     project_name: str,
     namespace: str,
     ingress_domain: str | None,
-) -> tuple[list[dict[str, Any]], dict[str, dict[str, str]]]:
+    expected_integrations_source: dict[str, Any] | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
     """Query Kubernetes for project ingress ports and integration statuses."""
 
     def _query():
@@ -435,6 +448,7 @@ async def check_project_k8s_status(
                 ingress_domain=ingress_domain,
                 secret_names=secret_names,
                 ports_info=ports_info,
+                expected_integrations_source=expected_integrations_source,
             )
             return ports_info, integrations
         except Exception as e:

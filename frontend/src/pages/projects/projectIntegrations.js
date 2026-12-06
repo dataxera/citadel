@@ -39,7 +39,11 @@ export const projectNeedsIntegrationSync = (
             if (item.requiresIngressDomain && !project.ingress_domain) {
                 return false;
             }
-            const status = integrationsStatus[item.key]?.status;
+            const info = integrationsStatus[item.key];
+            const status = info?.status;
+            if (info?.drifted || status === 'outdated') {
+                return true;
+            }
             if (status === 'online' || status === 'pending') {
                 return false;
             }
