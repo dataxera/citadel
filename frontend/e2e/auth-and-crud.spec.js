@@ -96,7 +96,7 @@ test.describe('Citadel Real-System E2E', () => {
     });
     expect(createResp.ok()).toBeTruthy();
     const created = await createResp.json();
-    const s3Id = created.data.id;
+    expect(created.data.id).toBeTruthy();
     const secretVal = created.data.attributes?.secret_key ?? created.data.secret_key;
     expect(secretVal).toBe('__REDACTED__');
 
