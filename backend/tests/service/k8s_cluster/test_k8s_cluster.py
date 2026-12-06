@@ -1378,6 +1378,137 @@ def test_poll_k8s_cluster_integrations_status(client: TestClient, mock_k8s):
     assert "Degraded" in int_status["doris_operator"]["message"]
 
 
+def test_poll_k8s_cluster_detects_integration_drift(client: TestClient, mock_k8s):
+    """poll_status should mark an integration as outdated when its live ArgoCD spec.source differs from the template."""
+    p1 = client.post(
+        "/api/v1/k8s_clusters",
+        json={
+            "name": "poll-drift-detect",
+            "title": "Poll Drift Detect",
+            "type": "in-cluster",
+        },
+    ).json()["data"]
+
+    def _mock_list_pods(label_selector=None):
+        res = MagicMock()
+        pod = MagicMock()
+        pod.metadata.labels = {"app.kubernetes.io/version": "v1.0.0"}
+        pod.spec.containers = [MagicMock(image="test:v1.0.0")]
+        pod.status.phase = "Running"
+        pod.status.container_statuses = [MagicMock(ready=True)]
+        res.items = [pod]
+        return res
+
+    mock_k8s["core"].return_value.list_pod_for_all_namespaces.side_effect = _mock_list_pods
+
+    with patch("citadel.service.k8s_cluster.service.client.CustomObjectsApi") as mock_custom:
+        mock_custom.return_value.list_namespaced_custom_object.return_value = {
+            "items": [
+                {
+                    "metadata": {"name": "kube-prometheus-stack"},
+                    "spec": {
+                        "source": {
+                            "repoURL": "https://prometheus-community.github.io/helm-charts",
+                            "chart": "kube-prometheus-stack",
+                            "targetRevision": "93.3.0",
+                            "helm": {
+                                "values": "grafana:\n  enabled: false\nalertmanager:\n  enabled: false\n",
+                            },
+                        }
+                    },
+                    "status": {
+                        "sync": {"status": "Synced"},
+                        "health": {"status": "Healthy"},
+                    },
+                },
+            ]
+        }
+
+        resp = client.post(f"/api/v1/k8s_clusters/{p1['id']}/_refresh")
+        assert resp.status_code == 200
+
+    data = client.get(f"/api/v1/k8s_clusters/{p1['id']}/_state").json()
+    prom_status = data["integrations_status"]["kube_prometheus_stack"]
+    assert prom_status["status"] == "outdated"
+    assert prom_status["drifted"] is True
+    assert "outdated" in prom_status["message"].lower()
+
+
+@pytest.mark.asyncio
+async def test_poll_k8s_cluster_no_drift_when_matching(client: TestClient, mock_k8s):
+    """poll_status should report online and drifted=False when live spec.source matches the rendered template."""
+    import yaml
+    from sqlmodel.ext.asyncio.session import AsyncSession
+    from citadel.fw.model import get_engine
+    from citadel.service.k8s_cluster.actions import InstallCertManagerAction
+    from citadel.service.k8s_cluster.service import K8sClusterService
+
+    p1 = client.post(
+        "/api/v1/k8s_clusters",
+        json={
+            "name": "poll-no-drift",
+            "title": "Poll No Drift",
+            "type": "in-cluster",
+        },
+    ).json()["data"]
+
+    engine = get_engine()
+    async with AsyncSession(engine, expire_on_commit=False) as session:
+        svc = K8sClusterService(MagicMock(headers={}), session)
+        cluster = await svc.get(p1["id"])
+        action = InstallCertManagerAction(cluster, svc)
+        action.session = session
+        rendered = yaml.safe_load(await action.render_manifest())
+
+    expected_source = rendered["spec"]["source"]
+    reformatted_values = yaml.safe_dump(
+        yaml.safe_load(expected_source["helm"]["values"]),
+        sort_keys=True,
+        indent=4,
+    )
+
+    def _mock_list_pods(label_selector=None):
+        res = MagicMock()
+        pod = MagicMock()
+        pod.metadata.labels = {"app.kubernetes.io/version": "v1.0.0"}
+        pod.spec.containers = [MagicMock(image="test:v1.0.0")]
+        pod.status.phase = "Running"
+        pod.status.container_statuses = [MagicMock(ready=True)]
+        res.items = [pod]
+        return res
+
+    mock_k8s["core"].return_value.list_pod_for_all_namespaces.side_effect = _mock_list_pods
+
+    with patch("citadel.service.k8s_cluster.service.client.CustomObjectsApi") as mock_custom:
+        mock_custom.return_value.list_namespaced_custom_object.return_value = {
+            "items": [
+                {
+                    "metadata": {"name": "cert-manager"},
+                    "spec": {
+                        "source": {
+                            "repoURL": expected_source["repoURL"],
+                            "chart": expected_source["chart"],
+                            "targetRevision": expected_source["targetRevision"],
+                            "helm": {"values": reformatted_values},
+                        }
+                    },
+                    "status": {
+                        "sync": {"status": "Synced"},
+                        "health": {"status": "Healthy"},
+                    },
+                },
+            ]
+        }
+
+        resp = client.post(f"/api/v1/k8s_clusters/{p1['id']}/_refresh")
+        assert resp.status_code == 200
+
+    data = client.get(f"/api/v1/k8s_clusters/{p1['id']}/_state").json()
+    cm_status = data["integrations_status"]["cert_manager"]
+    assert cm_status["status"] == "online"
+    assert cm_status["drifted"] is False
+
+
 @pytest.mark.asyncio
 async def test_sync_core_integrations_resume_skips_completed_tasks(client: TestClient):
     """Recovery resumes interrupted sync by dispatching only incomplete, unlocked tasks."""

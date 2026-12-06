@@ -31,7 +31,11 @@ export const clusterNeedsIntegrationSync = (clusterState) => {
     }
 
     return CORE_INTEGRATIONS_CONFIG.some((item) => {
-        const integrationStatus = clusterState.integrations_status?.[item.key]?.status;
+        const info = clusterState.integrations_status?.[item.key];
+        const integrationStatus = info?.status;
+        if (info?.drifted || integrationStatus === 'outdated') {
+            return true;
+        }
         if (integrationStatus === 'pending' || integrationStatus === 'online') {
             return false;
         }

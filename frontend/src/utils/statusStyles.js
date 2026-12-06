@@ -25,6 +25,7 @@ const STATUS_BADGE_MAP = {
     warning: 'dxc-badge-warning',
     pending: 'dxc-badge-warning',
     stale: 'dxc-badge-warning',
+    outdated: 'dxc-badge-warning',
     degraded: 'dxc-badge-warning',
     decommissioning: 'dxc-badge-warning',
     expired: 'dxc-badge-warning',

@@ -9,6 +9,7 @@ import re
 import tempfile
 from typing import Any
 
+import yaml
 from kubernetes import client, config
 from sqlalchemy.orm.attributes import flag_modified
 from sqlmodel import select
@@ -524,11 +525,42 @@ class K8sClusterService(Service[K8sCluster]):
             await self.session.delete(status_model)
         await super().delete(model_id)
 
+    async def _resolve_expected_argo_sources(
+        self, model: K8sCluster
+    ) -> dict[str, dict[str, Any]]:
+        """Render expected ArgoCD Application spec.source dicts for drift detection."""
+        # Imported here to avoid circular import with actions.py, which registers on K8sClusterService.
+        from .actions import CORE_INTEGRATIONS, get_integration_action_class
+
+        expected_sources: dict[str, dict[str, Any]] = {}
+        for key, _, _ in CORE_INTEGRATIONS:
+            if key == "argocd":
+                continue
+            try:
+                action_cls = get_integration_action_class(key)
+                action = action_cls(model, self)
+                action.session = self.session
+                manifest = await action.render_manifest()
+                if not manifest:
+                    continue
+                parsed = yaml.safe_load(manifest)
+                if not isinstance(parsed, dict):
+                    continue
+                app_name = parsed.get("metadata", {}).get("name")
+                source = parsed.get("spec", {}).get("source")
+                if app_name and isinstance(source, dict):
+                    expected_sources[app_name] = source
+            except Exception as e:
+                logger.debug(f"Could not render expected manifest for {key}: {e}")
+        return expected_sources
+
     async def poll_status(self, model: K8sCluster):
         """Poll cluster status and update K8sClusterStatus"""
         logger.info(f"Polling status for k8s_cluster {model.name}")
 
         try:
+            expected_argo_sources = await self._resolve_expected_argo_sources(model)
+
             def _get_version(pod):
                 version = pod.metadata.labels.get("app.kubernetes.io/version")
                 if not version and pod.spec.containers:
@@ -656,6 +688,38 @@ class K8sClusterService(Service[K8sCluster]):
                 except Exception as e:
                     logger.debug(f"Could not list ArgoCD applications: {e}")
 
+                def _normalize_argo_source(source: dict[str, Any] | None) -> dict[str, Any]:
+                    """Normalize an ArgoCD Application spec.source dict for drift comparison."""
+                    if not isinstance(source, dict):
+                        return {}
+                    helm_cfg = source.get("helm") if isinstance(source.get("helm"), dict) else {}
+                    raw_values = helm_cfg.get("values")
+                    parsed_values: Any = {}
+                    if isinstance(raw_values, str) and raw_values.strip():
+                        try:
+                            parsed_values = yaml.safe_load(raw_values) or {}
+                        except yaml.YAMLError:
+                            parsed_values = raw_values.strip()
+                    elif isinstance(helm_cfg.get("valuesObject"), dict):
+                        parsed_values = helm_cfg["valuesObject"]
+                    return {
+                        "repoURL": str(source.get("repoURL") or "").rstrip("/"),
+                        "chart": str(source.get("chart") or ""),
+                        "targetRevision": str(source.get("targetRevision") or ""),
+                        "values": parsed_values,
+                    }
+
+                def _has_argo_source_drift(
+                    expected_source: dict[str, Any] | None, app_obj: dict[str, Any]
+                ) -> bool:
+                    """Return True when a live ArgoCD Application spec.source differs from expected."""
+                    if not expected_source:
+                        return False
+                    live_source = app_obj.get("spec", {}).get("source")
+                    if not isinstance(live_source, dict):
+                        return False
+                    return _normalize_argo_source(expected_source) != _normalize_argo_source(live_source)
+
                 def _integration_status(
                     installed: bool,
                     version: str | None,
@@ -674,21 +738,31 @@ class K8sClusterService(Service[K8sCluster]):
                             .get("health", {})
                             .get("status", "Unknown")
                         )
-                        if health_st == "Healthy":
+                        drifted = _has_argo_source_drift(
+                            expected_argo_sources.get(argo_app_name), app_obj
+                        )
+                        if health_st == "Healthy" and drifted:
+                            st = "outdated"
+                            msg = f"Config outdated (Sync: {sync_st}, Health: {health_st})"
+                        elif health_st == "Healthy":
                             st = "online"
+                            msg = f"Sync: {sync_st}, Health: {health_st}"
                         elif health_st in (
                             "Progressing",
                             "Suspended",
                             "Missing",
                         ) or sync_st in ("Unknown", "OutOfSync"):
                             st = "pending"
+                            msg = f"Sync: {sync_st}, Health: {health_st}"
                         else:
                             st = "error"
+                            msg = f"Sync: {sync_st}, Health: {health_st}"
                         return (
                             {
                                 "status": st,
                                 "version": version,
-                                "message": f"Sync: {sync_st}, Health: {health_st}",
+                                "message": msg,
+                                "drifted": drifted,
                             },
                             True,
                         )

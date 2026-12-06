@@ -6,7 +6,7 @@ import inspect
 import logging
 import tempfile
 import os
-from typing import Awaitable, Callable
+from typing import Any, Awaitable, Callable
 import yaml
 import jinja2 as j2
 from kubernetes import client, config
@@ -349,12 +349,36 @@ class InstallArgoCDAction(BaseAction):
             await asyncio.sleep(2)
         logger.warning(f"Timed out waiting for CRDs {crd_names} and namespace {namespace}")
 
-    async def _apply_template(self, template_name: str, **kwargs):
-        """Load, render and apply a manifest template from the templates directory"""
+    def _render_template(self, template_name: str, **kwargs) -> str:
+        """Load and render a manifest template from the templates directory."""
         template_dir = os.path.join(os.path.dirname(__file__), "templates")
         env = j2.Environment(loader=j2.FileSystemLoader(template_dir))
         template = env.get_template(template_name)
-        manifest = template.render(**kwargs)
+        return template.render(**kwargs)
+
+    async def _manifest_template(self) -> tuple[str, dict[str, Any]] | None:
+        """Return (template_name, template_kwargs) for this integration's ArgoCD Application."""
+        return None
+
+    async def render_manifest(self) -> str | None:
+        """Render the ArgoCD Application YAML manifest for this integration without applying it."""
+        spec = await self._manifest_template()
+        if not spec:
+            return None
+        template_name, kwargs = spec
+        return self._render_template(template_name, **kwargs)
+
+    async def _apply_manifest_template(self) -> None:
+        """Resolve and apply this integration's ArgoCD Application template."""
+        spec = await self._manifest_template()
+        if not spec:
+            return
+        template_name, kwargs = spec
+        await self._apply_template(template_name, **kwargs)
+
+    async def _apply_template(self, template_name: str, **kwargs):
+        """Load, render and apply a manifest template from the templates directory"""
+        manifest = self._render_template(template_name, **kwargs)
         await self._apply_yaml(manifest)
 
     async def _install_helm_chart(
@@ -492,9 +516,8 @@ class InstallCertManagerAction(InstallArgoCDAction):
             "message": "Cert Manager installation triggered and status being refreshed.",
         }
 
-    async def run(self):
-        """Install Cert Manager to the cluster using ArgoCD Application"""
-        logger.info(f"Installing Cert Manager for cluster {self.model.name}")
+    async def _manifest_template(self) -> tuple[str, dict[str, Any]] | None:
+        """Return template name and kwargs for the Cert Manager ArgoCD Application."""
         chart_repo, chart_name, chart_version = await self.resolve_integration_chart(
             "cert-manager", "main", "https://charts.jetstack.io", "cert-manager", "v1.20.0"
         )
@@ -507,18 +530,25 @@ class InstallCertManagerAction(InstallArgoCDAction):
         webhook_image, webhook_tag = await self.resolve_integration_image(
             "cert-manager", "webhook", "quay.io/jetstack/cert-manager-webhook", "v1.20.0"
         )
-        await self._apply_template(
+        return (
             "cert-manager.yml.j2",
-            chart_repo=chart_repo,
-            chart_name=chart_name,
-            chart_version=chart_version,
-            controller_image=controller_image,
-            controller_tag=controller_tag,
-            cainjector_image=cainjector_image,
-            cainjector_tag=cainjector_tag,
-            webhook_image=webhook_image,
-            webhook_tag=webhook_tag,
+            {
+                "chart_repo": chart_repo,
+                "chart_name": chart_name,
+                "chart_version": chart_version,
+                "controller_image": controller_image,
+                "controller_tag": controller_tag,
+                "cainjector_image": cainjector_image,
+                "cainjector_tag": cainjector_tag,
+                "webhook_image": webhook_image,
+                "webhook_tag": webhook_tag,
+            },
         )
+
+    async def run(self):
+        """Install Cert Manager to the cluster using ArgoCD Application"""
+        logger.info(f"Installing Cert Manager for cluster {self.model.name}")
+        await self._apply_manifest_template()
 
 
 @K8sClusterService.register_action("install_cnpg_operator")
@@ -554,23 +584,29 @@ class InstallCNPGAction(InstallArgoCDAction):
             "message": "CNPG Operator installation triggered and status being refreshed.",
         }
 
-    async def run(self):
-        """Install CNPG Operator to the cluster using ArgoCD Application"""
-        logger.info(f"Installing CNPG Operator for cluster {self.model.name}")
+    async def _manifest_template(self) -> tuple[str, dict[str, Any]] | None:
+        """Return template name and kwargs for the CNPG Operator ArgoCD Application."""
         chart_repo, chart_name, chart_version = await self.resolve_integration_chart(
             "cnpg", "main", "https://cloudnative-pg.github.io/charts", "cloudnative-pg", "0.27.1"
         )
         image, image_tag = await self.resolve_integration_image(
             "cnpg", "main", "ghcr.io/cloudnative-pg/cloudnative-pg", "1.28.1"
         )
-        await self._apply_template(
+        return (
             "cnpg.yml.j2",
-            chart_repo=chart_repo,
-            chart_name=chart_name,
-            chart_version=chart_version,
-            image=image,
-            image_tag=image_tag,
+            {
+                "chart_repo": chart_repo,
+                "chart_name": chart_name,
+                "chart_version": chart_version,
+                "image": image,
+                "image_tag": image_tag,
+            },
         )
+
+    async def run(self):
+        """Install CNPG Operator to the cluster using ArgoCD Application"""
+        logger.info(f"Installing CNPG Operator for cluster {self.model.name}")
+        await self._apply_manifest_template()
 
 
 
@@ -606,25 +642,32 @@ class InstallEnvoyGatewayAction(InstallArgoCDAction):
             "message": "Envoy Gateway installation triggered and status being refreshed.",
         }
 
-    async def run(self):
-        """Install Envoy Gateway to the cluster using ArgoCD Application and configured service type"""
-        logger.info(f"Installing Envoy Gateway for cluster {self.model.name}")
+    async def _manifest_template(self) -> tuple[str, dict[str, Any]] | None:
+        """Return template name and kwargs for the Envoy Gateway ArgoCD Application."""
         chart_repo, chart_name, chart_version = await self.resolve_integration_chart(
             "envoy-gateway", "main", "docker.io/envoyproxy", "gateway-helm", "1.8.1"
         )
         gw_image, gw_tag = await self.resolve_integration_image(
             "envoy-gateway", "main", "docker.io/envoyproxy/gateway", "v1.8.1"
         )
+        return (
+            "envoy-gateway.yml.j2",
+            {
+                "chart_repo": chart_repo,
+                "chart_name": chart_name,
+                "chart_version": chart_version,
+                "image": gw_image,
+                "image_tag": gw_tag,
+            },
+        )
+
+    async def run(self):
+        """Install Envoy Gateway to the cluster using ArgoCD Application and configured service type"""
+        logger.info(f"Installing Envoy Gateway for cluster {self.model.name}")
+        await self._apply_manifest_template()
+
         envoy_image, envoy_tag = await self.resolve_integration_image(
             "envoy-gateway", "envoy", "docker.io/envoyproxy/envoy", "distroless-v1.38.1"
-        )
-        await self._apply_template(
-            "envoy-gateway.yml.j2",
-            chart_repo=chart_repo,
-            chart_name=chart_name,
-            chart_version=chart_version,
-            image=gw_image,
-            image_tag=gw_tag,
         )
 
         await self._wait_for_crd_and_namespace(
@@ -763,9 +806,8 @@ class InstallKafkaOperatorAction(InstallArgoCDAction):
             "message": "Kafka Operator installation triggered and status being refreshed.",
         }
 
-    async def run(self):
-        """Install Strimzi Kafka Operator to the cluster using ArgoCD Application"""
-        logger.info(f"Installing Kafka Operator for cluster {self.model.name}")
+    async def _manifest_template(self) -> tuple[str, dict[str, Any]] | None:
+        """Return template name and kwargs for the Kafka Operator ArgoCD Application."""
         chart_repo, chart_name, chart_version = await self.resolve_integration_chart(
             "kafka-operator", "main", "https://strimzi.io/charts/", "strimzi-kafka-operator", "0.50.1"
         )
@@ -785,16 +827,23 @@ class InstallKafkaOperatorAction(InstallArgoCDAction):
             image_registry = ""
             image_repository = ""
             image_name = image
-        await self._apply_template(
+        return (
             "kafka-operator.yml.j2",
-            chart_repo=chart_repo,
-            chart_name=chart_name,
-            chart_version=chart_version,
-            image_registry=image_registry,
-            image_repository=image_repository,
-            image_name=image_name,
-            image_tag=image_tag,
+            {
+                "chart_repo": chart_repo,
+                "chart_name": chart_name,
+                "chart_version": chart_version,
+                "image_registry": image_registry,
+                "image_repository": image_repository,
+                "image_name": image_name,
+                "image_tag": image_tag,
+            },
         )
+
+    async def run(self):
+        """Install Strimzi Kafka Operator to the cluster using ArgoCD Application"""
+        logger.info(f"Installing Kafka Operator for cluster {self.model.name}")
+        await self._apply_manifest_template()
 
 
 @K8sClusterService.register_action("install_nifikop")
@@ -830,23 +879,29 @@ class InstallNifikopAction(InstallArgoCDAction):
             "message": "NiFiKop Operator installation triggered and status being refreshed.",
         }
 
-    async def run(self):
-        """Install NiFiKop Operator to the cluster using ArgoCD Application"""
-        logger.info(f"Installing NiFiKop Operator for cluster {self.model.name}")
+    async def _manifest_template(self) -> tuple[str, dict[str, Any]] | None:
+        """Return template name and kwargs for the NiFiKop Operator ArgoCD Application."""
         chart_repo, chart_name, chart_version = await self.resolve_integration_chart(
             "nifikop-operator", "main", "ghcr.io/konpyutaika/helm-charts", "nifikop", "1.17.0"
         )
         image, image_tag = await self.resolve_integration_image(
             "nifikop-operator", "main", "ghcr.io/konpyutaika/docker-images/nifikop", "v1.17.0-release"
         )
-        await self._apply_template(
+        return (
             "nifikop-operator.yml.j2",
-            chart_repo=chart_repo,
-            chart_name=chart_name,
-            chart_version=chart_version,
-            image=image,
-            image_tag=image_tag,
+            {
+                "chart_repo": chart_repo,
+                "chart_name": chart_name,
+                "chart_version": chart_version,
+                "image": image,
+                "image_tag": image_tag,
+            },
         )
+
+    async def run(self):
+        """Install NiFiKop Operator to the cluster using ArgoCD Application"""
+        logger.info(f"Installing NiFiKop Operator for cluster {self.model.name}")
+        await self._apply_manifest_template()
 
 
 @K8sClusterService.register_action("install_doris_operator")
@@ -883,23 +938,29 @@ class InstallDorisOperatorAction(InstallArgoCDAction):
             "message": "Doris Operator installation triggered and status being refreshed.",
         }
 
-    async def run(self):
-        """Install Doris Operator to the cluster using ArgoCD Application"""
-        logger.info(f"Installing Doris Operator for cluster {self.model.name}")
+    async def _manifest_template(self) -> tuple[str, dict[str, Any]] | None:
+        """Return template name and kwargs for the Doris Operator ArgoCD Application."""
         chart_repo, chart_name, chart_version = await self.resolve_integration_chart(
             "doris-operator", "main", "https://charts.selectdb.com", "doris-operator", "25.8.0"
         )
         image, image_tag = await self.resolve_integration_image(
             "doris-operator", "main", "apache/doris", "operator-26.0.1"
         )
-        await self._apply_template(
+        return (
             "doris-operator.yml.j2",
-            chart_repo=chart_repo,
-            chart_name=chart_name,
-            chart_version=chart_version,
-            image=image,
-            image_tag=image_tag,
+            {
+                "chart_repo": chart_repo,
+                "chart_name": chart_name,
+                "chart_version": chart_version,
+                "image": image,
+                "image_tag": image_tag,
+            },
         )
+
+    async def run(self):
+        """Install Doris Operator to the cluster using ArgoCD Application"""
+        logger.info(f"Installing Doris Operator for cluster {self.model.name}")
+        await self._apply_manifest_template()
 
 
 def _split_registry_repository(image: str) -> tuple[str, str]:
@@ -1004,15 +1065,8 @@ class InstallKubePrometheusStackAction(InstallArgoCDAction):
         """Return True if kube-prometheus-stack or Prometheus is already available in the cluster."""
         return await asyncio.to_thread(self._check_already_available_sync)
 
-    async def run(self):
-        """Install kube-prometheus-stack via ArgoCD Application if not already available."""
-        if await self._is_already_available():
-            logger.info(
-                f"Prometheus / kube-prometheus-stack already available in cluster {self.model.name}; skipping install"
-            )
-            return
-
-        logger.info(f"Installing kube-prometheus-stack for cluster {self.model.name}")
+    async def _manifest_template(self) -> tuple[str, dict[str, Any]] | None:
+        """Return template name and kwargs for the Kube Prometheus Stack ArgoCD Application."""
         chart_repo, chart_name, chart_version = await self.resolve_integration_chart(
             "kube-prometheus-stack",
             "main",
@@ -1050,31 +1104,44 @@ class InstallKubePrometheusStackAction(InstallArgoCDAction):
         certgen_reg, certgen_repo = _split_registry_repository(certgen_img)
         am_reg, am_repo = _split_registry_repository(am_img)
 
-        await self._apply_template(
+        return (
             "kube-prometheus-stack.yml.j2",
-            chart_repo=chart_repo,
-            chart_name=chart_name,
-            chart_version=chart_version,
-            main_registry=main_reg,
-            main_repository=main_repo,
-            main_tag=main_tag,
-            operator_registry=op_reg,
-            operator_repository=op_repo,
-            operator_tag=op_tag,
-            config_reloader_registry=reloader_reg,
-            config_reloader_repository=reloader_repo,
-            config_reloader_tag=reloader_tag,
-            kube_state_metrics_registry=ksm_reg,
-            kube_state_metrics_repository=ksm_repo,
-            kube_state_metrics_tag=ksm_tag,
-            node_exporter_registry=ne_reg,
-            node_exporter_repository=ne_repo,
-            node_exporter_tag=ne_tag,
-            webhook_certgen_registry=certgen_reg,
-            webhook_certgen_repository=certgen_repo,
-            webhook_certgen_tag=certgen_tag,
-            alertmanager_registry=am_reg,
-            alertmanager_repository=am_repo,
-            alertmanager_tag=am_tag,
+            {
+                "chart_repo": chart_repo,
+                "chart_name": chart_name,
+                "chart_version": chart_version,
+                "main_registry": main_reg,
+                "main_repository": main_repo,
+                "main_tag": main_tag,
+                "operator_registry": op_reg,
+                "operator_repository": op_repo,
+                "operator_tag": op_tag,
+                "config_reloader_registry": reloader_reg,
+                "config_reloader_repository": reloader_repo,
+                "config_reloader_tag": reloader_tag,
+                "kube_state_metrics_registry": ksm_reg,
+                "kube_state_metrics_repository": ksm_repo,
+                "kube_state_metrics_tag": ksm_tag,
+                "node_exporter_registry": ne_reg,
+                "node_exporter_repository": ne_repo,
+                "node_exporter_tag": ne_tag,
+                "webhook_certgen_registry": certgen_reg,
+                "webhook_certgen_repository": certgen_repo,
+                "webhook_certgen_tag": certgen_tag,
+                "alertmanager_registry": am_reg,
+                "alertmanager_repository": am_repo,
+                "alertmanager_tag": am_tag,
+            },
         )
+
+    async def run(self):
+        """Install kube-prometheus-stack via ArgoCD Application if not already available."""
+        if await self._is_already_available():
+            logger.info(
+                f"Prometheus / kube-prometheus-stack already available in cluster {self.model.name}; skipping install"
+            )
+            return
+
+        logger.info(f"Installing kube-prometheus-stack for cluster {self.model.name}")
+        await self._apply_manifest_template()
 
