@@ -63,8 +63,8 @@ const ServiceView = ({
         const force = Boolean(options?.force);
         setPlatformState({
             ...platformState,
-            active: false,
-            status: 'offline',
+            active: !force,
+            status: force ? 'offline' : 'decommissioning',
             message: force ? 'Force decommissioning...' : 'Decommissioning...'
         });
         try {
@@ -74,7 +74,11 @@ const ServiceView = ({
                 { 'X-RESOURCE-NAME': name }
             );
             if (response) setPlatformState(response);
-            showSuccess(force ? 'Airflow instance force-decommissioned successfully' : 'Airflow instance decommissioned successfully');
+            if (response?.status === 'decommissioning' || response?.active) {
+                showSuccess('Decommissioning initiated. Waiting for resources to terminate...');
+            } else {
+                showSuccess(force ? 'Airflow instance force-decommissioned successfully' : 'Airflow instance decommissioned successfully');
+            }
             await handleRefresh();
         } catch (err) {
             let errorMsg = err.message;

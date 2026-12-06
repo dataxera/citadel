@@ -81,6 +81,9 @@ def test_pgsql_platform_service_state_clearing(client: TestClient, test_project)
     with patch(
         "citadel.platform_service.base.PlatformService._decommission_from_cluster",
         return_value=None,
+    ), patch(
+        "citadel.platform_service.base.PlatformService._check_decommission_remaining",
+        return_value=[],
     ):
         with patch(
             "citadel.platform_service.base.PlatformService.render_manifests",
@@ -149,6 +152,9 @@ def test_decommission_endpoint_does_not_call_poll_status(client: TestClient, tes
     with patch(
         "citadel.platform_service.base.PlatformService._decommission_from_cluster",
         return_value=None,
+    ), patch(
+        "citadel.platform_service.base.PlatformService._check_decommission_remaining",
+        return_value=[],
     ), patch(
         "citadel.platform_service.base.PlatformService.render_manifests",
         return_value="---",

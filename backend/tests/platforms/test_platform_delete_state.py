@@ -14,6 +14,9 @@ def test_platform_delete_state_denial_when_active(client: TestClient, test_proje
         "citadel.platform_service.base.PlatformService._decommission_from_cluster",
         return_value=None,
     ), patch(
+        "citadel.platform_service.base.PlatformService._check_decommission_remaining",
+        return_value=[],
+    ), patch(
         "citadel.platform_service.pgsql.PgSqlPlatformService.poll_status",
         return_value=None,
     ):
@@ -86,6 +89,9 @@ def test_platform_delete_state_success_after_decommission(
     ), patch(
         "citadel.platform_service.base.PlatformService._decommission_from_cluster",
         return_value=None,
+    ), patch(
+        "citadel.platform_service.base.PlatformService._check_decommission_remaining",
+        return_value=[],
     ), patch(
         "citadel.platform_service.pgsql.PgSqlPlatformService.poll_status",
         return_value=None,

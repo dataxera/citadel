@@ -17,6 +17,7 @@ def mock_k8s_cluster_calls():
     """Mock kubernetes client and deployment calls."""
     with patch("citadel.platform_service.base.PlatformService._deploy_to_cluster"), \
          patch("citadel.platform_service.base.PlatformService._decommission_from_cluster"), \
+         patch("citadel.platform_service.base.PlatformService._check_decommission_remaining", return_value=[]), \
          patch("citadel.platform_service.pgsql.service.PgSqlPlatformService.poll_status"), \
          patch("citadel.platform_service.hive_metastore.service.HiveMetastorePlatformService.poll_status"), \
          patch("citadel.platform_service.trino.service.TrinoPlatformService.poll_status"):

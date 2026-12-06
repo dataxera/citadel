@@ -71,7 +71,7 @@ class PlatformStateBase(Base):
     """Base class for platform deployment status tracking"""
 
     platform_id: int = Field(index=True)
-    status: Literal["online", "offline", "pending", "error"] = Field(
+    status: Literal["online", "offline", "pending", "decommissioning", "error"] = Field(
         default="pending", index=True, sa_type=String()
     )
     active: bool = Field(default=True)
@@ -105,7 +105,7 @@ class PlatformDecommissionPayload(pydantic.BaseModel):
 
 
 class PlatformStateUpdate(pydantic.BaseModel):
-    status: Optional[Literal["online", "offline", "pending", "error"]] = None
+    status: Optional[Literal["online", "offline", "pending", "decommissioning", "error"]] = None
     active: Optional[bool] = None
     message: Optional[str] = None
     extra_data: Optional[dict[str, Any]] = None
@@ -438,8 +438,17 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
 
         return "---\n" + "\n---\n".join(rendered_manifests)
 
+    async def _ensure_not_decommissioning(self, model: T, action: str):
+        """Raise ModelValidationError if the platform service is currently decommissioning."""
+        state = await self.platform_state(model)
+        if state and state.status == "decommissioning":
+            raise ModelValidationError(
+                message=f"Cannot {action} {model.name}: service is currently decommissioning."
+            )
+
     async def deploy(self, model: T):
         """used to deploy/upgrade the service"""
+        await self._ensure_not_decommissioning(model, "deploy")
         full_manifest = await self.render_manifests(model)
         if not full_manifest:
             return
@@ -484,7 +493,13 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
 
         if not full_manifest:
             await self.clear_state(model)
+            await self._clear_dependencies_on_decommission(model)
             return
+
+        if force:
+            # Force decommission still attempts cluster cleanup if reachable,
+            # but always finalizes state and dependencies regardless of outcome.
+            pass
 
         cluster_unreachable = False
         unreachable_reason = ""
@@ -510,8 +525,11 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
                     f"Cluster for {model.name} is unreachable ({unreachable_reason}), but force=True is set. Decommissioning anyway."
                 )
                 await self.clear_state(model)
+                await self._clear_dependencies_on_decommission(model)
                 return
 
+        kubeconfig = None
+        namespace = "default"
         try:
             # Get kubeconfig
             kubeconfig = await self.kubeconfig(model)
@@ -546,19 +564,59 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
                 logger.warning(
                     f"Failed to delete resources from cluster for {model.name}, but force=True: {e}"
                 )
+                await self.clear_state(model)
+                await self._clear_dependencies_on_decommission(model)
+                return
 
-        # Clear state
-        await self.clear_state(model)
+        if force:
+            await self.clear_state(model)
+            await self._clear_dependencies_on_decommission(model)
+            return
 
-        # Clear dependencies this service has on other services
-        await self._clear_dependencies_on_decommission(model)
+        # Check if any Kubernetes resources or pods are still terminating
+        try:
+            remaining = await self._check_decommission_remaining(
+                model, kubeconfig, full_manifest, namespace
+            )
+        except Exception as e:
+            logger.warning(
+                f"Unable to verify termination status for {model.name}, keeping decommissioning state: {e}"
+            )
+            remaining = [f"Cluster check pending ({e})"]
+
+        if not remaining:
+            await self.clear_state(model)
+            await self._clear_dependencies_on_decommission(model)
+            return
+
+        await self._mark_decommissioning(model, len(remaining))
+        await schedule_platform_poll(self.__class__.__name__, model.id)
+
+    async def _mark_decommissioning(self, model: T, remaining_count: int):
+        """Set platform state to decommissioning while Kubernetes resources terminate."""
+        if not self.state_model:
+            return
+        state = await self.platform_state(model)
+        if not state:
+            state = self.state_model(platform_id=model.id)
+            self.session.add(state)
+        state.active = True
+        state.status = "decommissioning"
+        state.message = (
+            f"Decommissioning: waiting for {remaining_count} resource(s) to terminate"
+        )
+        state.last_heartbeat = ts_now()
+        await self.session.flush()
+        await self.session.refresh(state)
 
     async def _validate_dependencies_before_decommission(
         self, model: T, force: bool = False
     ):
         """Ensure no active services depend on this platform service before decommissioning."""
         dep_svc = DependencyTrackerService(self.request, self.session)
-        dependents = await dep_svc.get_active_dependents(str(model.uuid))
+        dependents = await dep_svc.get_active_dependents(
+            str(model.uuid), ignore_decommissioning=True
+        )
         if dependents:
             names = [f"'{d.service_name}' ({d.service_type})" for d in dependents]
             names_str = ", ".join(names)
@@ -678,6 +736,10 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
             await self.session.flush()
             return
 
+        if state.status == "decommissioning":
+            await self._poll_decommissioning_status(model, state)
+            return
+
         try:
             project = await self.project(model)
             if project and project.k8s_cluster_id:
@@ -707,6 +769,113 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
                 state.message = f"Cluster is unreachable: {str(e)}"
                 state.last_heartbeat = ts_now()
                 await self.session.flush()
+
+    async def _poll_decommissioning_status(self, model: T, state: Any):
+        """Check whether Kubernetes resources and pods have finished terminating."""
+        self._decommissioning = True
+        try:
+            full_manifest = await self.render_manifests(model)
+        finally:
+            self._decommissioning = False
+
+        if not full_manifest:
+            await self.clear_state(model)
+            await self._clear_dependencies_on_decommission(model)
+            return
+
+        try:
+            kubeconfig = await self.kubeconfig(model)
+            namespace = await self._resolve_namespace(model)
+            remaining = await self._check_decommission_remaining(
+                model, kubeconfig, full_manifest, namespace
+            )
+        except Exception as e:
+            logger.warning(
+                f"Error checking decommissioning status for {model.name}: {e}"
+            )
+            state.status = "decommissioning"
+            state.active = True
+            state.message = f"Decommissioning (cluster check error: {str(e)})"
+            state.last_heartbeat = ts_now()
+            await self.session.flush()
+            return
+
+        if not remaining:
+            await self.clear_state(model)
+            await self._clear_dependencies_on_decommission(model)
+            return
+
+        state.status = "decommissioning"
+        state.active = True
+        state.message = (
+            f"Decommissioning: waiting for {len(remaining)} resource(s) to terminate"
+        )
+        state.last_heartbeat = ts_now()
+        await self.session.flush()
+
+    async def _check_decommission_remaining(
+        self,
+        model: T,
+        kubeconfig: str | None,
+        manifest: str,
+        default_namespace: str = "default",
+    ) -> list[str]:
+        """Return identifiers of manifest resources or service pods still present in Kubernetes."""
+        spec = await self.overview_spec(model)
+        pod_selectors = list(spec.pod_label_selectors or [])
+
+        def _check() -> list[str]:
+            k8s_client = self._build_k8s_client(kubeconfig)
+            dynamic_client = dynamic.DynamicClient(k8s_client)
+            core_v1 = client.CoreV1Api(k8s_client)
+            remaining: list[str] = []
+            seen: set[str] = set()
+
+            docs = list(yaml.safe_load_all(manifest))
+            for doc in docs:
+                if not doc:
+                    continue
+                kind = doc.get("kind")
+                api_version = doc.get("apiVersion")
+                metadata = doc.get("metadata", {})
+                name = metadata.get("name")
+                namespace = metadata.get("namespace")
+                if not kind or not name:
+                    continue
+                try:
+                    resource = dynamic_client.resources.get(
+                        api_version=api_version, kind=kind
+                    )
+                    target_namespace = namespace
+                    if resource.namespaced and not target_namespace:
+                        target_namespace = default_namespace
+                    resource.get(name=name, namespace=target_namespace)
+                    key = f"{kind}/{name}"
+                    if key not in seen:
+                        seen.add(key)
+                        remaining.append(key)
+                except kubernetes.client.exceptions.ApiException as e:
+                    if e.status != 404:
+                        raise
+
+            for selector in pod_selectors:
+                try:
+                    pods = core_v1.list_namespaced_pod(
+                        namespace=default_namespace, label_selector=selector
+                    )
+                    for pod in pods.items or []:
+                        pod_name = pod.metadata.name
+                        key = f"Pod/{pod_name}"
+                        if key not in seen:
+                            seen.add(key)
+                            remaining.append(key)
+                except kubernetes.client.exceptions.ApiException as e:
+                    if e.status != 404:
+                        raise
+
+            return remaining
+
+        return await asyncio.to_thread(_check)
 
     @before_create()
     async def _validate_name_availability(self, data: T):
@@ -782,6 +951,10 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
         state = await self.platform_state(model)
         if state:
             if state.active:
+                if state.status == "decommissioning":
+                    raise ModelValidationError(
+                        message=f"Cannot delete {model.title}: Cluster is currently decommissioning. Please wait for decommissioning to complete or force decommission first."
+                    )
                 raise ModelValidationError(
                     message=f"Cannot delete {model.title}: Cluster is currently active. Please decommission first."
                 )
@@ -813,6 +986,10 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
         """Automatically redeploy if the platform is active"""
         state = await self.platform_state(model)
         if state and state.active:
+            if state.status == "decommissioning":
+                raise ModelValidationError(
+                    message=f"Cannot update {model.name}: service is currently decommissioning."
+                )
             logger.info(f"Re-deploying active platform {model.name} due to update")
             try:
                 await self.deploy(model)
@@ -1201,6 +1378,7 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
     ) -> tuple[T, PlatformVersion]:
         """Restore a platform service to target_version and redeploy if active."""
         model = await self.get(model_id)
+        await self._ensure_not_decommissioning(model, "rollback")
         service_type = self.service_type()
         res = await self.session.exec(
             select(PlatformVersion).where(
@@ -1724,6 +1902,7 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
 
     async def restart_service(self, model: T) -> dict:
         """Trigger a rolling restart of all Kubernetes workloads for this service."""
+        await self._ensure_not_decommissioning(model, "restart")
         kubeconfig = await self.kubeconfig(model)
         namespace = await self._resolve_namespace(model)
         restarted_at = datetime.now(tz=timezone.utc).isoformat()

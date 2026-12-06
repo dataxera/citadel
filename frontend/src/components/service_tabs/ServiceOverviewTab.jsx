@@ -176,6 +176,7 @@ const ServiceOverviewTab = ({
     entityPath,
     platformId,
     isActive,
+    status,
     onDeploy,
     canDeploy = true,
     notDeployedTitle = 'Cluster Not Deployed',
@@ -205,12 +206,14 @@ const ServiceOverviewTab = ({
         [isActive, entityPath, platformId, overview],
     );
 
+    const isDecommissioning = status === 'decommissioning';
+
     useVisibilityPolling(
         () => {
             fetchOverview(false);
         },
         Boolean(isActive && entityPath && platformId),
-        10000,
+        isDecommissioning ? 5000 : 10000,
     );
 
     if (!isActive) {
@@ -257,6 +260,17 @@ const ServiceOverviewTab = ({
 
     return (
         <div className="dxc-overview-tab space-y-6 animate-in fade-in duration-500">
+            {isDecommissioning && (
+                <div className="dxc-decommissioning-banner flex items-center gap-3 p-4 rounded-2xl border border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200">
+                    <Loader2 size={18} className="animate-spin text-amber-500 shrink-0" />
+                    <div className="text-sm">
+                        <span className="font-semibold">Decommissioning in progress.</span>{' '}
+                        <span className="opacity-90">
+                            Waiting for Kubernetes resources and pods to finish terminating before marking this service offline.
+                        </span>
+                    </div>
+                </div>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2 text-sm text-slate-500">
                     <Activity size={16} className="text-blue-500" />

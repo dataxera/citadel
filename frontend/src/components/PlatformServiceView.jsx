@@ -143,7 +143,7 @@ const PlatformServiceView = ({
                                 className="flex items-center gap-1.5 text-sm text-slate-400 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700/80 px-2.5 py-0.5 rounded transition-colors cursor-pointer max-w-xs sm:max-w-sm md:max-w-md min-w-0 text-left border border-transparent hover:border-slate-300 dark:hover:border-slate-700"
                                 title="Click to view status details"
                             >
-                                {platformState.status === 'pending' ? (
+                                {platformState.status === 'pending' || platformState.status === 'decommissioning' ? (
                                     <Loader2 size={14} className="text-blue-500 animate-spin shrink-0" />
                                 ) : (
                                     <Activity size={14} className="text-blue-500 shrink-0" />
@@ -154,7 +154,7 @@ const PlatformServiceView = ({
                     </>
                 }
                 extraActions={
-                    canExecute && availableActions.length > 0 ? (
+                    canExecute && availableActions.length > 0 && platformState?.status !== 'decommissioning' ? (
                         <Drawer
                             darkMode={darkMode}
                             trigger={({ isOpen }) => (
@@ -202,6 +202,7 @@ const PlatformServiceView = ({
                                 entityPath={entityPath}
                                 platformId={platformId}
                                 isActive={Boolean(platformState?.active)}
+                                status={platformState?.status}
                                 onDeploy={onToggleActive}
                                 canDeploy={canExecute}
                                 notDeployedTitle={notDeployedTitle}

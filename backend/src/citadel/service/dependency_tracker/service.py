@@ -44,7 +44,10 @@ class DependencyTrackerService(Service[DependencyTracker]):
         return None
 
     async def is_service_active(
-        self, service_uuid: str, service_type: Optional[str] = None
+        self,
+        service_uuid: str,
+        service_type: Optional[str] = None,
+        ignore_decommissioning: bool = False,
     ) -> bool:
         """
         Determine if the service identified by service_uuid is currently deployed/running.
@@ -75,11 +78,17 @@ class DependencyTrackerService(Service[DependencyTracker]):
 
             stmt_state = select(state_cls).where(state_cls.platform_id == model.id)
             state = (await self.session.exec(stmt_state)).first()
-            return bool(state and getattr(state, "active", False) is True)
+            if not state or getattr(state, "active", False) is not True:
+                return False
+            if ignore_decommissioning and getattr(state, "status", None) == "decommissioning":
+                return False
+            return True
 
         return False
 
-    async def get_active_dependents(self, model_uuid: str) -> list[DependencyTracker]:
+    async def get_active_dependents(
+        self, model_uuid: str, ignore_decommissioning: bool = False
+    ) -> list[DependencyTracker]:
         """
         Return all dependency entries that depend on the given service UUID
         where the dependent service is currently deployed/running (active == True).
@@ -90,7 +99,11 @@ class DependencyTrackerService(Service[DependencyTracker]):
 
         active_dependents: list[DependencyTracker] = []
         for dep in dependents:
-            is_active = await self.is_service_active(dep.service_uuid, dep.service_type)
+            is_active = await self.is_service_active(
+                dep.service_uuid,
+                dep.service_type,
+                ignore_decommissioning=ignore_decommissioning,
+            )
             if is_active:
                 active_dependents.append(dep)
 
