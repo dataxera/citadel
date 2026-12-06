@@ -21,3 +21,6 @@ backend/logs
 ippool.yml
 # MkDocs build output
 site/
+citadel-enterprise.lic
+koslab-private.pem
+koslab-public.pem
