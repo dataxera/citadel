@@ -465,104 +465,145 @@ const SystemLicensePage = () => {
                             <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 p-5 text-sm text-slate-600 dark:text-slate-400">
                                 No enterprise license has been uploaded yet. Upload a signed <code className="text-xs px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800">.lic</code> file below to activate your commercial subscription.
                             </div>
-                        ) : (
-                            <>
-                                {statusData?.error && (
-                                    <div className="mb-4 rounded-xl bg-red-500/10 border border-red-500/30 p-3 text-sm text-red-400 flex items-center gap-2">
-                                        <XCircle size={16} className="shrink-0" />
-                                        <span>Verification error: {statusData.error}</span>
-                                    </div>
-                                )}
-                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/50 border border-slate-200/70 dark:border-slate-800/80">
-                                        <div className="text-xs text-slate-500 dark:text-slate-400">Customer</div>
-                                        <div className="text-sm font-semibold text-slate-900 dark:text-white mt-0.5">
-                                            {statusData?.customer_name || '—'}
-                                        </div>
-                                    </div>
-                                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/50 border border-slate-200/70 dark:border-slate-800/80">
-                                        <div className="text-xs text-slate-500 dark:text-slate-400">License ID</div>
-                                        <div className="text-sm font-mono font-semibold text-slate-900 dark:text-white mt-0.5">
-                                            {statusData?.license_id || '—'}
-                                        </div>
-                                    </div>
-                                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/50 border border-slate-200/70 dark:border-slate-800/80">
-                                        <div className="text-xs text-slate-500 dark:text-slate-400">Licensed vCPU Capacity</div>
-                                        <div className="text-sm font-semibold text-slate-900 dark:text-white mt-0.5">
-                                            {statusData?.licensed_vcpu ?? '—'} vCPUs
-                                        </div>
-                                    </div>
-                                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/50 border border-slate-200/70 dark:border-slate-800/80">
-                                        <div className="text-xs text-slate-500 dark:text-slate-400">Order Reference</div>
-                                        <div className="text-sm font-medium text-slate-900 dark:text-white mt-0.5">
-                                            {statusData?.order_ref || '—'}
-                                        </div>
-                                    </div>
-                                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/50 border border-slate-200/70 dark:border-slate-800/80">
-                                        <div className="text-xs text-slate-500 dark:text-slate-400">Validity Period</div>
-                                        <div className="text-sm font-medium text-slate-900 dark:text-white mt-0.5">
-                                            {formatDate(statusData?.not_before)} – {formatDate(statusData?.expires_at)}
-                                        </div>
-                                    </div>
-                                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/50 border border-slate-200/70 dark:border-slate-800/80">
-                                        <div className="text-xs text-slate-500 dark:text-slate-400">Days Remaining</div>
-                                        <div className="text-sm font-semibold text-slate-900 dark:text-white mt-0.5">
-                                            {statusData?.days_remaining ?? '—'} days
-                                        </div>
-                                    </div>
-                                </div>
-                            </>
-                        )}
+                        ) : (() => {
+                            const clusterByUid = Object.fromEntries(
+                                (statusData?.managed_clusters || [])
+                                    .filter((c) => c.cluster_uid)
+                                    .map((c) => [c.cluster_uid, c])
+                            );
+                            const activeLicenses =
+                                statusData?.licenses?.length > 0
+                                    ? statusData.licenses
+                                    : [
+                                          {
+                                              id: 'primary',
+                                              status: statusData?.status || 'active',
+                                              license_id: statusData?.license_id,
+                                              customer_name: statusData?.customer_name,
+                                              order_ref: statusData?.order_ref,
+                                              licensed_vcpu: statusData?.licensed_vcpu,
+                                              clusters: statusData?.clusters || [],
+                                              not_before: statusData?.not_before,
+                                              expires_at: statusData?.expires_at,
+                                              days_remaining: statusData?.days_remaining,
+                                              error: statusData?.error,
+                                              _isFallback: true,
+                                          },
+                                      ];
 
-                        {statusData?.licenses?.length > 0 && (
-                            <div className="mt-5 pt-5 border-t border-slate-200 dark:border-slate-800 space-y-3">
-                                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                                    Active License Files ({statusData.licenses.length})
-                                </h3>
-                                {statusData.licenses.map((lic) => (
-                                    <div
-                                        key={lic.id}
-                                        className="rounded-xl bg-slate-50 dark:bg-slate-950/50 border border-slate-200/80 dark:border-slate-800 p-4 flex flex-col gap-3"
-                                    >
-                                        <div className="flex flex-wrap items-center justify-between gap-2">
-                                            <div className="flex items-center gap-2.5">
-                                                <span className="font-mono text-xs font-bold text-slate-900 dark:text-white">
-                                                    {lic.license_id}
-                                                </span>
-                                                <span className="text-xs text-slate-500 dark:text-slate-400">
-                                                    {lic.customer_name} &bull; {lic.licensed_vcpu} vCPU &bull; Expires {formatDate(lic.expires_at)}
-                                                </span>
-                                            </div>
-                                            <button
-                                                type="button"
-                                                onClick={() => handleDeleteLicenseById(lic.id)}
-                                                disabled={deleting}
-                                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-red-500/30 hover:bg-red-500/10 text-red-500 dark:text-red-400 text-xs font-medium transition-colors disabled:opacity-50"
+                            return (
+                                <div className="space-y-4">
+                                    {activeLicenses.map((lic) => {
+                                        const licStatusCfg = STATUS_CONFIG[lic.status] || STATUS_CONFIG.active;
+                                        const LicStatusIcon = licStatusCfg.Icon;
+                                        return (
+                                            <div
+                                                key={lic.id}
+                                                className="rounded-xl bg-slate-50 dark:bg-slate-950/50 border border-slate-200/80 dark:border-slate-800 p-4 space-y-4"
                                             >
-                                                <Trash2 size={12} />
-                                                Remove
-                                            </button>
-                                        </div>
-                                        {lic.clusters?.length > 0 && (
-                                            <div className="flex flex-wrap gap-2">
-                                                {lic.clusters.map((alloc, idx) => (
-                                                    <span
-                                                        key={`${lic.id}-${alloc.cluster_id}-${idx}`}
-                                                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-200/60 dark:bg-slate-900 border border-slate-300/70 dark:border-slate-800 text-xs text-slate-700 dark:text-slate-300"
-                                                    >
-                                                        <span className="font-mono">{alloc.cluster_id}</span>
-                                                        <span className="text-slate-400">&bull;</span>
-                                                        <span className="capitalize">{alloc.environment.replace('_', ' ')}</span>
-                                                        <span className="text-slate-400">&bull;</span>
-                                                        <span className="font-semibold">{alloc.licensed_vcpu} vCPU</span>
-                                                    </span>
-                                                ))}
+                                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                                    <div className="flex items-center gap-2.5">
+                                                        <span className="font-mono text-sm font-bold text-slate-900 dark:text-white">
+                                                            {lic.license_id || '—'}
+                                                        </span>
+                                                        <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${licStatusCfg.badgeClass}`}>
+                                                            <LicStatusIcon size={12} />
+                                                            {licStatusCfg.label}
+                                                        </span>
+                                                    </div>
+                                                    {!lic._isFallback && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleDeleteLicenseById(lic.id)}
+                                                            disabled={deleting}
+                                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-red-500/30 hover:bg-red-500/10 text-red-500 dark:text-red-400 text-xs font-medium transition-colors disabled:opacity-50"
+                                                        >
+                                                            <Trash2 size={12} />
+                                                            Remove
+                                                        </button>
+                                                    )}
+                                                </div>
+
+                                                {lic.error && (
+                                                    <div className="rounded-xl bg-red-500/10 border border-red-500/30 p-3 text-sm text-red-400 flex items-center gap-2">
+                                                        <XCircle size={16} className="shrink-0" />
+                                                        <span>Verification error: {lic.error}</span>
+                                                    </div>
+                                                )}
+
+                                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                                                    <div className="p-3 rounded-xl bg-white dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800/80">
+                                                        <div className="text-xs text-slate-500 dark:text-slate-400">Customer</div>
+                                                        <div className="text-sm font-semibold text-slate-900 dark:text-white mt-0.5">
+                                                            {lic.customer_name || '—'}
+                                                        </div>
+                                                    </div>
+                                                    <div className="p-3 rounded-xl bg-white dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800/80">
+                                                        <div className="text-xs text-slate-500 dark:text-slate-400">Licensed vCPU Capacity</div>
+                                                        <div className="text-sm font-semibold text-slate-900 dark:text-white mt-0.5">
+                                                            {lic.licensed_vcpu ?? '—'} vCPUs
+                                                        </div>
+                                                    </div>
+                                                    <div className="p-3 rounded-xl bg-white dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800/80">
+                                                        <div className="text-xs text-slate-500 dark:text-slate-400">Order Reference</div>
+                                                        <div className="text-sm font-medium text-slate-900 dark:text-white mt-0.5">
+                                                            {lic.order_ref || '—'}
+                                                        </div>
+                                                    </div>
+                                                    <div className="p-3 rounded-xl bg-white dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800/80">
+                                                        <div className="text-xs text-slate-500 dark:text-slate-400">Validity Period</div>
+                                                        <div className="text-sm font-medium text-slate-900 dark:text-white mt-0.5">
+                                                            {formatDate(lic.not_before)} – {formatDate(lic.expires_at)}
+                                                        </div>
+                                                    </div>
+                                                    <div className="p-3 rounded-xl bg-white dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800/80">
+                                                        <div className="text-xs text-slate-500 dark:text-slate-400">Days Remaining</div>
+                                                        <div className="text-sm font-semibold text-slate-900 dark:text-white mt-0.5">
+                                                            {lic.days_remaining ?? '—'} days
+                                                        </div>
+                                                    </div>
+                                                </div>
+
+                                                {lic.clusters?.length > 0 && (
+                                                    <div className="space-y-1.5">
+                                                        <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                                                            Cluster Allocations
+                                                        </div>
+                                                        <div className="flex flex-wrap gap-2">
+                                                            {lic.clusters.map((alloc, idx) => {
+                                                                const matchedCluster = clusterByUid[alloc.cluster_id];
+                                                                const clusterName = matchedCluster
+                                                                    ? matchedCluster.title || matchedCluster.name
+                                                                    : null;
+                                                                return (
+                                                                    <span
+                                                                        key={`${lic.id}-${alloc.cluster_id}-${idx}`}
+                                                                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-200/60 dark:bg-slate-900 border border-slate-300/70 dark:border-slate-800 text-xs text-slate-700 dark:text-slate-300"
+                                                                    >
+                                                                        {clusterName && (
+                                                                            <span className="font-semibold text-slate-900 dark:text-white">
+                                                                                {clusterName}
+                                                                            </span>
+                                                                        )}
+                                                                        <span className="font-mono text-slate-500 dark:text-slate-400">
+                                                                            {clusterName ? `(${alloc.cluster_id})` : alloc.cluster_id}
+                                                                        </span>
+                                                                        <span className="text-slate-400">&bull;</span>
+                                                                        <span className="capitalize">{alloc.environment.replace('_', ' ')}</span>
+                                                                        <span className="text-slate-400">&bull;</span>
+                                                                        <span className="font-semibold">{alloc.licensed_vcpu} vCPU</span>
+                                                                    </span>
+                                                                );
+                                                            })}
+                                                        </div>
+                                                    </div>
+                                                )}
                                             </div>
-                                        )}
-                                    </div>
-                                ))}
-                            </div>
-                        )}
+                                        );
+                                    })}
+                                </div>
+                            );
+                        })()}
                     </div>
 
                     {/* Managed Kubernetes Clusters & Cluster IDs */}

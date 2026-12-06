@@ -127,6 +127,75 @@ describe('SystemLicensePage', () => {
         expect(screen.getByText('Over Capacity')).toBeInTheDocument();
     });
 
+    it('renders per-license details and resolves cluster names alongside cluster IDs', async () => {
+        apiClient.get.mockImplementation((url) => {
+            if (url === '/system/license') {
+                return Promise.resolve({
+                    data: {
+                        status: 'active',
+                        deployment_edition: 'enterprise',
+                        licenses: [
+                            {
+                                id: 1,
+                                status: 'active',
+                                license_id: 'LIC-A',
+                                customer_name: 'JPS',
+                                order_ref: 'ORD-A',
+                                licensed_vcpu: 10,
+                                not_before: '2026-12-01T00:00:00Z',
+                                expires_at: '2026-12-16T00:00:00Z',
+                                days_remaining: 9,
+                                clusters: [
+                                    { cluster_id: 'uid-prod-1', environment: 'production', licensed_vcpu: 10 },
+                                ],
+                            },
+                            {
+                                id: 2,
+                                status: 'active',
+                                license_id: 'LIC-B',
+                                customer_name: 'JPS',
+                                order_ref: 'ORD-B',
+                                licensed_vcpu: 32,
+                                not_before: '2026-12-01T00:00:00Z',
+                                expires_at: '2027-01-05T00:00:00Z',
+                                days_remaining: 29,
+                                clusters: [
+                                    { cluster_id: 'uid-prod-1', environment: 'production', licensed_vcpu: 32 },
+                                ],
+                            },
+                        ],
+                        managed_clusters: [
+                            {
+                                id: 1,
+                                name: 'prod-k8s',
+                                title: 'Prod Cluster',
+                                environment: 'production',
+                                cluster_uid: 'uid-prod-1',
+                                cpu_total: 42,
+                                cpu_allocated: 10,
+                                licensed_vcpu: 42,
+                                compliance_status: 'compliant',
+                            },
+                        ],
+                    },
+                });
+            }
+            return Promise.resolve({ data: [] });
+        });
+
+        render(<SystemLicensePage />);
+
+        await waitFor(() => {
+            expect(screen.getByText('LIC-A')).toBeInTheDocument();
+        });
+        expect(screen.getByText('LIC-B')).toBeInTheDocument();
+        expect(screen.getByText('10 vCPUs')).toBeInTheDocument();
+        expect(screen.getByText('32 vCPUs')).toBeInTheDocument();
+        expect(screen.getByText('ORD-A')).toBeInTheDocument();
+        expect(screen.getByText('ORD-B')).toBeInTheDocument();
+        expect(screen.getAllByText('(uid-prod-1)').length).toBe(2);
+    });
+
     it('displays validation error when uploading an invalid license', async () => {
         apiClient.get.mockImplementation((url) => {
             if (url === '/system/license') {
@@ -177,7 +246,7 @@ describe('SystemLicensePage', () => {
         render(<SystemLicensePage />);
 
         await waitFor(() => {
-            expect(screen.getByText('Expiring Soon')).toBeInTheDocument();
+            expect(screen.getAllByText('Expiring Soon').length).toBeGreaterThanOrEqual(1);
         });
         expect(screen.getByRole('alert')).toHaveTextContent(/expires in 45 day\(s\)/i);
     });
@@ -292,7 +361,7 @@ describe('SystemLicensePage', () => {
         render(<SystemLicensePage />);
 
         await waitFor(() => {
-            expect(screen.getByText('Prod Cluster')).toBeInTheDocument();
+            expect(screen.getAllByText('Prod Cluster').length).toBeGreaterThanOrEqual(1);
         });
         expect(screen.getByText('Compliant')).toBeInTheDocument();
         expect(screen.getAllByText('k8s-uid-prod').length).toBeGreaterThanOrEqual(1);
