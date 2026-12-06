@@ -31,8 +31,8 @@ const ServiceView = ({
     onBack,
     projectsHook
 }) => {
-    const { getProjectState, refreshProjectState, getProjectCertManager, getProjectIssuerCert, getProjectCertDetails, renewProjectCertificate, fetchProjects, deleteProject } = projectsHook;
-    const { canUpdate: canUpdateProject, canDelete: canDeleteProject } = useResourcePermissions('/projects', {
+    const { getProjectState, refreshProjectState, getProjectCertManager, getProjectIssuerCert, getProjectCertDetails, renewProjectCertificate, fetchProjects, deleteProject, decommissionProject } = projectsHook;
+    const { canUpdate: canUpdateProject, canDelete: canDeleteProject, canExecute: canExecuteProject } = useResourcePermissions('/projects', {
         resourceId: selectedProjectId,
     });
     const navigate = useNavigate();
@@ -49,6 +49,32 @@ const ServiceView = ({
     const [renewingCertName, setRenewingCertName] = useState(null);
     const [refreshingCertManager, setRefreshingCertManager] = useState(false);
     const { showSuccess, showError } = useNotification();
+
+    const handleDecommissionProject = async (confirmName, options = {}) => {
+        const force = Boolean(options?.force);
+        try {
+            await decommissionProject(selectedProjectId, confirmName, { force });
+            showSuccess(force ? 'Project force-decommissioned successfully' : 'Project decommissioned successfully');
+            const updatedState = await getProjectState(selectedProjectId);
+            setProjectState(updatedState);
+        } catch (err) {
+            let errorMsg = err.message;
+            if (err.response?.data?.detail) {
+                const detail = err.response.data.detail;
+                if (Array.isArray(detail) && detail.length > 0) {
+                    errorMsg = detail[0].msg || errorMsg;
+                } else if (typeof detail === 'string') {
+                    errorMsg = detail;
+                }
+            } else if (err.response?.data?.message) {
+                errorMsg = err.response.data.message;
+            }
+            if (err.response?.status !== 422) {
+                showError(`Failed to decommission project: ${errorMsg}`);
+            }
+            throw err;
+        }
+    };
 
     const handleViewCertDetails = async (cert) => {
         setSelectedCert(cert);
@@ -927,20 +953,26 @@ const ServiceView = ({
                     {
                         id: 'admin',
                         label: 'Administrative',
-                        hidden: !canDeleteProject,
+                        hidden: !canDeleteProject && !canExecuteProject,
                         content: (
                             <AdministrativeTab
                                 darkMode={darkMode}
                                 resourceName={selectedProject.name}
-                                isActive={false}
-                                onDelete={async (confirmName) => {
+                                isActive={Boolean(projectState?.active)}
+                                icon={Briefcase}
+                                onDecommission={canExecuteProject ? handleDecommissionProject : undefined}
+                                decommissionTitle="Decommission Project"
+                                decommissionButtonText="Decommission Project"
+                                decommissionModalTitle="Confirm Project Decommissioning"
+                                decommissionWarningText="Decommissioning this project will permanently remove its ArgoCD application, ArgoCD AppProject, Kubernetes namespace, and all project integrations from the cluster. This action cannot be undone."
+                                onDelete={canDeleteProject ? async (confirmName) => {
                                     await deleteProject(selectedProjectId, confirmName);
                                     onBack();
-                                }}
+                                } : undefined}
                                 deleteTitle="Delete Project"
                                 deleteButtonText="Delete Project"
                                 deleteModalTitle="Confirm Deletion"
-                                deleteWarningText="Permanently delete this project and all associated configurations. This action cannot be undone."
+                                deleteWarningText="Permanently delete this project and all associated configurations. The project must be decommissioned before it can be deleted. This action cannot be undone."
                             />
                         ),
                     },

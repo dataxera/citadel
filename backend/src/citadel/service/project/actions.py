@@ -24,26 +24,16 @@ from citadel.service.k8s_cluster import K8sCluster, K8sClusterStatus, K8sCluster
 from citadel.service.stack.model import Stack
 from citadel.service.project_user.model import ProjectLocalUser
 from citadel.service.ldap_config.service import LdapConfigService
-from citadel.service.trusted_certs.model import TrustedCert
-from citadel.service.container_registry.model import ContainerRegistry
-from citadel.crypto import decrypt_password
-from citadel.fw.util import sanitize_label_value
+from citadel.service.project.k8s import (
+    PROJECT_INTEGRATIONS,
+    get_jinja_env as _get_jinja_env,
+    render_project_integration_manifest,
+)
 
 logger = logging.getLogger(__name__)
 _apply_log_callback: contextvars.ContextVar[Callable[[str], Awaitable[None]] | None] = (
     contextvars.ContextVar("_apply_log_callback", default=None)
 )
-
-PROJECT_INTEGRATIONS = [
-    ("namespace", "Namespace"),
-    ("argocd_project", "ArgoCD Project"),
-    ("self_signed_issuer", "Self-Signed Issuer"),
-    ("trusted_certs", "Trusted Certs"),
-    ("container_registries", "Container Registries"),
-    ("envoy_gateway", "Envoy Gateway"),
-    ("wildcard_certificate", "Wildcard Certificate"),
-    ("citadel_project_integrations", "Project Integrations"),
-]
 
 
 def build_initial_project_sync_state() -> dict[str, Any]:
@@ -68,13 +58,6 @@ def build_initial_project_sync_state() -> dict[str, Any]:
             for key, label in PROJECT_INTEGRATIONS
         },
     }
-
-
-@functools.lru_cache(maxsize=32)
-def _get_jinja_env() -> j2.Environment:
-    template_directory = os.path.join(os.path.dirname(__file__), "templates")
-    env = j2.Environment(loader=j2.FileSystemLoader(template_directory))
-    return env
 
 
 def _render_gateway_manifests(model, namespace: str) -> str:
@@ -255,168 +238,9 @@ class SyncProjectIntegrationsAction(BaseAction):
 
     async def _render_integration_manifest(self, integration_key: str) -> tuple[str, str | None]:
         """Render the Kubernetes manifest(s) for a single project integration key."""
-        namespace = self.model.k8s_namespace or self.model.name
-        env = _get_jinja_env()
-
-        if integration_key == "namespace":
-            return f"apiVersion: v1\nkind: Namespace\nmetadata:\n  name: {namespace}\n", None
-
-        if integration_key == "argocd_project":
-            return (
-                env.get_template("00-argocd-project.yml.j2").render(
-                    name=self.model.name,
-                    namespace=namespace,
-                ),
-                None,
-            )
-
-        if integration_key == "self_signed_issuer":
-            return (
-                env.get_template("02-self-signed-issuer.yml.j2").render(
-                    name=self.model.name,
-                    namespace=namespace,
-                ),
-                None,
-            )
-
-        if integration_key == "trusted_certs":
-            cert_ids = self.model.trusted_cert_ids or []
-            certs = []
-            if cert_ids:
-                stmt_certs = select(TrustedCert).where(TrustedCert.id.in_(cert_ids))
-                res_certs = await self.session.exec(stmt_certs)
-                certs = res_certs.all()
-            trusted_certs = [
-                {
-                    "name": c.name,
-                    "certificate": c.certificate,
-                    "certificate_b64": base64.b64encode(c.certificate.encode("utf-8")).decode("utf-8"),
-                }
-                for c in certs
-            ]
-            return (
-                env.get_template("03-trusted-certs.yml.j2").render(
-                    name=self.model.name,
-                    namespace=namespace,
-                    trusted_certs=trusted_certs,
-                ),
-                None,
-            )
-
-        if integration_key == "container_registries":
-            auths: dict[str, dict[str, str]] = {}
-            registry_ids = self.model.container_registry_ids or []
-            if registry_ids:
-                stmt_regs = select(ContainerRegistry).where(
-                    ContainerRegistry.id.in_(registry_ids)
-                )
-                res_regs = await self.session.exec(stmt_regs)
-                for reg in res_regs.all():
-                    raw_password = ""
-                    if reg.password:
-                        try:
-                            raw_password = decrypt_password(reg.password)
-                        except Exception:
-                            raw_password = reg.password
-                    auth_token = base64.b64encode(
-                        f"{reg.username}:{raw_password}".encode("utf-8")
-                    ).decode("utf-8")
-                    auths[reg.url] = {
-                        "username": reg.username,
-                        "password": raw_password,
-                        "auth": auth_token,
-                    }
-
-            dockerconfig_json = json.dumps({"auths": auths})
-            dockerconfigjson_b64 = base64.b64encode(
-                dockerconfig_json.encode("utf-8")
-            ).decode("utf-8")
-            return (
-                env.get_template("04-container-registries.yml.j2").render(
-                    name=self.model.name,
-                    namespace=namespace,
-                    dockerconfigjson_b64=dockerconfigjson_b64,
-                ),
-                None,
-            )
-
-        if integration_key == "envoy_gateway":
-            if not self.model.ingress_domain:
-                return "", "Ingress domain not configured (skipped)"
-            envoy_proxy_manifest = env.get_template("01-envoy-proxy.yml.j2").render(
-                name=self.model.name,
-                namespace=namespace,
-                ingress_domain=self.model.ingress_domain,
-            )
-            gateway_manifest = env.get_template("10-gateway.yml.j2").render(
-                name=self.model.name,
-                namespace=namespace,
-                ingress_domain=self.model.ingress_domain,
-            )
-            return f"{envoy_proxy_manifest}\n---\n{gateway_manifest}", None
-
-        if integration_key == "wildcard_certificate":
-            if not self.model.ingress_domain:
-                return "", "Ingress domain not configured (skipped)"
-            return (
-                env.get_template("30-wildcard-certificate.yml.j2").render(
-                    name=self.model.name,
-                    namespace=namespace,
-                    ingress_domain=self.model.ingress_domain,
-                ),
-                None,
-            )
-
-        if integration_key == "citadel_project_integrations":
-            chart_repo = "ghcr.io/dataxera/citadel/charts"
-            chart_name = "citadel-project-integrations"
-            chart_version = "0.1.0"
-            probe_image_repo = "ghcr.io/dataxera/citadel/citadel-probe"
-            probe_image_tag = "0.1.0"
-
-            stack = None
-            if self.model.stack_id:
-                res_stack = await self.session.exec(
-                    select(Stack).where(Stack.id == self.model.stack_id)
-                )
-                stack = res_stack.first()
-            if stack:
-                s_repo, s_chart, s_ver = stack.get_chart_for_component(
-                    "citadel_project_integrations", "main"
-                )
-                if s_repo and s_chart and s_ver:
-                    chart_repo, chart_name, chart_version = s_repo, s_chart, s_ver
-                s_img, s_tag = stack.get_image_for_component(
-                    "citadel_project_integrations", "main"
-                )
-                if s_img and s_tag:
-                    probe_image_repo, probe_image_tag = s_img, s_tag
-
-            res_status = await self.session.exec(
-                select(K8sClusterStatus).where(
-                    K8sClusterStatus.k8s_cluster_id == self.model.k8s_cluster_id
-                )
-            )
-            cluster_status = res_status.first()
-            service_monitor_enabled = bool(
-                cluster_status and cluster_status.kube_prometheus_stack_installed
-            )
-
-            return (
-                env.get_template("40-citadel-project-integrations.yml.j2").render(
-                    name=self.model.name,
-                    namespace=namespace,
-                    chart_repo=chart_repo,
-                    chart_name=chart_name,
-                    chart_version=chart_version,
-                    probe_image_repo=probe_image_repo,
-                    probe_image_tag=probe_image_tag,
-                    service_monitor_enabled=service_monitor_enabled,
-                ),
-                None,
-            )
-
-        raise ValueError(f"Unknown project integration key: {integration_key}")
+        return await render_project_integration_manifest(
+            self.session, self.model, integration_key
+        )
 
     async def run_integration(self, integration_key: str) -> str | None:
         """Execute sync for a single project integration, streaming logs to self.log_callback."""

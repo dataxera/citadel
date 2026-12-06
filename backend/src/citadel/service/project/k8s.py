@@ -1,0 +1,698 @@
+# SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
+# SPDX-License-Identifier: AGPLv3+
+
+import asyncio
+import base64
+import functools
+import json
+import logging
+import os
+import tempfile
+from typing import Any
+
+import jinja2 as j2
+import yaml
+from kubernetes import client, config, dynamic
+from kubernetes.client.exceptions import ApiException
+from sqlmodel import select
+from sqlmodel.ext.asyncio.session import AsyncSession
+
+from citadel.crypto import decrypt_password
+from citadel.service.container_registry.model import ContainerRegistry
+from citadel.service.k8s_cluster.model import (
+    K8sCluster,
+    K8sClusterStatus,
+    K8sClusterType,
+)
+from citadel.service.project.model import Project
+from citadel.service.stack.model import Stack
+from citadel.service.trusted_certs.model import TrustedCert
+
+logger = logging.getLogger(__name__)
+
+PROJECT_INTEGRATIONS = [
+    ("namespace", "Namespace"),
+    ("argocd_project", "ArgoCD Project"),
+    ("self_signed_issuer", "Self-Signed Issuer"),
+    ("trusted_certs", "Trusted Certs"),
+    ("container_registries", "Container Registries"),
+    ("envoy_gateway", "Envoy Gateway"),
+    ("wildcard_certificate", "Wildcard Certificate"),
+    ("citadel_project_integrations", "Project Integrations"),
+]
+
+
+@functools.lru_cache(maxsize=32)
+def get_jinja_env() -> j2.Environment:
+    """Return a cached Jinja2 environment for project manifest templates."""
+    template_directory = os.path.join(os.path.dirname(__file__), "templates")
+    return j2.Environment(loader=j2.FileSystemLoader(template_directory))
+
+
+def _is_not_found_error(exc: Exception) -> bool:
+    """Return True if an exception represents a Kubernetes 404 Not Found error."""
+    return getattr(exc, "status", None) == 404
+
+
+def _find_condition(resource: dict, condition_type: str) -> dict | None:
+    """Find a status condition dict by type on a Kubernetes custom resource."""
+    conditions = resource.get("status", {}).get("conditions") or []
+    for cond in conditions:
+        if cond.get("type") == condition_type:
+            return cond
+    return None
+
+
+def _check_custom_resource_ready(
+    custom_api,
+    *,
+    group: str,
+    version: str,
+    namespace: str,
+    plural: str,
+    name: str,
+    display_name: str,
+) -> dict[str, str]:
+    """Check whether a namespaced Kubernetes custom resource exists and has Ready=True."""
+    try:
+        res = custom_api.get_namespaced_custom_object(
+            group=group,
+            version=version,
+            namespace=namespace,
+            plural=plural,
+            name=name,
+        )
+        ready = _find_condition(res, "Ready")
+        if ready and ready.get("status") == "True":
+            return {
+                "status": "online",
+                "message": f"{display_name} '{name}' ready",
+            }
+        reason = (ready or {}).get("message") or (ready or {}).get("reason")
+        return {
+            "status": "pending",
+            "message": reason or f"{display_name} '{name}' configuring",
+        }
+    except Exception as exc:
+        if _is_not_found_error(exc):
+            return {
+                "status": "offline",
+                "message": f"{display_name} '{name}' not found",
+            }
+        return {
+            "status": "error",
+            "message": f"Failed to check {display_name}: {exc}",
+        }
+
+
+def check_project_integrations(
+    core_v1,
+    custom_api,
+    *,
+    project_name: str,
+    namespace: str,
+    ingress_domain: str | None,
+    secret_names: set[str],
+    ports_info: list,
+) -> dict[str, dict[str, str]]:
+    """Evaluate health and presence of all project-level Kubernetes integrations."""
+    integrations: dict[str, dict[str, str]] = {}
+
+    # 1. Namespace
+    try:
+        ns_obj = core_v1.read_namespace(name=namespace)
+        phase = getattr(getattr(ns_obj, "status", None), "phase", None) or "Active"
+        if phase == "Active":
+            integrations["namespace"] = {
+                "status": "online",
+                "message": f"Namespace '{namespace}' active",
+            }
+        else:
+            integrations["namespace"] = {
+                "status": "pending",
+                "message": f"Namespace '{namespace}' phase: {phase}",
+            }
+    except Exception as exc:
+        if _is_not_found_error(exc):
+            integrations["namespace"] = {
+                "status": "offline",
+                "message": f"Namespace '{namespace}' not found",
+            }
+        else:
+            integrations["namespace"] = {
+                "status": "error",
+                "message": f"Failed to check namespace: {exc}",
+            }
+
+    # 2. ArgoCD AppProject
+    try:
+        app_proj = custom_api.get_namespaced_custom_object(
+            group="argoproj.io",
+            version="v1alpha1",
+            namespace="argocd",
+            plural="appprojects",
+            name=project_name,
+        )
+        if (app_proj or {}).get("metadata", {}).get("deletionTimestamp"):
+            integrations["argocd_project"] = {
+                "status": "pending",
+                "message": f"AppProject '{project_name}' terminating",
+            }
+        else:
+            integrations["argocd_project"] = {
+                "status": "online",
+                "message": f"AppProject '{project_name}' configured",
+            }
+    except Exception as exc:
+        if _is_not_found_error(exc):
+            integrations["argocd_project"] = {
+                "status": "offline",
+                "message": f"AppProject '{project_name}' not found",
+            }
+        else:
+            integrations["argocd_project"] = {
+                "status": "error",
+                "message": f"Failed to check AppProject: {exc}",
+            }
+
+    # 3. Self-Signed Issuer
+    integrations["self_signed_issuer"] = _check_custom_resource_ready(
+        custom_api,
+        group="cert-manager.io",
+        version="v1",
+        namespace=namespace,
+        plural="issuers",
+        name=f"{project_name}-selfsigned-issuer",
+        display_name="Issuer",
+    )
+
+    # 4. Trusted Certs Secret
+    if "trusted-certs" in secret_names:
+        integrations["trusted_certs"] = {
+            "status": "online",
+            "message": "Secret 'trusted-certs' present",
+        }
+    else:
+        integrations["trusted_certs"] = {
+            "status": "offline",
+            "message": "Secret 'trusted-certs' not found",
+        }
+
+    # 5. Container Registries Secret
+    if "container-registries" in secret_names:
+        integrations["container_registries"] = {
+            "status": "online",
+            "message": "Secret 'container-registries' present",
+        }
+    else:
+        integrations["container_registries"] = {
+            "status": "offline",
+            "message": "Secret 'container-registries' not found",
+        }
+
+    # 6. Envoy Gateway & 7. Wildcard Certificate (require ingress_domain)
+    if not ingress_domain:
+        integrations["envoy_gateway"] = {
+            "status": "offline",
+            "message": "Ingress domain not configured",
+        }
+        integrations["wildcard_certificate"] = {
+            "status": "offline",
+            "message": "Ingress domain not configured",
+        }
+    else:
+        try:
+            gw = custom_api.get_namespaced_custom_object(
+                group="gateway.networking.k8s.io",
+                version="v1",
+                namespace=namespace,
+                plural="gateways",
+                name="project-gateway",
+            )
+            expected_hostname = f"*.{ingress_domain}"
+            listeners = gw.get("spec", {}).get("listeners") or []
+            mismatched_hostnames = [
+                listener.get("hostname")
+                for listener in listeners
+                if listener.get("hostname") != expected_hostname
+            ]
+            programmed = _find_condition(gw, "Programmed")
+            accepted = _find_condition(gw, "Accepted")
+            if mismatched_hostnames:
+                actual_hostname = mismatched_hostnames[0] or "<unset>"
+                integrations["envoy_gateway"] = {
+                    "status": "stale",
+                    "message": f"Gateway hostname '{actual_hostname}' does not match '{expected_hostname}'",
+                }
+            elif programmed and programmed.get("status") == "True":
+                integrations["envoy_gateway"] = {
+                    "status": "online",
+                    "message": "Gateway 'project-gateway' programmed",
+                }
+            elif accepted and accepted.get("status") == "True":
+                integrations["envoy_gateway"] = {
+                    "status": "pending",
+                    "message": "Gateway accepted, awaiting programming",
+                }
+            elif ports_info:
+                integrations["envoy_gateway"] = {
+                    "status": "online",
+                    "message": "Gateway service active",
+                }
+            else:
+                integrations["envoy_gateway"] = {
+                    "status": "pending",
+                    "message": "Gateway 'project-gateway' configuring",
+                }
+        except Exception as exc:
+            if _is_not_found_error(exc):
+                if ports_info:
+                    integrations["envoy_gateway"] = {
+                        "status": "online",
+                        "message": "Gateway service active",
+                    }
+                else:
+                    integrations["envoy_gateway"] = {
+                        "status": "offline",
+                        "message": "Gateway 'project-gateway' not found",
+                    }
+            else:
+                integrations["envoy_gateway"] = {
+                    "status": "error",
+                    "message": f"Failed to check Gateway: {exc}",
+                }
+
+        integrations["wildcard_certificate"] = _check_custom_resource_ready(
+            custom_api,
+            group="cert-manager.io",
+            version="v1",
+            namespace=namespace,
+            plural="certificates",
+            name=f"envoy-{project_name}",
+            display_name="Certificate",
+        )
+
+    # 8. Citadel Project Integrations (ArgoCD Application)
+    try:
+        app_obj = custom_api.get_namespaced_custom_object(
+            group="argoproj.io",
+            version="v1alpha1",
+            namespace="argocd",
+            plural="applications",
+            name=f"{project_name}-citadel-project-integrations",
+        )
+        health_status = (
+            (app_obj or {}).get("status", {}).get("health", {}).get("status", "Unknown")
+        )
+        sync_status = (
+            (app_obj or {}).get("status", {}).get("sync", {}).get("status", "Unknown")
+        )
+        if health_status == "Healthy":
+            integrations["citadel_project_integrations"] = {
+                "status": "online",
+                "message": f"Sync: {sync_status}, Health: {health_status}",
+            }
+        elif health_status in ("Progressing", "Unknown"):
+            integrations["citadel_project_integrations"] = {
+                "status": "pending",
+                "message": f"Sync: {sync_status}, Health: {health_status}",
+            }
+        else:
+            integrations["citadel_project_integrations"] = {
+                "status": "error",
+                "message": f"Sync: {sync_status}, Health: {health_status}",
+            }
+    except Exception as exc:
+        if _is_not_found_error(exc):
+            integrations["citadel_project_integrations"] = {
+                "status": "offline",
+                "message": f"Application '{project_name}-citadel-project-integrations' not found",
+            }
+        else:
+            integrations["citadel_project_integrations"] = {
+                "status": "error",
+                "message": f"Failed to check Project Integrations: {exc}",
+            }
+
+    return integrations
+
+
+def _get_lb_ips(service) -> list[str]:
+    """Extract LoadBalancer IPs or hostnames from a Kubernetes Service object."""
+    ips: list[str] = []
+    if service.status and service.status.load_balancer and service.status.load_balancer.ingress:
+        for ing in service.status.load_balancer.ingress:
+            if ing.ip:
+                ips.append(ing.ip)
+            elif ing.hostname:
+                ips.append(ing.hostname)
+    return ips
+
+
+async def check_project_k8s_status(
+    cluster_model: K8sCluster,
+    *,
+    project_name: str,
+    namespace: str,
+    ingress_domain: str | None,
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, str]]]:
+    """Query Kubernetes for project ingress ports and integration statuses."""
+
+    def _query():
+        try:
+            conf = client.Configuration()
+            if cluster_model.type == K8sClusterType.IN_CLUSTER:
+                config.load_incluster_config(client_configuration=conf)
+            else:
+                if not cluster_model.kubeconfig:
+                    return [], {}
+                with tempfile.NamedTemporaryFile(mode="w") as kf:
+                    kf.write(cluster_model.kubeconfig)
+                    kf.flush()
+                    config.load_kube_config(config_file=kf.name, client_configuration=conf)
+            conf.request_timeout = 5
+            k8s_client = client.ApiClient(conf)
+            core_v1 = client.CoreV1Api(k8s_client)
+            custom_api = client.CustomObjectsApi(k8s_client)
+
+            ports_info: list[dict[str, Any]] = []
+            try:
+                try:
+                    svcs = core_v1.list_namespaced_service(namespace=namespace)
+                    for svc in svcs.items:
+                        if "envoy" in svc.metadata.name or "project-gateway" in svc.metadata.name:
+                            lb_ips = _get_lb_ips(svc)
+                            for p in svc.spec.ports:
+                                ports_info.append(
+                                    {
+                                        "name": svc.metadata.name,
+                                        "port": p.port,
+                                        "node_port": p.node_port if getattr(p, "node_port", None) else None,
+                                        "protocol": p.protocol,
+                                        "load_balancer_ips": lb_ips,
+                                    }
+                                )
+                except Exception as ns_svc_e:
+                    if not _is_not_found_error(ns_svc_e):
+                        logger.warning(f"Failed to list services in namespace {namespace}: {ns_svc_e}")
+
+                expected_prefix = f"envoy-{namespace}-project-gateway"
+                try:
+                    eg_svcs = core_v1.list_namespaced_service(namespace="envoy-gateway-system")
+                    for svc in eg_svcs.items:
+                        if svc.metadata.name.startswith(expected_prefix):
+                            lb_ips = _get_lb_ips(svc)
+                            for p in svc.spec.ports:
+                                ports_info.append(
+                                    {
+                                        "name": svc.metadata.name,
+                                        "port": p.port,
+                                        "node_port": p.node_port if getattr(p, "node_port", None) else None,
+                                        "protocol": p.protocol,
+                                        "load_balancer_ips": lb_ips,
+                                    }
+                                )
+                except Exception as eg_e:
+                    if not _is_not_found_error(eg_e):
+                        logger.warning(f"Failed to list services in envoy-gateway-system: {eg_e}")
+            except Exception as e:
+                logger.warning(f"Failed to list Envoy/gateway services: {e}")
+
+            secret_names: set[str] = set()
+            try:
+                secrets = core_v1.list_namespaced_secret(namespace=namespace)
+                for secret in secrets.items:
+                    secret_names.add(secret.metadata.name)
+            except Exception as sec_e:
+                if not _is_not_found_error(sec_e):
+                    logger.warning(f"Failed to list project secrets: {sec_e}")
+
+            integrations = check_project_integrations(
+                core_v1,
+                custom_api,
+                project_name=project_name,
+                namespace=namespace,
+                ingress_domain=ingress_domain,
+                secret_names=secret_names,
+                ports_info=ports_info,
+            )
+            return ports_info, integrations
+        except Exception as e:
+            logger.warning(f"Failed to check project k8s status: {e}")
+            return [], {}
+
+    return await asyncio.to_thread(_query)
+
+
+async def render_project_integration_manifest(
+    session: AsyncSession,
+    model: Project,
+    integration_key: str,
+    *,
+    include_optional_ingress: bool = False,
+) -> tuple[str, str | None]:
+    """Render the Kubernetes manifest(s) for a single project integration key."""
+    namespace = model.k8s_namespace or model.name
+    env = get_jinja_env()
+
+    if integration_key == "namespace":
+        return f"apiVersion: v1\nkind: Namespace\nmetadata:\n  name: {namespace}\n", None
+
+    if integration_key == "argocd_project":
+        return (
+            env.get_template("00-argocd-project.yml.j2").render(
+                name=model.name,
+                namespace=namespace,
+            ),
+            None,
+        )
+
+    if integration_key == "self_signed_issuer":
+        return (
+            env.get_template("02-self-signed-issuer.yml.j2").render(
+                name=model.name,
+                namespace=namespace,
+            ),
+            None,
+        )
+
+    if integration_key == "trusted_certs":
+        cert_ids = model.trusted_cert_ids or []
+        certs = []
+        if cert_ids:
+            stmt_certs = select(TrustedCert).where(TrustedCert.id.in_(cert_ids))
+            res_certs = await session.exec(stmt_certs)
+            certs = res_certs.all()
+        trusted_certs = [
+            {
+                "name": c.name,
+                "certificate": c.certificate,
+                "certificate_b64": base64.b64encode(c.certificate.encode("utf-8")).decode("utf-8"),
+            }
+            for c in certs
+        ]
+        return (
+            env.get_template("03-trusted-certs.yml.j2").render(
+                name=model.name,
+                namespace=namespace,
+                trusted_certs=trusted_certs,
+            ),
+            None,
+        )
+
+    if integration_key == "container_registries":
+        auths: dict[str, dict[str, str]] = {}
+        registry_ids = model.container_registry_ids or []
+        if registry_ids:
+            stmt_regs = select(ContainerRegistry).where(ContainerRegistry.id.in_(registry_ids))
+            res_regs = await session.exec(stmt_regs)
+            for reg in res_regs.all():
+                raw_password = ""
+                if reg.password:
+                    try:
+                        raw_password = decrypt_password(reg.password)
+                    except Exception:
+                        raw_password = reg.password
+                auth_token = base64.b64encode(
+                    f"{reg.username}:{raw_password}".encode("utf-8")
+                ).decode("utf-8")
+                auths[reg.url] = {
+                    "username": reg.username,
+                    "password": raw_password,
+                    "auth": auth_token,
+                }
+
+        dockerconfig_json = json.dumps({"auths": auths})
+        dockerconfigjson_b64 = base64.b64encode(dockerconfig_json.encode("utf-8")).decode("utf-8")
+        return (
+            env.get_template("04-container-registries.yml.j2").render(
+                name=model.name,
+                namespace=namespace,
+                dockerconfigjson_b64=dockerconfigjson_b64,
+            ),
+            None,
+        )
+
+    if integration_key == "envoy_gateway":
+        if not model.ingress_domain and not include_optional_ingress:
+            return "", "Ingress domain not configured (skipped)"
+        domain = model.ingress_domain or "placeholder.local"
+        envoy_proxy_manifest = env.get_template("01-envoy-proxy.yml.j2").render(
+            name=model.name,
+            namespace=namespace,
+            ingress_domain=domain,
+        )
+        gateway_manifest = env.get_template("10-gateway.yml.j2").render(
+            name=model.name,
+            namespace=namespace,
+            ingress_domain=domain,
+        )
+        return f"{envoy_proxy_manifest}\n---\n{gateway_manifest}", None
+
+    if integration_key == "wildcard_certificate":
+        if not model.ingress_domain and not include_optional_ingress:
+            return "", "Ingress domain not configured (skipped)"
+        domain = model.ingress_domain or "placeholder.local"
+        return (
+            env.get_template("30-wildcard-certificate.yml.j2").render(
+                name=model.name,
+                namespace=namespace,
+                ingress_domain=domain,
+            ),
+            None,
+        )
+
+    if integration_key == "citadel_project_integrations":
+        chart_repo = "ghcr.io/dataxera/citadel/charts"
+        chart_name = "citadel-project-integrations"
+        chart_version = "0.1.0"
+        probe_image_repo = "ghcr.io/dataxera/citadel/citadel-probe"
+        probe_image_tag = "0.1.0"
+
+        stack = None
+        if model.stack_id:
+            res_stack = await session.exec(select(Stack).where(Stack.id == model.stack_id))
+            stack = res_stack.first()
+        if stack:
+            s_repo, s_chart, s_ver = stack.get_chart_for_component(
+                "citadel_project_integrations", "main"
+            )
+            if s_repo and s_chart and s_ver:
+                chart_repo, chart_name, chart_version = s_repo, s_chart, s_ver
+            s_img, s_tag = stack.get_image_for_component(
+                "citadel_project_integrations", "main"
+            )
+            if s_img and s_tag:
+                probe_image_repo, probe_image_tag = s_img, s_tag
+
+        res_status = await session.exec(
+            select(K8sClusterStatus).where(
+                K8sClusterStatus.k8s_cluster_id == model.k8s_cluster_id
+            )
+        )
+        cluster_status = res_status.first()
+        service_monitor_enabled = bool(
+            cluster_status and cluster_status.kube_prometheus_stack_installed
+        )
+
+        return (
+            env.get_template("40-citadel-project-integrations.yml.j2").render(
+                name=model.name,
+                namespace=namespace,
+                chart_repo=chart_repo,
+                chart_name=chart_name,
+                chart_version=chart_version,
+                probe_image_repo=probe_image_repo,
+                probe_image_tag=probe_image_tag,
+                service_monitor_enabled=service_monitor_enabled,
+            ),
+            None,
+        )
+
+    raise ValueError(f"Unknown project integration key: {integration_key}")
+
+
+async def decommission_manifest_from_cluster(
+    cluster: K8sCluster,
+    manifest: str,
+    default_namespace: str,
+) -> None:
+    """Remove all Kubernetes resources defined in manifest from cluster in reverse order."""
+    if not manifest.strip():
+        return
+
+    def _decommission() -> None:
+        if cluster.type == K8sClusterType.IN_CLUSTER:
+            config.load_incluster_config()
+            k8s_client = client.ApiClient()
+        else:
+            if not cluster.kubeconfig:
+                raise ValueError(f"Cluster {cluster.name} has no kubeconfig")
+            with tempfile.NamedTemporaryFile(mode="w") as kf:
+                kf.write(cluster.kubeconfig)
+                kf.flush()
+                k8s_client = config.new_client_from_config(config_file=kf.name)
+
+        dynamic_client = dynamic.DynamicClient(k8s_client)
+        docs = list(yaml.safe_load_all(manifest))
+        for doc in reversed(docs):
+            if not doc:
+                continue
+
+            kind = doc.get("kind")
+            api_version = doc.get("apiVersion")
+            metadata = doc.get("metadata", {})
+            name = metadata.get("name")
+            namespace = metadata.get("namespace")
+
+            if not kind or not name:
+                continue
+
+            try:
+                resource = dynamic_client.resources.get(
+                    api_version=api_version, kind=kind
+                )
+                target_namespace = namespace
+                if resource.namespaced and not target_namespace:
+                    target_namespace = default_namespace
+
+                if resource.namespaced:
+                    resource.delete(name=name, namespace=target_namespace)
+                else:
+                    resource.delete(name=name)
+                logger.info(
+                    f"Deleted {kind} {name}"
+                    + (f" in namespace {target_namespace}" if target_namespace else "")
+                )
+                if kind == "AppProject":
+                    # Clear finalizers if AppProject remains stuck in Terminating
+                    try:
+                        existing = resource.get(name=name, namespace=target_namespace)
+                        if getattr(getattr(existing, "metadata", None), "finalizers", None):
+                            resource.patch(
+                                name=name,
+                                namespace=target_namespace,
+                                body={"metadata": {"finalizers": None}},
+                                content_type="application/merge-patch+json",
+                            )
+                            logger.info(f"Cleared finalizers on AppProject {name}")
+                    except ApiException as get_err:
+                        if get_err.status != 404:
+                            logger.warning(
+                                f"Failed to clear finalizers on AppProject {name}: {get_err}"
+                            )
+            except ApiException as e:
+                if e.status == 404:
+                    logger.info(
+                        f"Resource {kind} {name}"
+                        + (f" in namespace {namespace}" if namespace else "")
+                        + " not found, skipping"
+                    )
+                else:
+                    logger.error(f"Failed to delete {kind} {name}: {e}")
+                    raise
+            except Exception as e:
+                logger.error(f"Error deleting {kind} {name}: {e}")
+                raise
+
+    await asyncio.to_thread(_decommission)

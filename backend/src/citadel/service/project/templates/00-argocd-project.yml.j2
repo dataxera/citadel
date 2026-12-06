@@ -6,8 +6,6 @@ kind: AppProject
 metadata:
   name: {{ name }}
   namespace: argocd
-  finalizers:
-    - resources-finalizer.argocd.argoproj.io
 spec:
   description: "ArgoCD Project for Citadel project {{ name }}"
   sourceRepos:

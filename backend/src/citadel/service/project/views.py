@@ -11,18 +11,20 @@ import cryptography
 from cryptography import x509
 from cryptography.x509.oid import NameOID
 from pydantic import BaseModel
-from fastapi import Depends, HTTPException, Response
+from fastapi import Body, Depends, Header, HTTPException, Response
 from kubernetes import client, config
 from sqlmodel import select
 from .service import ProjectService
 from .model import Project
 from .state import ProjectState
+from citadel.fw.exc import ModelValidationError
 from citadel.service.k8s_cluster import K8sCluster, K8sClusterType
 from citadel.service.k8s_cluster.service import K8sClusterService
 from citadel.service.project.actions import _get_jinja_env
 from citadel.fw.cert_manager import reissue_certificate
 from citadel.fw.permission import require
 from .permission import (
+    Execute,
     Refresh,
     DownloadCert,
     CertManager,
@@ -35,6 +37,32 @@ logger = logging.getLogger(__name__)
 
 # Register state
 ProjectService.with_state()(ProjectState)
+
+
+class ProjectDecommissionPayload(BaseModel):
+    force: bool = False
+
+
+@ProjectService.model_view("POST", "/_decommission", dependencies=[require(Execute)])
+async def decommission_project_view(
+    id: int,
+    svc: ProjectService = Depends(ProjectService.get_service),
+    payload: ProjectDecommissionPayload | None = Body(default=None),
+    x_resource_name: str | None = Header(default=None, alias="X-RESOURCE-NAME"),
+):
+    """Decommission project integrations and Kubernetes resources."""
+    model = await svc.get(id)
+    if not x_resource_name:
+        raise ModelValidationError(
+            message="X-RESOURCE-NAME header is required for decommissioning."
+        )
+    if x_resource_name != model.name:
+        raise ModelValidationError(
+            message=f"X-RESOURCE-NAME header '{x_resource_name}' does not match resource name '{model.name}'."
+        )
+    force = bool(payload.force) if payload else False
+    await svc.decommission(model, force=force)
+    return {"status": "success"}
 
 
 @ProjectService.model_view("POST", "/_refresh", dependencies=[require(Refresh)])

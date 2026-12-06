@@ -38,6 +38,17 @@ export const useProjects = () => {
         await fetchProjects();
     }, [fetchProjects]);
 
+    const decommissionProject = useCallback(async (id, confirmName, options = {}) => {
+        const response = await apiClient.post(
+            `/projects/${id}/_decommission`,
+            { force: Boolean(options?.force) },
+            { headers: { 'X-RESOURCE-NAME': confirmName } }
+        );
+        await new Promise(resolve => setTimeout(resolve, 500));
+        await fetchProjects();
+        return response.data;
+    }, [fetchProjects]);
+
     const getProjectState = useCallback(async (id) => {
         const response = await apiClient.get(`/projects/${id}/_state`);
         return response.data;
@@ -94,7 +105,7 @@ export const useProjects = () => {
         fetchProjects();
     }, [fetchProjects]);
 
-    return { projects, loading, error, fetchProjects, createProject, updateProject, deleteProject, getProjectState, refreshProjectState, fetchActions, executeAction, getProjectCertManager, getProjectIssuerCert, getProjectCertDetails, renewProjectCertificate, deployProjectIssuer };
+    return { projects, loading, error, fetchProjects, createProject, updateProject, deleteProject, decommissionProject, getProjectState, refreshProjectState, fetchActions, executeAction, getProjectCertManager, getProjectIssuerCert, getProjectCertDetails, renewProjectCertificate, deployProjectIssuer };
 };
 
 
