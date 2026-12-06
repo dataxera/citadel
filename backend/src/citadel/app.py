@@ -40,7 +40,8 @@ from .service.fleet import fleet_router
 from .service.data_platform import router as data_platform_router
 from .service.system_update import router as system_update_router
 from .service.system_license import router as system_license_router
-from .service.system_license.views import get_effective_edition
+from .service.system_license.views import get_effective_edition, get_or_create_installation_id
+from .fw.model import AsyncSession as CitadelAsyncSession, get_engine
 
 
 import asyncio
@@ -65,6 +66,12 @@ from contextlib import asynccontextmanager
 @asynccontextmanager
 async def lifespan(app: fastapi.FastAPI):
     _get_fernet_instance()
+
+    try:
+        async with CitadelAsyncSession(get_engine()) as session:
+            await get_or_create_installation_id(session)
+    except Exception as e:
+        logger.warning(f"Failed to initialize installation identity on startup: {e}")
 
     asyncio.create_task(scan_and_clean_names())
     try:

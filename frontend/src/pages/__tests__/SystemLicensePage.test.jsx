@@ -11,7 +11,15 @@ vi.mock('../../services/api', () => ({
     default: {
         get: vi.fn(),
         post: vi.fn(),
+        delete: vi.fn(),
     },
+}));
+
+vi.mock('../../providers/AuthProvider', () => ({
+    useAuth: () => ({
+        fetchEdition: vi.fn(),
+        checkAuth: vi.fn(),
+    }),
 }));
 
 describe('SystemLicensePage', () => {
@@ -85,6 +93,87 @@ describe('SystemLicensePage', () => {
 
         await waitFor(() => {
             expect(screen.getByText('Invalid license signature.')).toBeInTheDocument();
+        });
+    });
+
+    it('renders expiration warning alert when license expires within 90 days', async () => {
+        apiClient.get.mockImplementation((url) => {
+            if (url === '/system/license') {
+                return Promise.resolve({
+                    data: {
+                        status: 'expiring_soon',
+                        deployment_edition: 'enterprise',
+                        license_id: 'LIC-EXP-90',
+                        customer_name: 'Acme Corp',
+                        licensed_vcpu: 64,
+                        not_before: '2026-01-01T00:00:00Z',
+                        expires_at: '2027-02-01T00:00:00Z',
+                        days_remaining: 45,
+                    },
+                });
+            }
+            return Promise.resolve({ data: [] });
+        });
+
+        render(<SystemLicensePage />);
+
+        await waitFor(() => {
+            expect(screen.getByText('Expiring Soon')).toBeInTheDocument();
+        });
+        expect(screen.getByRole('alert')).toHaveTextContent(/expires in 45 day\(s\)/i);
+    });
+
+    it('renders installation ID and supports removing the active license', async () => {
+        let deleted = false;
+        apiClient.get.mockImplementation((url) => {
+            if (url === '/system/license') {
+                return Promise.resolve({
+                    data: deleted
+                        ? {
+                              status: 'missing',
+                              deployment_edition: 'community',
+                              installation_id: 'INST-ABC123',
+                          }
+                        : {
+                              status: 'active',
+                              deployment_edition: 'enterprise',
+                              installation_id: 'INST-ABC123',
+                              license_id: 'LIC-DEL-1',
+                              customer_name: 'Acme Corp',
+                              licensed_vcpu: 64,
+                              not_before: '2026-01-01T00:00:00Z',
+                              expires_at: '2027-01-01T00:00:00Z',
+                              days_remaining: 200,
+                          },
+                });
+            }
+            return Promise.resolve({ data: [] });
+        });
+        apiClient.delete.mockImplementation(() => {
+            deleted = true;
+            return Promise.resolve({
+                data: {
+                    status: 'missing',
+                    deployment_edition: 'community',
+                    installation_id: 'INST-ABC123',
+                },
+            });
+        });
+
+        render(<SystemLicensePage />);
+
+        await waitFor(() => {
+            expect(screen.getByText('INST-ABC123')).toBeInTheDocument();
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: /Remove License/i }));
+        fireEvent.click(screen.getByRole('button', { name: /Confirm Remove/i }));
+
+        await waitFor(() => {
+            expect(apiClient.delete).toHaveBeenCalledWith('/system/license');
+        });
+        await waitFor(() => {
+            expect(screen.getByText('No License Installed')).toBeInTheDocument();
         });
     });
 });

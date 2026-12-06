@@ -625,6 +625,7 @@ def get_parser() -> argparse.ArgumentParser:
         "sign", help="Sign a new enterprise license file with an Ed25519 private key"
     )
     license_sign_cmd.add_argument("--private-key", required=True, help="Path to Ed25519 private key PEM")
+    license_sign_cmd.add_argument("--installation-id", required=True, help="Target Citadel installation ID (INST-...)")
     license_sign_cmd.add_argument("--customer", required=True, help="Customer / Licensee legal name")
     license_sign_cmd.add_argument("--email", default=None, help="Customer contact email")
     license_sign_cmd.add_argument("--order-ref", default=None, help="Order reference ID")
@@ -640,6 +641,7 @@ def get_parser() -> argparse.ArgumentParser:
     )
     license_verify_cmd.add_argument("license_file", help="Path to .lic / .json license file")
     license_verify_cmd.add_argument("--public-key", default=None, help="Optional path to Ed25519 public key PEM")
+    license_verify_cmd.add_argument("--installation-id", default=None, help="Optional expected installation ID")
     license_verify_cmd.set_defaults(handler=handle_license_verify)
 
     return parser
@@ -668,6 +670,7 @@ def handle_license_sign(args: argparse.Namespace):
     now = datetime.now(timezone.utc)
     payload = {
         "license_id": args.license_id or f"LIC-{now.strftime('%Y%m%d')}-{uuid.uuid4().hex[:6].upper()}",
+        "installation_id": args.installation_id,
         "customer_name": args.customer,
         "customer_email": args.email,
         "order_ref": args.order_ref,
@@ -690,7 +693,11 @@ def handle_license_verify(args: argparse.Namespace):
     """Verify an enterprise license file against an Ed25519 public key."""
     raw = Path(args.license_file).read_text(encoding="utf-8")
     try:
-        verified = verify_license_document(raw, public_key_pem=args.public_key)
+        verified = verify_license_document(
+            raw,
+            public_key_pem=args.public_key,
+            expected_installation_id=args.installation_id,
+        )
     except LicenseValidationError as exc:
         print(f"INVALID LICENSE: {exc}")
         sys.exit(1)

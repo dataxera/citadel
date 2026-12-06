@@ -14,7 +14,10 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from citadel.config import settings
 from citadel.fw.auth.service import get_current_user
+from citadel.fw.auth.license_crypto import LicenseValidationError, verify_license_document
 from citadel.fw.permission import has_permission
+from citadel.service.system_license.model import EnterpriseLicense
+from citadel.service.system_license.views import get_or_create_installation_id
 from citadel.service.k8s_cluster.permission import View as K8sClusterView
 from citadel.service.project.permission import View as ProjectView
 from citadel.fw.k8s_metrics import (
@@ -702,6 +705,68 @@ async def collect_fleet_overview(
                 "unhealthy_instances": unhealthy_list,
             }
         )
+
+    # Enterprise license expiration / validity alerts (for superadmins or auth-disabled)
+    if not settings.enable_auth or (user is not None and user.is_superadmin):
+        lic_stmt = (
+            select(EnterpriseLicense)
+            .where(EnterpriseLicense.is_active == True)  # noqa: E712
+            .order_by(EnterpriseLicense.id.desc())
+            .limit(1)
+        )
+        lic_record = (await session.exec(lic_stmt)).first()
+        if lic_record:
+            try:
+                inst_id = await get_or_create_installation_id(session)
+                verified_lic = verify_license_document(
+                    lic_record.raw_license,
+                    expected_installation_id=inst_id,
+                )
+                if verified_lic.status == "expiring_soon":
+                    actions_required.append(
+                        {
+                            "id": f"enterprise-license-{lic_record.id}",
+                            "severity": "warning",
+                            "category": "license",
+                            "title": f"Enterprise License expires in {verified_lic.days_remaining} day(s)",
+                            "detail": (
+                                f"License {verified_lic.license_id} ({verified_lic.customer_name}) "
+                                f"expires on {verified_lic.expires_at.date().isoformat()}."
+                            ),
+                            "target_route": "/system/license",
+                            "cluster_name": None,
+                            "project_name": None,
+                        }
+                    )
+                elif verified_lic.status == "expired":
+                    actions_required.append(
+                        {
+                            "id": f"enterprise-license-{lic_record.id}",
+                            "severity": "critical",
+                            "category": "license",
+                            "title": "Enterprise License has expired",
+                            "detail": (
+                                f"License {verified_lic.license_id} ({verified_lic.customer_name}) "
+                                f"expired on {verified_lic.expires_at.date().isoformat()}. Renew to avoid AGPLv3 fallback."
+                            ),
+                            "target_route": "/system/license",
+                            "cluster_name": None,
+                            "project_name": None,
+                        }
+                    )
+            except LicenseValidationError as exc:
+                actions_required.append(
+                    {
+                        "id": f"enterprise-license-{lic_record.id}",
+                        "severity": "critical",
+                        "category": "license",
+                        "title": "Enterprise License signature is invalid",
+                        "detail": str(exc),
+                        "target_route": "/system/license",
+                        "cluster_name": None,
+                        "project_name": None,
+                    }
+                )
 
     # Sort actions: critical first, then warning
     severity_rank = {"critical": 0, "warning": 1}

@@ -118,4 +118,24 @@ describe('Sidebar platform alert pills', () => {
         );
         expect(screen.getByText('EE')).toBeInTheDocument();
     });
+
+    it('renders alert pill on Enterprise License nav item when license is expiring', () => {
+        render(
+            <MemoryRouter>
+                <Sidebar
+                    darkMode={true}
+                    isCollapsed={false}
+                    toggleSidebar={vi.fn()}
+                    platformAlerts={{
+                        '/system/license': { count: 1, severity: 'warning' },
+                    }}
+                />
+            </MemoryRouter>
+        );
+
+        const licPill = screen.getByLabelText('1 alert');
+        expect(licPill).toBeInTheDocument();
+        expect(licPill).toHaveTextContent('1');
+        expect(licPill.className).toContain('text-amber-600');
+    });
 });

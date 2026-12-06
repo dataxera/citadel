@@ -13,6 +13,10 @@ import {
     FileText,
     CheckCircle2,
     History,
+    Copy,
+    Check,
+    Trash2,
+    Fingerprint,
 } from 'lucide-react';
 import apiClient from '../../services/api';
 import { useAuth } from '../../providers/AuthProvider';
@@ -80,6 +84,9 @@ const SystemLicensePage = () => {
     const [uploading, setUploading] = useState(false);
     const [uploadError, setUploadError] = useState(null);
     const [uploadSuccess, setUploadSuccess] = useState(null);
+    const [copiedInstId, setCopiedInstId] = useState(false);
+    const [confirmDelete, setConfirmDelete] = useState(false);
+    const [deleting, setDeleting] = useState(false);
 
     const loadLicenseData = useCallback(async () => {
         /**
@@ -150,6 +157,43 @@ const SystemLicensePage = () => {
         }
     };
 
+    const handleCopyInstallationId = async () => {
+        /**
+         * Copy this installation's unique ID to clipboard.
+         */
+        if (!statusData?.installation_id) return;
+        try {
+            await navigator.clipboard?.writeText(statusData.installation_id);
+            setCopiedInstId(true);
+            setTimeout(() => setCopiedInstId(false), 2000);
+        } catch {
+            // Clipboard API may be unavailable in some contexts
+        }
+    };
+
+    const handleDeleteLicense = async () => {
+        /**
+         * Delete the currently active enterprise license.
+         */
+        setDeleting(true);
+        setUploadError(null);
+        setUploadSuccess(null);
+        try {
+            const response = await apiClient.delete('/system/license');
+            setStatusData(response.data);
+            setConfirmDelete(false);
+            setUploadSuccess('Active enterprise license removed.');
+            await loadLicenseData();
+            await auth?.fetchEdition?.();
+            await auth?.checkAuth?.();
+        } catch (err) {
+            console.error('Failed to delete license:', err);
+            setUploadError(err.response?.data?.detail || 'Failed to delete license.');
+        } finally {
+            setDeleting(false);
+        }
+    };
+
     const statusKey = statusData?.status || 'missing';
     const statusCfg = STATUS_CONFIG[statusKey] || STATUS_CONFIG.missing;
     const StatusIcon = statusCfg.Icon;
@@ -167,7 +211,7 @@ const SystemLicensePage = () => {
                             Enterprise License
                         </h1>
                         <p className="text-sm text-slate-500 dark:text-slate-400">
-                            Manage and renew your Ed25519-signed KOSLAB Enterprise License.
+                            Manage and renew your enterprise license.
                         </p>
                     </div>
                 </div>
@@ -189,12 +233,111 @@ const SystemLicensePage = () => {
                 </div>
             ) : (
                 <>
+                    {statusKey === 'expiring_soon' && (
+                        <div
+                            id="license-expiring-alert"
+                            role="alert"
+                            className="rounded-2xl bg-amber-500/10 border border-amber-500/30 p-4 text-sm text-amber-200 flex items-center gap-3"
+                        >
+                            <AlertTriangle size={18} className="text-amber-400 shrink-0" />
+                            <span>
+                                Your Enterprise License expires in <strong>{statusData?.days_remaining}</strong> day(s) ({formatDate(statusData?.expires_at)}). Please upload a renewed license below before expiration.
+                            </span>
+                        </div>
+                    )}
+                    {statusKey === 'expired' && (
+                        <div
+                            id="license-expired-alert"
+                            role="alert"
+                            className="rounded-2xl bg-red-500/10 border border-red-500/30 p-4 text-sm text-red-300 flex items-center gap-3"
+                        >
+                            <XCircle size={18} className="text-red-400 shrink-0" />
+                            <span>
+                                Your Enterprise License expired on {formatDate(statusData?.expires_at)}. Upload a renewed license immediately to maintain commercial support and avoid AGPLv3 fallback.
+                            </span>
+                        </div>
+                    )}
+                    {/* Installation ID */}
+                    {statusData?.installation_id && (
+                        <div className="bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                            <div className="flex items-start gap-3">
+                                <div className="w-9 h-9 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400 shrink-0 mt-0.5">
+                                    <Fingerprint size={18} />
+                                </div>
+                                <div>
+                                    <div className="text-sm font-semibold text-slate-900 dark:text-white">
+                                        Installation ID
+                                    </div>
+                                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                                        Share this unique identifier with your license issuer to request or renew a license for this deployment.
+                                    </p>
+                                </div>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                                <code
+                                    id="license-installation-id"
+                                    className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-mono text-slate-800 dark:text-slate-200 select-all"
+                                >
+                                    {statusData.installation_id}
+                                </code>
+                                <button
+                                    id="copy-installation-id-btn"
+                                    type="button"
+                                    onClick={handleCopyInstallationId}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
+                                >
+                                    {copiedInstId ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
+                                    {copiedInstId ? 'Copied' : 'Copy'}
+                                </button>
+                            </div>
+                        </div>
+                    )}
+
                     {/* Current License Details */}
                     <div className="bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm">
-                        <h2 className="text-base font-semibold text-slate-900 dark:text-white mb-4 flex items-center gap-2">
-                            <FileText size={18} className="text-blue-500" />
-                            Current License Details
-                        </h2>
+                        <div className="flex items-center justify-between gap-4 mb-4">
+                            <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                                <FileText size={18} className="text-blue-500" />
+                                Current License Details
+                            </h2>
+                            {statusKey !== 'missing' && (
+                                <div className="flex items-center gap-2">
+                                    {confirmDelete ? (
+                                        <>
+                                            <button
+                                                id="license-delete-confirm-btn"
+                                                type="button"
+                                                onClick={handleDeleteLicense}
+                                                disabled={deleting}
+                                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-semibold transition-colors disabled:opacity-50"
+                                            >
+                                                {deleting ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
+                                                Confirm Remove
+                                            </button>
+                                            <button
+                                                id="license-delete-cancel-btn"
+                                                type="button"
+                                                onClick={() => setConfirmDelete(false)}
+                                                disabled={deleting}
+                                                className="px-3 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium transition-colors"
+                                            >
+                                                Cancel
+                                            </button>
+                                        </>
+                                    ) : (
+                                        <button
+                                            id="license-delete-btn"
+                                            type="button"
+                                            onClick={() => setConfirmDelete(true)}
+                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-500/30 hover:bg-red-500/10 text-red-500 dark:text-red-400 text-xs font-medium transition-colors"
+                                        >
+                                            <Trash2 size={14} />
+                                            Remove License
+                                        </button>
+                                    )}
+                                </div>
+                            )}
+                        </div>
 
                         {statusKey === 'missing' ? (
                             <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 p-5 text-sm text-slate-600 dark:text-slate-400">
@@ -288,9 +431,6 @@ const SystemLicensePage = () => {
                                     <Upload size={24} className="text-slate-400 mb-2" />
                                     <span className="text-sm font-medium text-slate-700 dark:text-slate-200">
                                         {selectedFile ? selectedFile.name : 'Choose a signed .lic or .json license file'}
-                                    </span>
-                                    <span className="text-xs text-slate-500 mt-1">
-                                        Verified using Ed25519 asymmetric signature
                                     </span>
                                     <input
                                         id="license-file-input"

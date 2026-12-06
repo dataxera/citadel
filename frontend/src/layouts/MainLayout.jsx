@@ -162,8 +162,18 @@ const MainLayout = () => {
             };
         }
 
+        const licenseActions = actionsRequired.filter(
+            (a) => a.category === 'license'
+        );
+        if (licenseActions.length > 0 && user?.is_superadmin) {
+            map['/system/license'] = {
+                count: licenseActions.length,
+                severity: licenseActions.some((a) => a.severity === 'critical') ? 'critical' : 'warning',
+            };
+        }
+
         return map;
-    }, [fleetOverview]);
+    }, [fleetOverview, user?.is_superadmin]);
 
     const handleProjectChange = (project) => {
         setSelectedProject(project);

@@ -78,6 +78,7 @@ def cmd_sign(args: argparse.Namespace) -> None:
     now = datetime.now(timezone.utc)
     payload = {
         "license_id": args.license_id or f"LIC-{now.strftime('%Y%m%d')}-{uuid.uuid4().hex[:6].upper()}",
+        "installation_id": args.installation_id,
         "customer_name": args.customer,
         "customer_email": args.email,
         "order_ref": args.order_ref,
@@ -120,9 +121,13 @@ def cmd_verify(args: argparse.Namespace) -> None:
         sys.exit(1)
 
     payload = doc["payload"]
+    if args.installation_id and payload.get("installation_id") != args.installation_id:
+        print("INVALID: installation_id mismatch.", file=sys.stderr)
+        sys.exit(1)
+
     print(
-        f"VALID: {payload['license_id']} | Customer: {payload['customer_name']} | "
-        f"vCPU: {payload['licensed_vcpu']} | Expires: {payload['expires_at']}"
+        f"VALID: {payload['license_id']} | Installation: {payload.get('installation_id')} | "
+        f"Customer: {payload['customer_name']} | vCPU: {payload['licensed_vcpu']} | Expires: {payload['expires_at']}"
     )
 
 
@@ -137,6 +142,7 @@ def main() -> None:
 
     p_sign = sub.add_parser("sign", help="Sign a .lic license file")
     p_sign.add_argument("--private-key", required=True, help="Ed25519 private key PEM path")
+    p_sign.add_argument("--installation-id", required=True, help="Target Citadel installation ID (INST-...)")
     p_sign.add_argument("--customer", required=True, help="Customer legal name")
     p_sign.add_argument("--email", default=None, help="Customer email")
     p_sign.add_argument("--order-ref", default=None, help="Order reference")
@@ -149,6 +155,7 @@ def main() -> None:
     p_verify = sub.add_parser("verify", help="Verify a .lic license file")
     p_verify.add_argument("license_file", help="Path to .lic file")
     p_verify.add_argument("--public-key", required=True, help="Ed25519 public key PEM path")
+    p_verify.add_argument("--installation-id", default=None, help="Optional expected installation ID")
     p_verify.set_defaults(func=cmd_verify)
 
     args = parser.parse_args()

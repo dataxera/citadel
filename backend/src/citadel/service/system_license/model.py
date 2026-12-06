@@ -11,6 +11,14 @@ from sqlmodel import Field
 from citadel.fw.model import Base
 
 
+class InstallationIdentity(Base, table=True):
+    """Singleton installation identifier generated on first startup."""
+
+    __tablename__ = "dxc_installation_identity"
+
+    installation_id: str = Field(index=True, unique=True)
+
+
 class EnterpriseLicense(Base, table=True):
     """Persisted signed enterprise license record."""
 
@@ -35,6 +43,7 @@ class LicenseStatusResponse(BaseModel):
 
     status: str  # "active" | "expiring_soon" | "expired" | "not_yet_valid" | "invalid" | "missing"
     deployment_edition: str
+    installation_id: Optional[str] = None
     license_id: Optional[str] = None
     customer_name: Optional[str] = None
     customer_email: Optional[str] = None

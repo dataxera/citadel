@@ -26,7 +26,7 @@ from citadel.config import settings
 
 LICENSE_FORMAT_V1 = "citadel-enterprise-license-v1"
 LICENSE_ALG_ED25519 = "Ed25519"
-EXPIRING_SOON_DAYS = 30
+EXPIRING_SOON_DAYS = 90
 
 
 class LicenseValidationError(ValueError):
@@ -38,6 +38,7 @@ class VerifiedLicense:
     """Validated enterprise license fields and computed status."""
 
     license_id: str
+    installation_id: str
     customer_name: str
     customer_email: Optional[str]
     order_ref: Optional[str]
@@ -140,6 +141,7 @@ def _parse_iso_datetime(value: Any, field_name: str) -> datetime:
 def verify_license_document(
     raw_content: str,
     public_key_pem: Optional[str] = None,
+    expected_installation_id: Optional[str] = None,
     now: Optional[datetime] = None,
 ) -> VerifiedLicense:
     """Parse, cryptographically verify (Ed25519), and validate an enterprise license JSON document."""
@@ -177,10 +179,17 @@ def verify_license_document(
         raise LicenseValidationError(f"Malformed license signature: {exc}") from exc
 
     license_id = str(payload.get("license_id") or "").strip()
+    installation_id = str(payload.get("installation_id") or "").strip()
     customer_name = str(payload.get("customer_name") or "").strip()
     edition = str(payload.get("edition") or "").strip().lower()
-    if not license_id or not customer_name:
-        raise LicenseValidationError("License payload must include 'license_id' and 'customer_name'.")
+    if not license_id or not customer_name or not installation_id:
+        raise LicenseValidationError(
+            "License payload must include 'license_id', 'installation_id', and 'customer_name'."
+        )
+    if expected_installation_id and installation_id != expected_installation_id:
+        raise LicenseValidationError(
+            "License installation ID does not match this Citadel installation."
+        )
     if edition != "enterprise":
         raise LicenseValidationError("License edition must be 'enterprise'.")
 
@@ -212,6 +221,7 @@ def verify_license_document(
 
     return VerifiedLicense(
         license_id=license_id,
+        installation_id=installation_id,
         customer_name=customer_name,
         customer_email=payload.get("customer_email"),
         order_ref=payload.get("order_ref"),

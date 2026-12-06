@@ -48,6 +48,7 @@ def _build_payload(
     edition: str = "enterprise",
     days_valid: int = 365,
     days_offset: int = -1,
+    installation_id: str = "INST-TEST",
 ) -> dict:
     """Create a sample enterprise license payload dictionary."""
     now = datetime.now(timezone.utc)
@@ -55,6 +56,7 @@ def _build_payload(
     expires_at = (now + timedelta(days=days_valid)).isoformat()
     return {
         "license_id": license_id,
+        "installation_id": installation_id,
         "customer_name": customer_name,
         "customer_email": "ops@acme.com",
         "order_ref": "ORD-2026-100",
@@ -69,13 +71,27 @@ def _build_payload(
     }
 
 
+def _get_installation_id(c: TestClient, headers: dict) -> str:
+    """Fetch this installation's unique installation_id from /api/v1/system/license."""
+    resp = c.get("/api/v1/system/license", headers=headers)
+    assert resp.status_code == 200
+    inst_id = resp.json()["installation_id"]
+    assert inst_id and inst_id.startswith("INST-")
+    return inst_id
+
+
 def test_license_status_when_missing(client: TestClient, ed25519_keys):
-    """Verify GET /api/v1/system/license returns missing when no license is uploaded."""
+    """Verify GET /api/v1/system/license returns missing and a stable installation_id."""
     with client as c:
         headers = _get_superadmin_headers(c)
         resp = c.get("/api/v1/system/license", headers=headers)
         assert resp.status_code == 200
-        assert resp.json()["status"] == "missing"
+        data = resp.json()
+        assert data["status"] == "missing"
+        assert data["installation_id"].startswith("INST-")
+        # Second call returns the exact same installation_id
+        resp2 = c.get("/api/v1/system/license", headers=headers)
+        assert resp2.json()["installation_id"] == data["installation_id"]
 
 
 def test_upload_valid_license_and_renew(client: TestClient, ed25519_keys):
@@ -83,8 +99,12 @@ def test_upload_valid_license_and_renew(client: TestClient, ed25519_keys):
     private_pem, _ = ed25519_keys
     with client as c:
         headers = _get_superadmin_headers(c)
+        inst_id = _get_installation_id(c, headers)
 
-        lic1 = sign_license_payload(_build_payload(license_id="LIC-1", licensed_vcpu=64), private_pem)
+        lic1 = sign_license_payload(
+            _build_payload(license_id="LIC-1", licensed_vcpu=64, installation_id=inst_id),
+            private_pem,
+        )
         resp1 = c.post(
             "/api/v1/system/license",
             headers=headers,
@@ -97,9 +117,9 @@ def test_upload_valid_license_and_renew(client: TestClient, ed25519_keys):
         assert data1["licensed_vcpu"] == 64
         assert data1["customer_name"] == "Acme Corp"
 
-        # Renew with a second license (expiring within 15 days -> expiring_soon)
+        # Renew with a second license (expiring within 90 days -> expiring_soon)
         lic2 = sign_license_payload(
-            _build_payload(license_id="LIC-2", licensed_vcpu=256, days_valid=15),
+            _build_payload(license_id="LIC-2", licensed_vcpu=256, days_valid=60, installation_id=inst_id),
             private_pem,
         )
         resp2 = c.post(
@@ -129,7 +149,8 @@ def test_reject_tampered_license(client: TestClient, ed25519_keys):
     private_pem, _ = ed25519_keys
     with client as c:
         headers = _get_superadmin_headers(c)
-        raw = sign_license_payload(_build_payload(licensed_vcpu=64), private_pem)
+        inst_id = _get_installation_id(c, headers)
+        raw = sign_license_payload(_build_payload(licensed_vcpu=64, installation_id=inst_id), private_pem)
         doc = json.loads(raw)
         doc["payload"]["licensed_vcpu"] = 9999  # Tamper vCPU count
         tampered = json.dumps(doc)
@@ -144,29 +165,36 @@ def test_reject_tampered_license(client: TestClient, ed25519_keys):
 
 
 def test_reject_untrusted_key_expired_and_wrong_edition(client: TestClient, ed25519_keys):
-    """Verify licenses signed by another key, expired, or wrong edition are rejected."""
+    """Verify licenses signed by another key, expired, wrong edition, or wrong installation_id are rejected."""
     private_pem, _ = ed25519_keys
     other_private_pem, _ = generate_keypair()
 
     with client as c:
         headers = _get_superadmin_headers(c)
+        inst_id = _get_installation_id(c, headers)
 
         # Wrong signing key
-        wrong_key_lic = sign_license_payload(_build_payload(), other_private_pem)
+        wrong_key_lic = sign_license_payload(_build_payload(installation_id=inst_id), other_private_pem)
         r1 = c.post("/api/v1/system/license", headers=headers, json={"license_content": wrong_key_lic})
         assert r1.status_code == 400
 
         # Expired license
-        expired_lic = sign_license_payload(_build_payload(days_valid=-1, days_offset=-30), private_pem)
+        expired_lic = sign_license_payload(_build_payload(days_valid=-1, days_offset=-30, installation_id=inst_id), private_pem)
         r2 = c.post("/api/v1/system/license", headers=headers, json={"license_content": expired_lic})
         assert r2.status_code == 400
         assert "expired" in r2.json()["detail"].lower()
 
         # Wrong edition
-        comm_lic = sign_license_payload(_build_payload(edition="community"), private_pem)
+        comm_lic = sign_license_payload(_build_payload(edition="community", installation_id=inst_id), private_pem)
         r3 = c.post("/api/v1/system/license", headers=headers, json={"license_content": comm_lic})
         assert r3.status_code == 400
         assert "enterprise" in r3.json()["detail"].lower()
+
+        # Wrong installation_id
+        wrong_inst_lic = sign_license_payload(_build_payload(installation_id="INST-OTHER"), private_pem)
+        r4 = c.post("/api/v1/system/license", headers=headers, json={"license_content": wrong_inst_lic})
+        assert r4.status_code == 400
+        assert "installation" in r4.json()["detail"].lower()
 
 
 def test_non_superadmin_cannot_upload_or_view_history(client: TestClient, ed25519_keys):
@@ -204,6 +232,9 @@ def test_non_superadmin_cannot_upload_or_view_history(client: TestClient, ed2551
         hist_resp = c.get("/api/v1/system/license/history", headers=bob_headers)
         assert hist_resp.status_code == 403
 
+        del_resp = c.delete("/api/v1/system/license", headers=bob_headers)
+        assert del_resp.status_code == 403
+
 
 @pytest.mark.asyncio
 async def test_db_tampering_detected_on_read(client: TestClient, ed25519_keys):
@@ -211,7 +242,8 @@ async def test_db_tampering_detected_on_read(client: TestClient, ed25519_keys):
     private_pem, _ = ed25519_keys
     with client as c:
         headers = _get_superadmin_headers(c)
-        raw = sign_license_payload(_build_payload(license_id="LIC-DB-1"), private_pem)
+        inst_id = _get_installation_id(c, headers)
+        raw = sign_license_payload(_build_payload(license_id="LIC-DB-1", installation_id=inst_id), private_pem)
         resp = c.post("/api/v1/system/license", headers=headers, json={"license_content": raw})
         assert resp.status_code == 200
 
@@ -238,12 +270,16 @@ async def test_effective_edition_follows_active_and_expired_license(client: Test
 
     with client as c:
         headers = _get_superadmin_headers(c)
+        inst_id = _get_installation_id(c, headers)
 
         # Initially community
         assert c.get("/feature-flags").json()["edition"] == "community"
 
         # Upload active enterprise license -> effective edition becomes enterprise
-        active_lic = sign_license_payload(_build_payload(license_id="LIC-EFF-1", days_valid=60), private_pem)
+        active_lic = sign_license_payload(
+            _build_payload(license_id="LIC-EFF-1", days_valid=60, installation_id=inst_id),
+            private_pem,
+        )
         up_resp = c.post("/api/v1/system/license", headers=headers, json={"license_content": active_lic})
         assert up_resp.status_code == 200
         assert up_resp.json()["deployment_edition"] == "enterprise"
@@ -258,7 +294,7 @@ async def test_effective_edition_follows_active_and_expired_license(client: Test
 
         # Simulate license expired 10 days ago (within 30-day cure period -> still enterprise)
         exp_10d_lic = sign_license_payload(
-            _build_payload(license_id="LIC-EFF-1", days_valid=-10, days_offset=-100),
+            _build_payload(license_id="LIC-EFF-1", days_valid=-10, days_offset=-100, installation_id=inst_id),
             private_pem,
         )
         engine = get_engine()
@@ -273,7 +309,7 @@ async def test_effective_edition_follows_active_and_expired_license(client: Test
 
         # Simulate license expired 31 days ago (beyond 30-day cure period -> falls back to community)
         exp_31d_lic = sign_license_payload(
-            _build_payload(license_id="LIC-EFF-1", days_valid=-31, days_offset=-100),
+            _build_payload(license_id="LIC-EFF-1", days_valid=-31, days_offset=-100, installation_id=inst_id),
             private_pem,
         )
         async with AsyncSession(engine) as session:
@@ -285,3 +321,50 @@ async def test_effective_edition_follows_active_and_expired_license(client: Test
         assert c.get("/feature-flags").json()["edition"] == "community"
         assert c.get("/api/v1/auth/_license").json()["edition"] == "community"
         assert c.get("/api/v1/auth/me", headers=headers).json()["license_accepted"] is False
+
+
+def test_fleet_overview_shows_alert_when_license_expiring_within_90_days(client: TestClient, ed25519_keys):
+    """Verify /api/v1/fleet/_overview includes a license warning when expiring within 90 days."""
+    private_pem, _ = ed25519_keys
+    with client as c:
+        headers = _get_superadmin_headers(c)
+        inst_id = _get_installation_id(c, headers)
+        lic = sign_license_payload(
+            _build_payload(license_id="LIC-90D", days_valid=45, installation_id=inst_id),
+            private_pem,
+        )
+        up_resp = c.post("/api/v1/system/license", headers=headers, json={"license_content": lic})
+        assert up_resp.status_code == 200
+        assert up_resp.json()["status"] == "expiring_soon"
+
+        fleet_resp = c.get("/api/v1/fleet/_overview", headers=headers)
+        assert fleet_resp.status_code == 200
+        actions = fleet_resp.json()["data"]["actions_required"]
+        lic_actions = [a for a in actions if a["category"] == "license"]
+        assert len(lic_actions) == 1
+        assert lic_actions[0]["severity"] == "warning"
+        assert lic_actions[0]["target_route"] == "/system/license"
+        assert "expires in" in lic_actions[0]["title"].lower()
+
+
+def test_delete_uploaded_license(client: TestClient, ed25519_keys):
+    """Verify DELETE /api/v1/system/license removes the active license and reverts edition."""
+    private_pem, _ = ed25519_keys
+    settings.edition = "community"
+    with client as c:
+        headers = _get_superadmin_headers(c)
+        inst_id = _get_installation_id(c, headers)
+
+        lic = sign_license_payload(
+            _build_payload(license_id="LIC-DEL-1", days_valid=180, installation_id=inst_id),
+            private_pem,
+        )
+        up_resp = c.post("/api/v1/system/license", headers=headers, json={"license_content": lic})
+        assert up_resp.status_code == 200
+        assert c.get("/feature-flags").json()["edition"] == "enterprise"
+
+        del_resp = c.delete("/api/v1/system/license", headers=headers)
+        assert del_resp.status_code == 200
+        assert del_resp.json()["status"] == "missing"
+        assert del_resp.json()["installation_id"] == inst_id
+        assert c.get("/feature-flags").json()["edition"] == "community"

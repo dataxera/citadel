@@ -3,6 +3,7 @@
 
 from datetime import datetime, timedelta, timezone
 from typing import Optional
+import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlmodel import select
@@ -12,11 +13,31 @@ from citadel.fw.auth import User, get_current_user, get_superadmin
 from citadel.fw.auth.license_crypto import LicenseValidationError, verify_license_document
 from citadel.fw.model import AsyncSession
 
-from .model import EnterpriseLicense, LicenseHistoryItem, LicenseStatusResponse
+from .model import (
+    EnterpriseLicense,
+    InstallationIdentity,
+    LicenseHistoryItem,
+    LicenseStatusResponse,
+)
 
 router = APIRouter(prefix="/system/license", tags=["system-license"])
 
 EXPIRED_FALLBACK_GRACE_DAYS = 30
+
+
+async def get_or_create_installation_id(session: AsyncSession) -> str:
+    """Return the persistent installation ID for this Citadel deployment, creating it on first run."""
+    stmt = select(InstallationIdentity).order_by(InstallationIdentity.id.asc()).limit(1)
+    identity = (await session.exec(stmt)).first()
+    if identity:
+        return identity.installation_id
+
+    new_id = f"INST-{uuid.uuid4().hex.upper()}"
+    identity = InstallationIdentity(installation_id=new_id)
+    session.add(identity)
+    await session.commit()
+    await session.refresh(identity)
+    return identity.installation_id
 
 
 async def get_effective_edition(
@@ -40,8 +61,13 @@ async def get_effective_edition(
         return settings.edition
 
     current_time = now or datetime.now(timezone.utc)
+    inst_id = await get_or_create_installation_id(session)
     try:
-        verified = verify_license_document(record.raw_license, now=current_time)
+        verified = verify_license_document(
+            record.raw_license,
+            expected_installation_id=inst_id,
+            now=current_time,
+        )
     except LicenseValidationError:
         return "community"
 
@@ -82,15 +108,20 @@ async def _extract_raw_license(request: Request) -> str:
 
 def _build_status_from_record(
     record: EnterpriseLicense,
+    installation_id: str,
     deployment_edition: Optional[str] = None,
 ) -> LicenseStatusResponse:
     """Re-verify a persisted EnterpriseLicense record and build its status response."""
     effective_edition = deployment_edition or settings.edition
     try:
-        verified = verify_license_document(record.raw_license)
+        verified = verify_license_document(
+            record.raw_license,
+            expected_installation_id=installation_id,
+        )
         return LicenseStatusResponse(
             status=verified.status,
             deployment_edition=effective_edition,
+            installation_id=installation_id,
             license_id=verified.license_id,
             customer_name=verified.customer_name,
             customer_email=verified.customer_email,
@@ -111,6 +142,7 @@ def _build_status_from_record(
         return LicenseStatusResponse(
             status="invalid",
             deployment_edition=effective_edition,
+            installation_id=installation_id,
             license_id=record.license_id,
             customer_name=record.customer_name,
             order_ref=record.order_ref,
@@ -138,13 +170,19 @@ async def get_license_status(
         .limit(1)
     )
     record = (await session.exec(stmt)).first()
+    inst_id = await get_or_create_installation_id(session)
     effective_edition = await get_effective_edition(session)
     if not record:
         return LicenseStatusResponse(
             status="missing",
             deployment_edition=effective_edition,
+            installation_id=inst_id,
         )
-    return _build_status_from_record(record, deployment_edition=effective_edition)
+    return _build_status_from_record(
+        record,
+        installation_id=inst_id,
+        deployment_edition=effective_edition,
+    )
 
 
 @router.post("", response_model=LicenseStatusResponse)
@@ -155,8 +193,12 @@ async def upload_or_renew_license(
 ):
     """Validate an Ed25519-signed enterprise license and activate it (replacing any prior active license)."""
     raw_content = await _extract_raw_license(request)
+    inst_id = await get_or_create_installation_id(session)
     try:
-        verified = verify_license_document(raw_content)
+        verified = verify_license_document(
+            raw_content,
+            expected_installation_id=inst_id,
+        )
     except LicenseValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -189,7 +231,32 @@ async def upload_or_renew_license(
     await session.refresh(new_record)
 
     effective_edition = await get_effective_edition(session)
-    return _build_status_from_record(new_record, deployment_edition=effective_edition)
+    return _build_status_from_record(
+        new_record,
+        installation_id=inst_id,
+        deployment_edition=effective_edition,
+    )
+
+
+@router.delete("", response_model=LicenseStatusResponse)
+async def delete_active_license(
+    session: AsyncSession,
+    _admin: User = Depends(get_superadmin),
+):
+    """Delete the active uploaded enterprise license and revert to configured edition."""
+    stmt = select(EnterpriseLicense).where(EnterpriseLicense.is_active == True)  # noqa: E712
+    active_records = (await session.exec(stmt)).all()
+    for rec in active_records:
+        await session.delete(rec)
+    await session.commit()
+
+    inst_id = await get_or_create_installation_id(session)
+    effective_edition = await get_effective_edition(session)
+    return LicenseStatusResponse(
+        status="missing",
+        deployment_edition=effective_edition,
+        installation_id=inst_id,
+    )
 
 
 @router.get("/history", response_model=list[LicenseHistoryItem])
