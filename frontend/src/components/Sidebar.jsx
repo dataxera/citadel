@@ -33,7 +33,6 @@ import {
 import { cn } from '../utils/cn';
 import { useAuth } from '../providers/AuthProvider';
 import { Tooltip } from './Tooltip';
-import UserProfilePanel from './UserProfilePanel';
 
 const NAV_ITEMS = [
     { name: 'Fleet Overview', to: '/', icon: Monitor },
@@ -192,7 +191,7 @@ const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, isMobileOpen = false, o
             <aside className={cn(
                 "border-r flex flex-col fixed h-full z-[70] transition-all duration-300 ease-in-out",
                 isMobileOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0",
-                effectiveCollapsed ? "w-[266px] md:w-20" : "w-[266px]",
+                effectiveCollapsed ? "w-full sm:w-[266px] md:w-20" : "w-full sm:w-[266px]",
                 sidebarBg,
                 borderCol
             )}>
@@ -334,13 +333,6 @@ const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, isMobileOpen = false, o
                     );
                 })}
             </nav>
-
-            <UserProfilePanel
-                user={user}
-                darkMode={darkMode}
-                isCollapsed={effectiveCollapsed}
-                onNavigate={onCloseMobile}
-            />
         </aside>
         </>
     );

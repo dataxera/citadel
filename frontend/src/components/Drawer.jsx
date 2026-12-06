@@ -7,6 +7,7 @@ const Drawer = ({
     isOpen: controlledIsOpen,
     onOpenChange,
     placement = 'bottom',
+    align = 'left',
     className,
     darkMode = false,
     activeBg,
@@ -116,11 +117,12 @@ const Drawer = ({
                 <div className={cn(
                     "absolute z-40 p-1.5 shadow-xl ring-2 ring-blue-500/20",
                     "transition-all animate-in fade-in zoom-in-95 duration-200",
-                    "w-max min-w-full",
+                    "w-max min-w-full max-w-[calc(100vw-2rem)]",
                     finalActiveBg,
+                    align === 'right' ? "right-0" : "left-0",
                     isTop
-                        ? "bottom-[calc(100%-1px)] rounded-t-xl rounded-b-none slide-in-from-bottom-2 left-0"
-                        : "top-[calc(100%-1px)] rounded-b-xl rounded-t-none slide-in-from-top-2 left-0",
+                        ? "bottom-[calc(100%-1px)] rounded-t-xl rounded-b-none slide-in-from-bottom-2"
+                        : "top-[calc(100%-1px)] rounded-b-xl rounded-t-none slide-in-from-top-2",
                 )}>
                     {children}
                 </div>

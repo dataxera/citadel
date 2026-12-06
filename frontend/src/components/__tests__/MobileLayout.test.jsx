@@ -18,22 +18,30 @@ vi.mock('../../providers/AuthProvider', () => ({
 }));
 
 describe('Mobile layout responsiveness', () => {
-    it('renders mobile menu trigger in Header and invokes callback', () => {
+    it('renders mobile menu trigger and compact user menu in Header', () => {
         const onOpenMobileMenu = vi.fn();
         render(
-            <Header
-                darkMode={true}
-                setDarkMode={vi.fn()}
-                selectedProject={null}
-                setSelectedProject={vi.fn()}
-                projects={[]}
-                onOpenMobileMenu={onOpenMobileMenu}
-            />
+            <MemoryRouter>
+                <Header
+                    darkMode={true}
+                    setDarkMode={vi.fn()}
+                    selectedProject={null}
+                    setSelectedProject={vi.fn()}
+                    projects={[]}
+                    onOpenMobileMenu={onOpenMobileMenu}
+                />
+            </MemoryRouter>
         );
 
         const menuBtn = screen.getByRole('button', { name: /open navigation menu/i });
         expect(menuBtn).toBeInTheDocument();
         expect(menuBtn.className).toContain('md:hidden');
+
+        const userMenuBtn = screen.getByRole('button', { name: /open user menu/i });
+        expect(userMenuBtn).toBeInTheDocument();
+
+        const headerRoleBadge = document.getElementById('user-role-indicator');
+        expect(headerRoleBadge.className).toContain('hidden sm:flex');
 
         fireEvent.click(menuBtn);
         expect(onOpenMobileMenu).toHaveBeenCalledTimes(1);
@@ -71,6 +79,7 @@ describe('Mobile layout responsiveness', () => {
 
         const asideOpen = container.querySelector('aside');
         expect(asideOpen.className).toContain('translate-x-0');
+        expect(asideOpen.className).toContain('w-full sm:w-[266px]');
         expect(screen.getByText('Citadel')).toBeInTheDocument();
         expect(screen.getByText('Fleet Overview')).toBeInTheDocument();
         expect(screen.getByText('K8s Clusters')).toBeInTheDocument();

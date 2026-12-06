@@ -3,18 +3,16 @@ import Drawer from './Drawer';
 import {
     Shield,
     ShieldAlert,
-    Sun,
-    Moon,
     Briefcase,
     ChevronDown,
     LayoutGrid,
     Menu,
-    HelpCircle,
     Search
 } from 'lucide-react';
 import { cn } from '../utils/cn';
 import { useAuth } from '../providers/AuthProvider';
 import QuickHelpDrawer from './QuickHelpDrawer';
+import UserProfilePanel from './UserProfilePanel';
 
 const Header = ({ darkMode, setDarkMode, selectedProject, setSelectedProject, projects = [], onOpenMobileMenu, onOpenTour, onOpenCommandPalette }) => {
     const [showProjectDropdown, setShowProjectDropdown] = useState(false);
@@ -129,7 +127,7 @@ const Header = ({ darkMode, setDarkMode, selectedProject, setSelectedProject, pr
                     <div
                         id="user-role-indicator"
                         className={cn(
-                            "dxc-role-indicator min-h-[38px] flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 rounded-lg border text-xs sm:text-sm font-bold tracking-wide",
+                            "dxc-role-indicator hidden sm:flex min-h-[38px] items-center gap-2 px-3 py-1.5 rounded-lg border text-sm font-bold tracking-wide",
                             user.is_superadmin
                                 ? (darkMode
                                     ? "bg-rose-500/10 border-rose-500/30 text-rose-400"
@@ -141,33 +139,15 @@ const Header = ({ darkMode, setDarkMode, selectedProject, setSelectedProject, pr
                         title={user.is_superadmin ? "Role Level: Superadmin (Full administrative access)" : "Role Level: Standard User"}
                     >
                         {user.is_superadmin ? <ShieldAlert size={15} /> : <Shield size={15} />}
-                        <span className="hidden sm:inline">{user.is_superadmin ? 'Superadmin' : 'Standard User'}</span>
+                        <span>{user.is_superadmin ? 'Superadmin' : 'Standard User'}</span>
                     </div>
                 )}
-                <button
-                    id="header-help-btn"
-                    type="button"
-                    onClick={() => setShowHelpDrawer(true)}
-                    title="Quick Help & Getting Started"
-                    aria-label="Open quick help"
-                    className={cn(
-                        "min-w-[38px] min-h-[38px] p-2 inline-flex items-center justify-center rounded-lg border transition-all",
-                        darkMode ? 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50 shadow-sm'
-                    )}
-                >
-                    <HelpCircle size={18} />
-                </button>
-                <button
-                    id="theme-toggle-btn"
-                    aria-label={darkMode ? "Switch to light mode" : "Switch to dark mode"}
-                    onClick={() => setDarkMode(!darkMode)}
-                    className={cn(
-                        "min-w-[38px] min-h-[38px] p-2 inline-flex items-center justify-center rounded-lg border transition-all",
-                        darkMode ? 'bg-slate-900 border-slate-800 text-amber-400 hover:bg-slate-800' : 'bg-white border-slate-200 text-blue-600 hover:bg-slate-50 shadow-sm'
-                    )}
-                >
-                    {darkMode ? <Sun size={18} /> : <Moon size={18} />}
-                </button>
+                <UserProfilePanel
+                    user={user}
+                    darkMode={darkMode}
+                    setDarkMode={setDarkMode}
+                    onOpenHelp={() => setShowHelpDrawer(true)}
+                />
             </div>
         </header>
         <QuickHelpDrawer
