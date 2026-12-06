@@ -17,10 +17,10 @@ SPDX-License-Identifier: AGPLv3+
 
 ## Quick Start (Production / Fresh Linux VM)
 
-Deploy Citadel `v0.2.0` onto an existing Kubernetes cluster or a **fresh Linux VM** with a single command (if no cluster is detected on Linux, the installer automatically bootstraps single-node K3s and Helm):
+Deploy Citadel onto an existing Kubernetes cluster or a **fresh Linux VM** with a single command (if no cluster is detected on Linux, the installer automatically bootstraps single-node K3s with Cilium CNI and Helm):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/dataxera/citadel/v0.2.0/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/dataxera/citadel/main/scripts/install.sh | bash
 ```
 
 Or install directly using the official OCI Helm chart:
