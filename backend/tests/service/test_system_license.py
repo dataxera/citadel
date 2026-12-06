@@ -11,6 +11,11 @@ from sqlmodel import select
 from citadel.config import settings
 from citadel.fw.auth.license_crypto import generate_keypair, sign_license_payload
 from citadel.fw.model import AsyncSession, get_engine
+from citadel.service.k8s_cluster.model import (
+    K8sCluster,
+    K8sClusterEnvironment,
+    K8sClusterStatus,
+)
 from citadel.service.system_license.model import EnterpriseLicense
 
 
@@ -49,6 +54,7 @@ def _build_payload(
     days_valid: int = 365,
     days_offset: int = -1,
     installation_id: str = "INST-TEST",
+    clusters: list[dict] | None = None,
 ) -> dict:
     """Create a sample enterprise license payload dictionary."""
     now = datetime.now(timezone.utc)
@@ -61,10 +67,15 @@ def _build_payload(
         "customer_email": "ops@acme.com",
         "order_ref": "ORD-2026-100",
         "edition": edition,
-        "licensed_vcpu": licensed_vcpu,
-        "max_prod_clusters": 1,
-        "max_dev_clusters": 1,
-        "max_test_clusters": 1,
+        "clusters": clusters
+        if clusters is not None
+        else [
+            {
+                "cluster_id": "cluster-uid-prod-1",
+                "environment": "production",
+                "licensed_vcpu": licensed_vcpu,
+            }
+        ],
         "issued_at": now.isoformat(),
         "not_before": not_before,
         "expires_at": expires_at,
@@ -117,9 +128,9 @@ def test_upload_valid_license_and_renew(client: TestClient, ed25519_keys):
         assert data1["licensed_vcpu"] == 64
         assert data1["customer_name"] == "Acme Corp"
 
-        # Renew with a second license (expiring within 90 days -> expiring_soon)
+        # Renew with a second license (same license_id -> supersedes LIC-1; expiring within 90 days)
         lic2 = sign_license_payload(
-            _build_payload(license_id="LIC-2", licensed_vcpu=256, days_valid=60, installation_id=inst_id),
+            _build_payload(license_id="LIC-1", licensed_vcpu=256, days_valid=60, installation_id=inst_id),
             private_pem,
         )
         resp2 = c.post(
@@ -130,18 +141,37 @@ def test_upload_valid_license_and_renew(client: TestClient, ed25519_keys):
         assert resp2.status_code == 200
         data2 = resp2.json()
         assert data2["status"] == "expiring_soon"
-        assert data2["license_id"] == "LIC-2"
+        assert data2["license_id"] == "LIC-1"
         assert data2["licensed_vcpu"] == 256
 
-        # History should contain both records with only LIC-2 active
+        # Upload a second distinct license_id -> both remain active
+        lic3 = sign_license_payload(
+            _build_payload(
+                license_id="LIC-2",
+                days_valid=180,
+                installation_id=inst_id,
+                clusters=[
+                    {"cluster_id": "cluster-uid-dev-1", "environment": "development", "licensed_vcpu": 32},
+                    {"cluster_id": "cluster-uid-dr-1", "environment": "disaster_recovery", "licensed_vcpu": 64},
+                ],
+            ),
+            private_pem,
+        )
+        resp3 = c.post(
+            "/api/v1/system/license",
+            headers=headers,
+            json={"license_content": lic3},
+        )
+        assert resp3.status_code == 200
+        assert len(resp3.json()["licenses"]) == 2
+        assert resp3.json()["licensed_vcpu"] == 256 + 32 + 64
+
+        # History should contain all 3 records (2 active, 1 superseded)
         hist_resp = c.get("/api/v1/system/license/history", headers=headers)
         assert hist_resp.status_code == 200
         history = hist_resp.json()
-        assert len(history) == 2
-        assert history[0]["license_id"] == "LIC-2"
-        assert history[0]["is_active"] is True
-        assert history[1]["license_id"] == "LIC-1"
-        assert history[1]["is_active"] is False
+        assert len(history) == 3
+        assert sum(1 for h in history if h["is_active"]) == 2
 
 
 def test_reject_tampered_license(client: TestClient, ed25519_keys):
@@ -152,7 +182,7 @@ def test_reject_tampered_license(client: TestClient, ed25519_keys):
         inst_id = _get_installation_id(c, headers)
         raw = sign_license_payload(_build_payload(licensed_vcpu=64, installation_id=inst_id), private_pem)
         doc = json.loads(raw)
-        doc["payload"]["licensed_vcpu"] = 9999  # Tamper vCPU count
+        doc["payload"]["clusters"][0]["licensed_vcpu"] = 9999  # Tamper vCPU count
         tampered = json.dumps(doc)
 
         resp = c.post(
@@ -195,6 +225,18 @@ def test_reject_untrusted_key_expired_and_wrong_edition(client: TestClient, ed25
         r4 = c.post("/api/v1/system/license", headers=headers, json={"license_content": wrong_inst_lic})
         assert r4.status_code == 400
         assert "installation" in r4.json()["detail"].lower()
+
+        # Invalid cluster environment
+        bad_env_lic = sign_license_payload(
+            _build_payload(
+                installation_id=inst_id,
+                clusters=[{"cluster_id": "c1", "environment": "staging", "licensed_vcpu": 16}],
+            ),
+            private_pem,
+        )
+        r5 = c.post("/api/v1/system/license", headers=headers, json={"license_content": bad_env_lic})
+        assert r5.status_code == 400
+        assert "environment" in r5.json()["detail"].lower()
 
 
 def test_non_superadmin_cannot_upload_or_view_history(client: TestClient, ed25519_keys):
@@ -252,7 +294,7 @@ async def test_db_tampering_detected_on_read(client: TestClient, ed25519_keys):
             row = (await session.exec(select(EnterpriseLicense).where(EnterpriseLicense.is_active == True))).first()  # noqa: E712
             assert row is not None
             doc = json.loads(row.raw_license)
-            doc["payload"]["licensed_vcpu"] = 99999
+            doc["payload"]["clusters"][0]["licensed_vcpu"] = 99999
             row.raw_license = json.dumps(doc)
             session.add(row)
             await session.commit()
@@ -368,6 +410,86 @@ def test_delete_uploaded_license(client: TestClient, ed25519_keys):
         assert del_resp.json()["status"] == "missing"
         assert del_resp.json()["installation_id"] == inst_id
         assert c.get("/feature-flags").json()["edition"] == "community"
+
+
+@pytest.mark.asyncio
+async def test_cluster_compliance_and_delete_by_id(client: TestClient, ed25519_keys):
+    """Verify cluster compliance (vCPU & environment) and deleting a specific license by ID."""
+    private_pem, _ = ed25519_keys
+    with client as c:
+        headers = _get_superadmin_headers(c)
+        inst_id = _get_installation_id(c, headers)
+
+        engine = get_engine()
+        async with AsyncSession(engine) as session:
+            c1 = K8sCluster(
+                name="prod-k8s",
+                title="Prod K8s",
+                environment=K8sClusterEnvironment.PRODUCTION,
+            )
+            c2 = K8sCluster(
+                name="test-k8s",
+                title="Test K8s",
+                environment=K8sClusterEnvironment.TESTING,
+            )
+            session.add(c1)
+            session.add(c2)
+            await session.commit()
+            await session.refresh(c1)
+            await session.refresh(c2)
+
+            session.add(
+                K8sClusterStatus(
+                    k8s_cluster_id=c1.id,
+                    cluster_uid="k8s-uid-prod",
+                    status="online",
+                    cpu_total=128.0,
+                )
+            )
+            session.add(
+                K8sClusterStatus(
+                    k8s_cluster_id=c2.id,
+                    cluster_uid="k8s-uid-test",
+                    status="online",
+                    cpu_total=64.0,  # Exceeds 32 licensed below
+                )
+            )
+            await session.commit()
+
+        lic_prod = sign_license_payload(
+            _build_payload(
+                license_id="LIC-PROD",
+                installation_id=inst_id,
+                clusters=[{"cluster_id": "k8s-uid-prod", "environment": "production", "licensed_vcpu": 128}],
+            ),
+            private_pem,
+        )
+        lic_test = sign_license_payload(
+            _build_payload(
+                license_id="LIC-TEST",
+                installation_id=inst_id,
+                clusters=[{"cluster_id": "k8s-uid-test", "environment": "testing", "licensed_vcpu": 32}],
+            ),
+            private_pem,
+        )
+        assert c.post("/api/v1/system/license", headers=headers, json={"license_content": lic_prod}).status_code == 200
+        up2 = c.post("/api/v1/system/license", headers=headers, json={"license_content": lic_test})
+        assert up2.status_code == 200
+
+        managed = {m["name"]: m for m in up2.json()["managed_clusters"]}
+        assert managed["prod-k8s"]["compliance_status"] == "compliant"
+        assert managed["test-k8s"]["compliance_status"] == "over_capacity"
+
+        # Fleet overview should report the over_capacity alert
+        fleet_actions = c.get("/api/v1/fleet/_overview", headers=headers).json()["data"]["actions_required"]
+        assert any("exceeds licensed vcpu capacity" in a["title"].lower() for a in fleet_actions)
+
+        # Delete only LIC-TEST by DB ID -> LIC-PROD remains active
+        test_lic_db_id = next(l["id"] for l in up2.json()["licenses"] if l["license_id"] == "LIC-TEST")
+        del_one = c.delete(f"/api/v1/system/license/{test_lic_db_id}", headers=headers)
+        assert del_one.status_code == 200
+        assert len(del_one.json()["licenses"]) == 1
+        assert del_one.json()["licenses"][0]["license_id"] == "LIC-PROD"
 
 
 def test_license_utilization_by_environment(client: TestClient, ed25519_keys):

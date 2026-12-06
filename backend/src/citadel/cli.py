@@ -4,6 +4,8 @@
 import argparse
 import copy
 from dataclasses import dataclass
+import json
+import math
 from alembic.config import Config as AlembicConfig
 from alembic.command import revision, upgrade, downgrade, history
 from typing import Callable
@@ -625,12 +627,22 @@ def get_parser() -> argparse.ArgumentParser:
         "sign", help="Sign a new enterprise license file with an Ed25519 private key"
     )
     license_sign_cmd.add_argument("--private-key", required=True, help="Path to Ed25519 private key PEM")
-    license_sign_cmd.add_argument("--installation-id", required=True, help="Target Citadel installation ID (INST-...)")
+    license_sign_cmd.add_argument("--request-file", default=None, help="Path to license-request.json (or '-' for stdin)")
+    license_sign_cmd.add_argument("--stdin", action="store_true", help="Read license-request JSON from stdin")
+    license_sign_cmd.add_argument("--default-vcpu", type=int, default=None, help="Fallback vCPU per cluster if cpu_total is 0")
+    license_sign_cmd.add_argument("-y", "--yes", action="store_true", help="Non-interactive mode (use suggested vCPU without prompting)")
+    license_sign_cmd.add_argument("--installation-id", default=None, help="Target Citadel installation ID (INST-...)")
+    license_sign_cmd.add_argument(
+        "--cluster",
+        action="append",
+        default=None,
+        dest="clusters",
+        help="Cluster allocation as '<cluster_uid>:<environment>:<vcpu>' (repeatable)",
+    )
     license_sign_cmd.add_argument("--customer", required=True, help="Customer / Licensee legal name")
     license_sign_cmd.add_argument("--email", default=None, help="Customer contact email")
     license_sign_cmd.add_argument("--order-ref", default=None, help="Order reference ID")
     license_sign_cmd.add_argument("--license-id", default=None, help="Unique license ID (auto-generated if omitted)")
-    license_sign_cmd.add_argument("--vcpu", type=int, required=True, help="Licensed Production vCPU capacity")
     license_sign_cmd.add_argument("--days", type=int, default=365, help="Validity duration in days (default: 365)")
     license_sign_cmd.add_argument("--out", default="citadel-enterprise.lic", help="Output .lic file path")
     license_sign_cmd.set_defaults(handler=handle_license_sign)
@@ -664,21 +676,121 @@ def handle_license_keygen(args: argparse.Namespace):
     print(f"Generated Ed25519 keypair:\n  Private (keep offline!): {priv_path}\n  Public: {pub_path}")
 
 
+def _prompt_line(prompt_text: str, stdin_consumed: bool = False) -> str:
+    """Prompt the user for input via stdin, or /dev/tty if stdin was already consumed."""
+    if not stdin_consumed:
+        return input(prompt_text)
+    with open("/dev/tty", "r", encoding="utf-8") as tty_in:
+        sys.stdout.write(prompt_text)
+        sys.stdout.flush()
+        return tty_in.readline().rstrip("\r\n")
+
+
+def _prompt_cluster_vcpu(
+    c_name: str,
+    c_uid: str,
+    c_env: str,
+    suggested_vcpu: int,
+    stdin_consumed: bool = False,
+) -> int:
+    """Ask the issuer how many vCPUs to allocate for a cluster."""
+    default_hint = f" [{suggested_vcpu}]" if suggested_vcpu > 0 else ""
+    while True:
+        raw = _prompt_line(
+            f"Licensed vCPU for cluster '{c_name}' ({c_env}, {c_uid}){default_hint}: ",
+            stdin_consumed=stdin_consumed,
+        ).strip()
+        if not raw and suggested_vcpu > 0:
+            return suggested_vcpu
+        try:
+            val = int(raw)
+            if val > 0:
+                return val
+        except ValueError:
+            pass
+        print("Please enter a positive integer for vCPU allocation.", file=sys.stderr)
+
+
 def handle_license_sign(args: argparse.Namespace):
     """Sign an enterprise license file with an Ed25519 private key."""
     private_pem = Path(args.private_key).read_text(encoding="utf-8")
     now = datetime.now(timezone.utc)
+    installation_id = args.installation_id
+    clusters = []
+
+    if args.request_file or args.stdin:
+        stdin_consumed = bool(args.stdin or args.request_file == "-")
+        raw_req = (
+            sys.stdin.read()
+            if stdin_consumed
+            else Path(args.request_file).read_text(encoding="utf-8")
+        )
+        req_data = json.loads(raw_req)
+        if not installation_id:
+            installation_id = req_data.get("installation_id")
+        if not args.clusters:
+            for item in req_data.get("clusters", []):
+                c_uid = item.get("cluster_id")
+                if not c_uid:
+                    c_name = item.get("name") or "unknown"
+                    print(
+                        f"Cluster '{c_name}' in request JSON has no cluster_id (sync cluster in Citadel first).",
+                        file=sys.stderr,
+                    )
+                    sys.exit(1)
+                suggested = int(
+                    item.get("licensed_vcpu")
+                    or args.default_vcpu
+                    or math.ceil(float(item.get("cpu_total") or 0))
+                )
+                if args.yes or item.get("licensed_vcpu"):
+                    vcpu = suggested
+                else:
+                    c_name = item.get("name") or str(c_uid)
+                    c_env = str(item.get("environment", "production")).lower()
+                    vcpu = _prompt_cluster_vcpu(
+                        c_name, str(c_uid), c_env, suggested, stdin_consumed=stdin_consumed
+                    )
+                if vcpu <= 0:
+                    print(
+                        f"Invalid cpu_total/licensed_vcpu for cluster '{c_uid}'. Pass --default-vcpu.",
+                        file=sys.stderr,
+                    )
+                    sys.exit(1)
+                clusters.append(
+                    {
+                        "cluster_id": str(c_uid),
+                        "environment": str(item.get("environment", "production")).lower(),
+                        "licensed_vcpu": vcpu,
+                    }
+                )
+
+    for spec in args.clusters or []:
+        parts = spec.split(":")
+        if len(parts) != 3:
+            print(f"Invalid --cluster '{spec}'. Expected '<cluster_uid>:<environment>:<vcpu>'.", file=sys.stderr)
+            sys.exit(1)
+        c_uid, c_env, c_vcpu_str = parts[0].strip(), parts[1].strip().lower(), parts[2].strip()
+        clusters.append(
+            {
+                "cluster_id": c_uid,
+                "environment": c_env,
+                "licensed_vcpu": int(c_vcpu_str),
+            }
+        )
+
+    if not installation_id or not clusters:
+        print("Error: --installation-id and at least one --cluster (or --request-file) are required.", file=sys.stderr)
+        sys.exit(1)
+
     payload = {
         "license_id": args.license_id or f"LIC-{now.strftime('%Y%m%d')}-{uuid.uuid4().hex[:6].upper()}",
-        "installation_id": args.installation_id,
+        "installation_id": installation_id,
         "customer_name": args.customer,
         "customer_email": args.email,
         "order_ref": args.order_ref,
         "edition": "enterprise",
-        "licensed_vcpu": args.vcpu,
-        "max_prod_clusters": 1,
-        "max_dev_clusters": 1,
-        "max_test_clusters": 1,
+        "clusters": clusters,
         "issued_at": now.isoformat(),
         "not_before": now.isoformat(),
         "expires_at": (now + timedelta(days=args.days)).isoformat(),

@@ -252,4 +252,73 @@ describe('SystemLicensePage', () => {
             expect(screen.getByText('No License Installed')).toBeInTheDocument();
         });
     });
+
+    it('renders managed cluster UIDs, compliance badges, and per-license removal', async () => {
+        apiClient.get.mockImplementation((url) => {
+            if (url === '/system/license') {
+                return Promise.resolve({
+                    data: {
+                        status: 'active',
+                        deployment_edition: 'enterprise',
+                        installation_id: 'INST-XYZ',
+                        license_id: 'LIC-PROD-1',
+                        customer_name: 'Acme Corp',
+                        licensed_vcpu: 128,
+                        not_before: '2026-01-01T00:00:00Z',
+                        expires_at: '2027-01-01T00:00:00Z',
+                        days_remaining: 200,
+                        licenses: [
+                            {
+                                id: 10,
+                                status: 'active',
+                                license_id: 'LIC-PROD-1',
+                                customer_name: 'Acme Corp',
+                                edition: 'enterprise',
+                                licensed_vcpu: 128,
+                                clusters: [
+                                    { cluster_id: 'k8s-uid-prod', environment: 'production', licensed_vcpu: 128 },
+                                ],
+                                issued_at: '2026-01-01T00:00:00Z',
+                                not_before: '2026-01-01T00:00:00Z',
+                                expires_at: '2027-01-01T00:00:00Z',
+                                uploaded_at: '2026-01-01T00:00:00Z',
+                            },
+                        ],
+                        managed_clusters: [
+                            {
+                                id: 1,
+                                name: 'prod-cluster',
+                                title: 'Prod Cluster',
+                                environment: 'production',
+                                cluster_uid: 'k8s-uid-prod',
+                                cpu_total: 64,
+                                licensed_vcpu: 128,
+                                licensed_environments: ['production'],
+                                compliance_status: 'compliant',
+                            },
+                        ],
+                    },
+                });
+            }
+            return Promise.resolve({ data: [] });
+        });
+        apiClient.delete.mockResolvedValue({
+            data: { status: 'missing', deployment_edition: 'community', installation_id: 'INST-XYZ' },
+        });
+
+        render(<SystemLicensePage />);
+
+        await waitFor(() => {
+            expect(screen.getByText('Prod Cluster')).toBeInTheDocument();
+        });
+        expect(screen.getByText('Compliant')).toBeInTheDocument();
+        expect(screen.getAllByText('k8s-uid-prod').length).toBeGreaterThanOrEqual(1);
+        expect(screen.getByRole('button', { name: /Copy JSON/i })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Download JSON/i })).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: /^Remove$/i }));
+        await waitFor(() => {
+            expect(apiClient.delete).toHaveBeenCalledWith('/system/license/10');
+        });
+    });
 });

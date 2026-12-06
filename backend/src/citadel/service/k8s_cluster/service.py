@@ -592,6 +592,15 @@ class K8sClusterService(Service[K8sCluster]):
                 ver = version_api.get_code()
                 k8s_version = ver.git_version
 
+                # Get immutable cluster UID from kube-system namespace
+                cluster_uid = None
+                try:
+                    kube_sys_ns = core_v1.read_namespace(name="kube-system")
+                    if kube_sys_ns and kube_sys_ns.metadata:
+                        cluster_uid = kube_sys_ns.metadata.uid
+                except Exception as e:
+                    logger.warning(f"Failed to read kube-system UID for cluster {model.name}: {e}")
+
                 # Get Nodes and Pods for per-node resource utilization
                 nodes = core_v1.list_node()
                 node_count = len(nodes.items)
@@ -1119,6 +1128,7 @@ class K8sClusterService(Service[K8sCluster]):
                 }
 
                 return {
+                    "cluster_uid": cluster_uid,
                     "k8s_version": k8s_version,
                     "node_count": node_count,
                     "nodes_status": nodes_status,
@@ -1163,6 +1173,8 @@ class K8sClusterService(Service[K8sCluster]):
                 self.session.add(status_model)
 
             status_model.status = "online"
+            if info.get("cluster_uid"):
+                status_model.cluster_uid = info["cluster_uid"]
             status_model.k8s_version = info["k8s_version"]
             status_model.node_count = info["node_count"]
             status_model.nodes_status = info["nodes_status"]

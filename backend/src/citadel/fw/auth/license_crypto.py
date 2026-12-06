@@ -27,10 +27,22 @@ from citadel.config import settings
 LICENSE_FORMAT_V1 = "citadel-enterprise-license-v1"
 LICENSE_ALG_ED25519 = "Ed25519"
 EXPIRING_SOON_DAYS = 90
+VALID_CLUSTER_ENVIRONMENTS = frozenset(
+    {"production", "development", "testing", "disaster_recovery"}
+)
 
 
 class LicenseValidationError(ValueError):
     """Raised when a license document fails structural, cryptographic, or policy validation."""
+
+
+@dataclass
+class ClusterLicenseAllocation:
+    """Per-cluster vCPU and environment allocation inside an enterprise license."""
+
+    cluster_id: str
+    environment: str
+    licensed_vcpu: int
 
 
 @dataclass
@@ -44,6 +56,7 @@ class VerifiedLicense:
     order_ref: Optional[str]
     edition: str
     licensed_vcpu: int
+    clusters: list[ClusterLicenseAllocation]
     max_prod_clusters: int
     max_dev_clusters: int
     max_test_clusters: int
@@ -193,12 +206,46 @@ def verify_license_document(
     if edition != "enterprise":
         raise LicenseValidationError("License edition must be 'enterprise'.")
 
-    try:
-        licensed_vcpu = int(payload.get("licensed_vcpu", 0))
-    except (TypeError, ValueError) as exc:
-        raise LicenseValidationError("Invalid 'licensed_vcpu' value.") from exc
-    if licensed_vcpu <= 0:
-        raise LicenseValidationError("'licensed_vcpu' must be a positive integer.")
+    raw_clusters = payload.get("clusters")
+    if not isinstance(raw_clusters, list) or len(raw_clusters) == 0:
+        raise LicenseValidationError(
+            "License payload must include a non-empty 'clusters' list."
+        )
+
+    clusters: list[ClusterLicenseAllocation] = []
+    for idx, entry in enumerate(raw_clusters):
+        if not isinstance(entry, dict):
+            raise LicenseValidationError(f"Cluster entry #{idx + 1} must be an object.")
+        c_id = str(entry.get("cluster_id") or "").strip()
+        c_env = str(entry.get("environment") or "").strip().lower()
+        try:
+            c_vcpu = int(entry.get("licensed_vcpu", 0))
+        except (TypeError, ValueError) as exc:
+            raise LicenseValidationError(
+                f"Invalid 'licensed_vcpu' for cluster entry #{idx + 1}."
+            ) from exc
+        if not c_id:
+            raise LicenseValidationError(
+                f"Cluster entry #{idx + 1} must include 'cluster_id'."
+            )
+        if c_env not in VALID_CLUSTER_ENVIRONMENTS:
+            raise LicenseValidationError(
+                f"Cluster entry #{idx + 1} has invalid environment '{c_env}'. "
+                f"Must be one of: {', '.join(sorted(VALID_CLUSTER_ENVIRONMENTS))}."
+            )
+        if c_vcpu <= 0:
+            raise LicenseValidationError(
+                f"Cluster entry #{idx + 1} must have positive 'licensed_vcpu'."
+            )
+        clusters.append(
+            ClusterLicenseAllocation(
+                cluster_id=c_id,
+                environment=c_env,
+                licensed_vcpu=c_vcpu,
+            )
+        )
+
+    licensed_vcpu = sum(c.licensed_vcpu for c in clusters)
 
     issued_at = _parse_iso_datetime(payload.get("issued_at"), "issued_at")
     not_before = _parse_iso_datetime(payload.get("not_before"), "not_before")
@@ -227,6 +274,7 @@ def verify_license_document(
         order_ref=payload.get("order_ref"),
         edition=edition,
         licensed_vcpu=licensed_vcpu,
+        clusters=clusters,
         max_prod_clusters=int(payload.get("max_prod_clusters", 1)),
         max_dev_clusters=int(payload.get("max_dev_clusters", 1)),
         max_test_clusters=int(payload.get("max_test_clusters", 1)),

@@ -39,6 +39,7 @@ class K8sClusterEnvironment(enum.StrEnum):
 
     PRODUCTION = "production"
     DEVELOPMENT = "development"
+    TESTING = "testing"
     DISASTER_RECOVERY = "disaster_recovery"
 
 
@@ -81,6 +82,7 @@ class K8sClusterStatus(Base, table=True):
     __tablename__ = "dxc_k8s_cluster_status"
 
     k8s_cluster_id: int = Field(foreign_key="dxc_k8s_cluster.id", unique=True)
+    cluster_uid: Optional[str] = Field(default=None, index=True)
     status: str = Field(default="unknown")  # online, offline, error
     message: Optional[str] = Field(default=None)
 

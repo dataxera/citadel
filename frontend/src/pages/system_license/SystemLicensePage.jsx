@@ -18,6 +18,8 @@ import {
     Trash2,
     Fingerprint,
     Cpu,
+    Server,
+    Download,
 } from 'lucide-react';
 import apiClient from '../../services/api';
 import { useAuth } from '../../providers/AuthProvider';
@@ -82,11 +84,12 @@ const SystemLicensePage = () => {
     const [loading, setLoading] = useState(true);
     const [pasteMode, setPasteMode] = useState(false);
     const [licenseText, setLicenseText] = useState('');
-    const [selectedFile, setSelectedFile] = useState(null);
+    const [selectedFiles, setSelectedFiles] = useState([]);
     const [uploading, setUploading] = useState(false);
     const [uploadError, setUploadError] = useState(null);
     const [uploadSuccess, setUploadSuccess] = useState(null);
     const [copiedInstId, setCopiedInstId] = useState(false);
+    const [copiedRequestJson, setCopiedRequestJson] = useState(false);
     const [confirmDelete, setConfirmDelete] = useState(false);
     const [deleting, setDeleting] = useState(false);
 
@@ -123,8 +126,8 @@ const SystemLicensePage = () => {
         setUploadError(null);
         setUploadSuccess(null);
 
-        if (!pasteMode && !selectedFile) {
-            setUploadError('Please select a .lic or .json license file.');
+        if (!pasteMode && selectedFiles.length === 0) {
+            setUploadError('Please select one or more .lic or .json license files.');
             return;
         }
         if (pasteMode && !licenseText.trim()) {
@@ -140,16 +143,22 @@ const SystemLicensePage = () => {
                     license_content: licenseText.trim(),
                 });
             } else {
-                const formData = new FormData();
-                formData.append('file', selectedFile);
-                response = await apiClient.post('/system/license', formData, {
-                    headers: { 'Content-Type': 'multipart/form-data' },
-                });
+                for (const file of selectedFiles) {
+                    const formData = new FormData();
+                    formData.append('file', file);
+                    response = await apiClient.post('/system/license', formData, {
+                        headers: { 'Content-Type': 'multipart/form-data' },
+                    });
+                }
             }
             setStatusData(response.data);
-            setSelectedFile(null);
+            setSelectedFiles([]);
             setLicenseText('');
-            setUploadSuccess(`License ${response.data.license_id} verified and activated.`);
+            setUploadSuccess(
+                selectedFiles.length > 1
+                    ? `${selectedFiles.length} licenses verified and activated.`
+                    : `License ${response.data.license_id} verified and activated.`
+            );
             await loadLicenseData();
             await auth?.fetchEdition?.();
             await auth?.checkAuth?.();
@@ -161,17 +170,48 @@ const SystemLicensePage = () => {
         }
     };
 
+    const handleCopyText = async (text, onCopied) => {
+        /**
+         * Copy a string value to the clipboard.
+         */
+        if (!text) return;
+        try {
+            await navigator.clipboard?.writeText(text);
+            onCopied?.();
+        } catch {
+            // Clipboard API may be unavailable in some contexts
+        }
+    };
+
     const handleCopyInstallationId = async () => {
         /**
          * Copy this installation's unique ID to clipboard.
          */
-        if (!statusData?.installation_id) return;
-        try {
-            await navigator.clipboard?.writeText(statusData.installation_id);
+        await handleCopyText(statusData?.installation_id, () => {
             setCopiedInstId(true);
             setTimeout(() => setCopiedInstId(false), 2000);
-        } catch {
-            // Clipboard API may be unavailable in some contexts
+        });
+    };
+
+    const handleDeleteLicenseById = async (recordId) => {
+        /**
+         * Delete a specific uploaded enterprise license by record ID.
+         */
+        setDeleting(true);
+        setUploadError(null);
+        setUploadSuccess(null);
+        try {
+            const response = await apiClient.delete(`/system/license/${recordId}`);
+            setStatusData(response.data);
+            setUploadSuccess('Enterprise license removed.');
+            await loadLicenseData();
+            await auth?.fetchEdition?.();
+            await auth?.checkAuth?.();
+        } catch (err) {
+            console.error('Failed to delete license:', err);
+            setUploadError(err.response?.data?.detail || 'Failed to delete license.');
+        } finally {
+            setDeleting(false);
         }
     };
 
@@ -196,6 +236,38 @@ const SystemLicensePage = () => {
         } finally {
             setDeleting(false);
         }
+    };
+
+    const licenseRequestPayload = statusData?.installation_id
+        ? JSON.stringify(
+              {
+                  installation_id: statusData.installation_id,
+                  clusters: (statusData.managed_clusters || []).map((cl) => ({
+                      cluster_id: cl.cluster_uid || null,
+                      name: cl.name,
+                      environment: cl.environment,
+                      cpu_total: cl.cpu_total,
+                  })),
+              },
+              null,
+              2
+          )
+        : '';
+
+    const handleDownloadRequestJson = () => {
+        /**
+         * Download the license request JSON payload as license-request.json.
+         */
+        if (!licenseRequestPayload) return;
+        const blob = new Blob([licenseRequestPayload], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'license-request.json';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
     };
 
     const statusKey = statusData?.status || 'missing';
@@ -297,6 +369,56 @@ const SystemLicensePage = () => {
                         </div>
                     )}
 
+                    {/* Shareable License Request JSON */}
+                    {licenseRequestPayload && (
+                        <div
+                            id="license-request-card"
+                            className="bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-3"
+                        >
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <div>
+                                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                                        License Request Payload (JSON)
+                                    </h3>
+                                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                                        Copy or download this JSON and send it to your license issuer to generate a signed license.
+                                    </p>
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0">
+                                    <button
+                                        id="copy-license-request-btn"
+                                        type="button"
+                                        onClick={() =>
+                                            handleCopyText(licenseRequestPayload, () => {
+                                                setCopiedRequestJson(true);
+                                                setTimeout(() => setCopiedRequestJson(false), 2000);
+                                            })
+                                        }
+                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
+                                    >
+                                        {copiedRequestJson ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
+                                        {copiedRequestJson ? 'Copied' : 'Copy JSON'}
+                                    </button>
+                                    <button
+                                        id="download-license-request-btn"
+                                        type="button"
+                                        onClick={handleDownloadRequestJson}
+                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600/15 hover:bg-blue-600/25 border border-blue-500/30 text-xs font-medium text-blue-500 dark:text-blue-400 transition-colors"
+                                    >
+                                        <Download size={14} />
+                                        Download JSON
+                                    </button>
+                                </div>
+                            </div>
+                            <pre
+                                id="license-request-payload"
+                                className="rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-3.5 text-xs font-mono text-slate-800 dark:text-slate-200 overflow-x-auto max-h-48 select-all"
+                            >
+                                {licenseRequestPayload}
+                            </pre>
+                        </div>
+                    )}
+
                     {/* Current License Details */}
                     <div className="bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm">
                         <div className="flex items-center justify-between gap-4 mb-4">
@@ -395,7 +517,138 @@ const SystemLicensePage = () => {
                                 </div>
                             </>
                         )}
+
+                        {statusData?.licenses?.length > 0 && (
+                            <div className="mt-5 pt-5 border-t border-slate-200 dark:border-slate-800 space-y-3">
+                                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                    Active License Files ({statusData.licenses.length})
+                                </h3>
+                                {statusData.licenses.map((lic) => (
+                                    <div
+                                        key={lic.id}
+                                        className="rounded-xl bg-slate-50 dark:bg-slate-950/50 border border-slate-200/80 dark:border-slate-800 p-4 flex flex-col gap-3"
+                                    >
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <div className="flex items-center gap-2.5">
+                                                <span className="font-mono text-xs font-bold text-slate-900 dark:text-white">
+                                                    {lic.license_id}
+                                                </span>
+                                                <span className="text-xs text-slate-500 dark:text-slate-400">
+                                                    {lic.customer_name} &bull; {lic.licensed_vcpu} vCPU &bull; Expires {formatDate(lic.expires_at)}
+                                                </span>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => handleDeleteLicenseById(lic.id)}
+                                                disabled={deleting}
+                                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-red-500/30 hover:bg-red-500/10 text-red-500 dark:text-red-400 text-xs font-medium transition-colors disabled:opacity-50"
+                                            >
+                                                <Trash2 size={12} />
+                                                Remove
+                                            </button>
+                                        </div>
+                                        {lic.clusters?.length > 0 && (
+                                            <div className="flex flex-wrap gap-2">
+                                                {lic.clusters.map((alloc, idx) => (
+                                                    <span
+                                                        key={`${lic.id}-${alloc.cluster_id}-${idx}`}
+                                                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-200/60 dark:bg-slate-900 border border-slate-300/70 dark:border-slate-800 text-xs text-slate-700 dark:text-slate-300"
+                                                    >
+                                                        <span className="font-mono">{alloc.cluster_id}</span>
+                                                        <span className="text-slate-400">&bull;</span>
+                                                        <span className="capitalize">{alloc.environment.replace('_', ' ')}</span>
+                                                        <span className="text-slate-400">&bull;</span>
+                                                        <span className="font-semibold">{alloc.licensed_vcpu} vCPU</span>
+                                                    </span>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+                                ))}
+                            </div>
+                        )}
                     </div>
+
+                    {/* Managed Kubernetes Clusters & Cluster IDs */}
+                    {statusData?.managed_clusters?.length > 0 && (
+                        <div
+                            id="license-managed-clusters-card"
+                            className="bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm"
+                        >
+                            <h2 className="text-base font-semibold text-slate-900 dark:text-white mb-4 flex items-center gap-2">
+                                <Server size={18} className="text-blue-500" />
+                                Managed Kubernetes Clusters
+                            </h2>
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-left text-sm">
+                                    <thead>
+                                        <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 uppercase">
+                                            <th className="py-2.5 pr-4">Cluster</th>
+                                            <th className="py-2.5 pr-4">Environment</th>
+                                            <th className="py-2.5 pr-4">Cluster ID (kube-system UID)</th>
+                                            <th className="py-2.5 pr-4">vCPU (Used / Licensed)</th>
+                                            <th className="py-2.5">Compliance</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800/70">
+                                        {statusData.managed_clusters.map((cl) => {
+                                            const badgeMap = {
+                                                compliant: 'bg-emerald-500/15 text-emerald-400',
+                                                over_capacity: 'bg-red-500/15 text-red-400',
+                                                environment_mismatch: 'bg-amber-500/15 text-amber-400',
+                                                unlicensed: 'bg-slate-500/15 text-slate-400',
+                                                uid_pending: 'bg-slate-500/15 text-slate-400',
+                                            };
+                                            const labelMap = {
+                                                compliant: 'Compliant',
+                                                over_capacity: 'Over Capacity',
+                                                environment_mismatch: 'Env Mismatch',
+                                                unlicensed: 'Unlicensed',
+                                                uid_pending: 'Sync Pending',
+                                            };
+                                            return (
+                                                <tr key={cl.id}>
+                                                    <td className="py-2.5 pr-4 font-medium text-slate-900 dark:text-white">
+                                                        {cl.title || cl.name}
+                                                    </td>
+                                                    <td className="py-2.5 pr-4 capitalize text-slate-600 dark:text-slate-300">
+                                                        {cl.environment.replace('_', ' ')}
+                                                    </td>
+                                                    <td className="py-2.5 pr-4">
+                                                        {cl.cluster_uid ? (
+                                                            <div className="inline-flex items-center gap-1.5">
+                                                                <code className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-mono text-slate-800 dark:text-slate-200 select-all">
+                                                                    {cl.cluster_uid}
+                                                                </code>
+                                                                <button
+                                                                    type="button"
+                                                                    aria-label={`Copy cluster ID for ${cl.name}`}
+                                                                    onClick={() => handleCopyText(cl.cluster_uid)}
+                                                                    className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-500"
+                                                                >
+                                                                    <Copy size={12} />
+                                                                </button>
+                                                            </div>
+                                                        ) : (
+                                                            <span className="text-xs text-slate-400">Sync cluster to detect UID</span>
+                                                        )}
+                                                    </td>
+                                                    <td className="py-2.5 pr-4 text-slate-700 dark:text-slate-300">
+                                                        {cl.cpu_total} / {cl.licensed_vcpu || 0} vCPU
+                                                    </td>
+                                                    <td className="py-2.5">
+                                                        <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${badgeMap[cl.compliance_status] || badgeMap.unlicensed}`}>
+                                                            {labelMap[cl.compliance_status] || cl.compliance_status}
+                                                        </span>
+                                                    </td>
+                                                </tr>
+                                            );
+                                        })}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    )}
 
                     {/* License Utilization by Environment */}
                     {utilization?.environments?.length > 0 && (
@@ -525,14 +778,17 @@ const SystemLicensePage = () => {
                                 >
                                     <Upload size={24} className="text-slate-400 mb-2" />
                                     <span className="text-sm font-medium text-slate-700 dark:text-slate-200">
-                                        {selectedFile ? selectedFile.name : 'Choose a signed .lic or .json license file'}
+                                        {selectedFiles.length > 0
+                                            ? selectedFiles.map((f) => f.name).join(', ')
+                                            : 'Choose one or more signed .lic or .json license files'}
                                     </span>
                                     <input
                                         id="license-file-input"
                                         type="file"
+                                        multiple
                                         accept=".lic,.json,application/json"
                                         className="hidden"
-                                        onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+                                        onChange={(e) => setSelectedFiles(Array.from(e.target.files || []))}
                                     />
                                 </label>
                             )}

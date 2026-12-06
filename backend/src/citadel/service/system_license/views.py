@@ -10,16 +10,27 @@ from sqlmodel import select
 
 from citadel.config import settings
 from citadel.fw.auth import User, get_current_user, get_superadmin
-from citadel.fw.auth.license_crypto import LicenseValidationError, verify_license_document
+from citadel.fw.auth.license_crypto import (
+    LicenseValidationError,
+    VerifiedLicense,
+    verify_license_document,
+)
 from citadel.fw.model import AsyncSession
-from citadel.service.k8s_cluster.model import K8sCluster, K8sClusterEnvironment, K8sClusterStatus
+from citadel.service.k8s_cluster.model import (
+    K8sCluster,
+    K8sClusterEnvironment,
+    K8sClusterStatus,
+)
 
 from .model import (
+    ClusterAllocationSchema,
+    ClusterComplianceItem,
     ClusterUtilizationItem,
     EnterpriseLicense,
     EnvironmentUtilizationItem,
     InstallationIdentity,
     LicenseHistoryItem,
+    LicenseItemResponse,
     LicenseStatusResponse,
     LicenseUtilizationResponse,
 )
@@ -48,42 +59,248 @@ async def get_effective_edition(
     session: AsyncSession,
     now: Optional[datetime] = None,
 ) -> str:
-    """Resolve effective edition from active uploaded license or settings.edition fallback.
-
-    - If an active enterprise license is uploaded and valid (or expired <= 30 days): 'enterprise'.
-    - If an uploaded license is invalid or expired > 30 days: 'community'.
-    - If no license has been uploaded: falls back to settings.edition.
-    """
+    """Resolve effective edition from active uploaded licenses or settings.edition fallback."""
     stmt = (
         select(EnterpriseLicense)
         .where(EnterpriseLicense.is_active == True)  # noqa: E712
         .order_by(EnterpriseLicense.id.desc())
-        .limit(1)
     )
-    record = (await session.exec(stmt)).first()
-    if not record:
+    records = (await session.exec(stmt)).all()
+    if not records:
         return settings.edition
 
     current_time = now or datetime.now(timezone.utc)
     inst_id = await get_or_create_installation_id(session)
+    for record in records:
+        try:
+            verified = verify_license_document(
+                record.raw_license,
+                expected_installation_id=inst_id,
+                now=current_time,
+            )
+        except LicenseValidationError:
+            continue
+
+        if verified.status in ("active", "expiring_soon"):
+            return "enterprise"
+        if verified.status == "expired" and (current_time - verified.expires_at) <= timedelta(
+            days=EXPIRED_FALLBACK_GRACE_DAYS
+        ):
+            return "enterprise"
+
+    return "community"
+
+
+def _verify_record_item(
+    record: EnterpriseLicense,
+    installation_id: str,
+) -> tuple[LicenseItemResponse, Optional[VerifiedLicense]]:
+    """Re-verify a persisted EnterpriseLicense record and build its LicenseItemResponse."""
     try:
         verified = verify_license_document(
             record.raw_license,
-            expected_installation_id=inst_id,
-            now=current_time,
+            expected_installation_id=installation_id,
         )
-    except LicenseValidationError:
-        return "community"
+        allocations = [
+            ClusterAllocationSchema(
+                cluster_id=c.cluster_id,
+                environment=c.environment,
+                licensed_vcpu=c.licensed_vcpu,
+            )
+            for c in verified.clusters
+        ]
+        return (
+            LicenseItemResponse(
+                id=record.id,
+                status=verified.status,
+                license_id=verified.license_id,
+                customer_name=verified.customer_name,
+                customer_email=verified.customer_email,
+                order_ref=verified.order_ref,
+                edition=verified.edition,
+                licensed_vcpu=verified.licensed_vcpu,
+                clusters=allocations,
+                issued_at=verified.issued_at,
+                not_before=verified.not_before,
+                expires_at=verified.expires_at,
+                days_remaining=verified.days_remaining,
+                uploaded_by=record.uploaded_by,
+                uploaded_at=record.created,
+            ),
+            verified,
+        )
+    except LicenseValidationError as exc:
+        allocations = [
+            ClusterAllocationSchema(**c)
+            for c in (record.clusters or [])
+            if isinstance(c, dict)
+        ]
+        return (
+            LicenseItemResponse(
+                id=record.id,
+                status="invalid",
+                license_id=record.license_id,
+                customer_name=record.customer_name,
+                customer_email=record.customer_email,
+                order_ref=record.order_ref,
+                edition=record.edition,
+                licensed_vcpu=record.licensed_vcpu,
+                clusters=allocations,
+                issued_at=record.issued_at,
+                not_before=record.not_before,
+                expires_at=record.expires_at,
+                uploaded_by=record.uploaded_by,
+                uploaded_at=record.created,
+                error=str(exc),
+            ),
+            None,
+        )
 
-    if verified.status in ("active", "expiring_soon"):
-        return "enterprise"
 
-    if verified.status == "expired":
-        if (current_time - verified.expires_at) > timedelta(days=EXPIRED_FALLBACK_GRACE_DAYS):
-            return "community"
-        return "enterprise"
+async def compute_cluster_compliance(
+    session: AsyncSession,
+    verified_licenses: list[VerifiedLicense],
+) -> list[ClusterComplianceItem]:
+    """Compute per-managed-cluster license compliance against all valid active licenses."""
+    clusters = (await session.exec(select(K8sCluster).order_by(K8sCluster.id.asc()))).all()
+    statuses = (await session.exec(select(K8sClusterStatus))).all()
+    status_by_cluster = {s.k8s_cluster_id: s for s in statuses}
 
-    return settings.edition
+    # Aggregate allocations by cluster_id across valid (non-expired) licenses
+    alloc_by_uid: dict[str, dict] = {}
+    for lic in verified_licenses:
+        if lic.status not in ("active", "expiring_soon"):
+            continue
+        for c in lic.clusters:
+            bucket = alloc_by_uid.setdefault(
+                c.cluster_id, {"vcpu": 0, "envs": set()}
+            )
+            bucket["vcpu"] += c.licensed_vcpu
+            bucket["envs"].add(c.environment)
+
+    result: list[ClusterComplianceItem] = []
+    for cl in clusters:
+        st = status_by_cluster.get(cl.id)
+        cluster_uid = st.cluster_uid if st else None
+        cpu_total = float(st.cpu_total) if st else 0.0
+        env_str = cl.environment.value if hasattr(cl.environment, "value") else str(cl.environment)
+
+        if not cluster_uid:
+            result.append(
+                ClusterComplianceItem(
+                    id=cl.id,
+                    name=cl.name,
+                    title=cl.title,
+                    environment=env_str,
+                    cluster_uid=None,
+                    cpu_total=cpu_total,
+                    compliance_status="uid_pending",
+                )
+            )
+            continue
+
+        alloc = alloc_by_uid.get(cluster_uid)
+        if not alloc:
+            result.append(
+                ClusterComplianceItem(
+                    id=cl.id,
+                    name=cl.name,
+                    title=cl.title,
+                    environment=env_str,
+                    cluster_uid=cluster_uid,
+                    cpu_total=cpu_total,
+                    compliance_status="unlicensed",
+                )
+            )
+            continue
+
+        licensed_vcpu = alloc["vcpu"]
+        licensed_envs = sorted(alloc["envs"])
+        if env_str not in alloc["envs"]:
+            comp_status = "environment_mismatch"
+        elif cpu_total > licensed_vcpu:
+            comp_status = "over_capacity"
+        else:
+            comp_status = "compliant"
+
+        result.append(
+            ClusterComplianceItem(
+                id=cl.id,
+                name=cl.name,
+                title=cl.title,
+                environment=env_str,
+                cluster_uid=cluster_uid,
+                cpu_total=cpu_total,
+                licensed_vcpu=licensed_vcpu,
+                licensed_environments=licensed_envs,
+                compliance_status=comp_status,
+            )
+        )
+    return result
+
+
+async def _build_aggregate_status(session: AsyncSession) -> LicenseStatusResponse:
+    """Build aggregate LicenseStatusResponse across all active uploaded licenses."""
+    inst_id = await get_or_create_installation_id(session)
+    effective_edition = await get_effective_edition(session)
+    stmt = (
+        select(EnterpriseLicense)
+        .where(EnterpriseLicense.is_active == True)  # noqa: E712
+        .order_by(EnterpriseLicense.id.desc())
+    )
+    records = (await session.exec(stmt)).all()
+
+    items: list[LicenseItemResponse] = []
+    verified_list: list[VerifiedLicense] = []
+    for rec in records:
+        item, ver = _verify_record_item(rec, inst_id)
+        items.append(item)
+        if ver is not None:
+            verified_list.append(ver)
+
+    managed_clusters = await compute_cluster_compliance(session, verified_list)
+
+    if not items:
+        return LicenseStatusResponse(
+            status="missing",
+            deployment_edition=effective_edition,
+            installation_id=inst_id,
+            managed_clusters=managed_clusters,
+        )
+
+    # Aggregate overall status priority: active > expiring_soon > not_yet_valid > expired > invalid
+    status_priority = {
+        "active": 0,
+        "expiring_soon": 1,
+        "not_yet_valid": 2,
+        "expired": 3,
+        "invalid": 4,
+    }
+    primary = min(items, key=lambda x: status_priority.get(x.status, 5))
+    all_clusters = [c for it in items for c in it.clusters]
+    total_vcpu = sum(it.licensed_vcpu for it in items if it.status in ("active", "expiring_soon"))
+
+    return LicenseStatusResponse(
+        status=primary.status,
+        deployment_edition=effective_edition,
+        installation_id=inst_id,
+        license_id=primary.license_id,
+        customer_name=primary.customer_name,
+        customer_email=primary.customer_email,
+        order_ref=primary.order_ref,
+        edition=primary.edition,
+        licensed_vcpu=total_vcpu or primary.licensed_vcpu,
+        clusters=all_clusters,
+        issued_at=primary.issued_at,
+        not_before=primary.not_before,
+        expires_at=primary.expires_at,
+        days_remaining=primary.days_remaining,
+        uploaded_by=primary.uploaded_by,
+        uploaded_at=primary.uploaded_at,
+        error=primary.error,
+        licenses=items,
+        managed_clusters=managed_clusters,
+    )
 
 
 async def _extract_raw_license(request: Request) -> str:
@@ -110,83 +327,13 @@ async def _extract_raw_license(request: Request) -> str:
     return body["license_content"]
 
 
-def _build_status_from_record(
-    record: EnterpriseLicense,
-    installation_id: str,
-    deployment_edition: Optional[str] = None,
-) -> LicenseStatusResponse:
-    """Re-verify a persisted EnterpriseLicense record and build its status response."""
-    effective_edition = deployment_edition or settings.edition
-    try:
-        verified = verify_license_document(
-            record.raw_license,
-            expected_installation_id=installation_id,
-        )
-        return LicenseStatusResponse(
-            status=verified.status,
-            deployment_edition=effective_edition,
-            installation_id=installation_id,
-            license_id=verified.license_id,
-            customer_name=verified.customer_name,
-            customer_email=verified.customer_email,
-            order_ref=verified.order_ref,
-            edition=verified.edition,
-            licensed_vcpu=verified.licensed_vcpu,
-            max_prod_clusters=verified.max_prod_clusters,
-            max_dev_clusters=verified.max_dev_clusters,
-            max_test_clusters=verified.max_test_clusters,
-            issued_at=verified.issued_at,
-            not_before=verified.not_before,
-            expires_at=verified.expires_at,
-            days_remaining=verified.days_remaining,
-            uploaded_by=record.uploaded_by,
-            uploaded_at=record.created,
-        )
-    except LicenseValidationError as exc:
-        return LicenseStatusResponse(
-            status="invalid",
-            deployment_edition=effective_edition,
-            installation_id=installation_id,
-            license_id=record.license_id,
-            customer_name=record.customer_name,
-            order_ref=record.order_ref,
-            edition=record.edition,
-            licensed_vcpu=record.licensed_vcpu,
-            issued_at=record.issued_at,
-            not_before=record.not_before,
-            expires_at=record.expires_at,
-            uploaded_by=record.uploaded_by,
-            uploaded_at=record.created,
-            error=str(exc),
-        )
-
-
 @router.get("", response_model=LicenseStatusResponse)
 async def get_license_status(
     session: AsyncSession,
     _user: User = Depends(get_current_user),
 ):
-    """Return the active enterprise license status, re-verifying its Ed25519 signature on read."""
-    stmt = (
-        select(EnterpriseLicense)
-        .where(EnterpriseLicense.is_active == True)  # noqa: E712
-        .order_by(EnterpriseLicense.id.desc())
-        .limit(1)
-    )
-    record = (await session.exec(stmt)).first()
-    inst_id = await get_or_create_installation_id(session)
-    effective_edition = await get_effective_edition(session)
-    if not record:
-        return LicenseStatusResponse(
-            status="missing",
-            deployment_edition=effective_edition,
-            installation_id=inst_id,
-        )
-    return _build_status_from_record(
-        record,
-        installation_id=inst_id,
-        deployment_edition=effective_edition,
-    )
+    """Return aggregate enterprise license status, active licenses, and cluster compliance."""
+    return await _build_aggregate_status(session)
 
 
 @router.post("", response_model=LicenseStatusResponse)
@@ -195,7 +342,7 @@ async def upload_or_renew_license(
     session: AsyncSession,
     admin: User = Depends(get_superadmin),
 ):
-    """Validate an Ed25519-signed enterprise license and activate it (replacing any prior active license)."""
+    """Validate an Ed25519-signed enterprise license and activate it (renewing if license_id matches)."""
     raw_content = await _extract_raw_license(request)
     inst_id = await get_or_create_installation_id(session)
     try:
@@ -209,10 +356,12 @@ async def upload_or_renew_license(
     if verified.status == "expired":
         raise HTTPException(status_code=400, detail="Cannot activate an expired license.")
 
-    # Deactivate existing active license(s) while preserving history
-    existing_stmt = select(EnterpriseLicense).where(EnterpriseLicense.is_active == True)  # noqa: E712
-    existing_records = (await session.exec(existing_stmt)).all()
-    for prev in existing_records:
+    # Deactivate prior active record(s) with the same license_id (renewal), keeping other licenses active
+    existing_stmt = select(EnterpriseLicense).where(
+        EnterpriseLicense.is_active == True,  # noqa: E712
+        EnterpriseLicense.license_id == verified.license_id,
+    )
+    for prev in (await session.exec(existing_stmt)).all():
         prev.is_active = False
         session.add(prev)
 
@@ -223,6 +372,14 @@ async def upload_or_renew_license(
         order_ref=verified.order_ref,
         edition=verified.edition,
         licensed_vcpu=verified.licensed_vcpu,
+        clusters=[
+            {
+                "cluster_id": c.cluster_id,
+                "environment": c.environment,
+                "licensed_vcpu": c.licensed_vcpu,
+            }
+            for c in verified.clusters
+        ],
         issued_at=verified.issued_at,
         not_before=verified.not_before,
         expires_at=verified.expires_at,
@@ -232,35 +389,36 @@ async def upload_or_renew_license(
     )
     session.add(new_record)
     await session.commit()
-    await session.refresh(new_record)
 
-    effective_edition = await get_effective_edition(session)
-    return _build_status_from_record(
-        new_record,
-        installation_id=inst_id,
-        deployment_edition=effective_edition,
-    )
+    return await _build_aggregate_status(session)
 
 
 @router.delete("", response_model=LicenseStatusResponse)
-async def delete_active_license(
+async def delete_all_active_licenses(
     session: AsyncSession,
     _admin: User = Depends(get_superadmin),
 ):
-    """Delete the active uploaded enterprise license and revert to configured edition."""
+    """Delete all active uploaded enterprise licenses and revert to configured edition."""
     stmt = select(EnterpriseLicense).where(EnterpriseLicense.is_active == True)  # noqa: E712
-    active_records = (await session.exec(stmt)).all()
-    for rec in active_records:
+    for rec in (await session.exec(stmt)).all():
         await session.delete(rec)
     await session.commit()
+    return await _build_aggregate_status(session)
 
-    inst_id = await get_or_create_installation_id(session)
-    effective_edition = await get_effective_edition(session)
-    return LicenseStatusResponse(
-        status="missing",
-        deployment_edition=effective_edition,
-        installation_id=inst_id,
-    )
+
+@router.delete("/{record_id}", response_model=LicenseStatusResponse)
+async def delete_license_by_id(
+    record_id: int,
+    session: AsyncSession,
+    _admin: User = Depends(get_superadmin),
+):
+    """Delete a specific uploaded enterprise license record by ID."""
+    record = await session.get(EnterpriseLicense, record_id)
+    if not record:
+        raise HTTPException(status_code=404, detail="License record not found.")
+    await session.delete(record)
+    await session.commit()
+    return await _build_aggregate_status(session)
 
 
 @router.get("/history", response_model=list[LicenseHistoryItem])
@@ -279,6 +437,11 @@ async def get_license_history(
             order_ref=rec.order_ref,
             edition=rec.edition,
             licensed_vcpu=rec.licensed_vcpu,
+            clusters=[
+                ClusterAllocationSchema(**c)
+                for c in (rec.clusters or [])
+                if isinstance(c, dict)
+            ],
             not_before=rec.not_before,
             expires_at=rec.expires_at,
             uploaded_by=rec.uploaded_by,
@@ -306,10 +469,9 @@ async def get_license_utilization(
         select(EnterpriseLicense)
         .where(EnterpriseLicense.is_active == True)  # noqa: E712
         .order_by(EnterpriseLicense.id.desc())
-        .limit(1)
     )
-    record = (await session.exec(stmt)).first()
-    licensed_vcpu = record.licensed_vcpu if record else None
+    records = (await session.exec(stmt)).all()
+    licensed_vcpu = sum(r.licensed_vcpu for r in records) if records else None
 
     clusters = (await session.exec(select(K8sCluster).order_by(K8sCluster.id.asc()))).all()
     statuses = (await session.exec(select(K8sClusterStatus))).all()

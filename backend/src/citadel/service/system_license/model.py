@@ -2,11 +2,12 @@
 # SPDX-License-Identifier: AGPLv3+
 
 from datetime import datetime
-from typing import Optional
+from typing import Any, Optional
 
 from pydantic import BaseModel
-from sqlalchemy import DateTime, Text
-from sqlmodel import Field
+from sqlalchemy import DateTime, Text, text
+from sqlalchemy_utils import JSONType
+from sqlmodel import Column, Field
 
 from citadel.fw.model import Base
 
@@ -30,6 +31,10 @@ class EnterpriseLicense(Base, table=True):
     order_ref: Optional[str] = Field(default=None, nullable=True)
     edition: str = Field(default="enterprise")
     licensed_vcpu: int
+    clusters: list[dict[str, Any]] = Field(
+        default_factory=list,
+        sa_column=Column(JSONType(), nullable=False, server_default=text("'[]'")),
+    )
     issued_at: datetime = Field(sa_type=DateTime(timezone=True))
     not_before: datetime = Field(sa_type=DateTime(timezone=True))
     expires_at: datetime = Field(sa_type=DateTime(timezone=True))
@@ -38,8 +43,51 @@ class EnterpriseLicense(Base, table=True):
     is_active: bool = Field(default=True, index=True)
 
 
+class ClusterAllocationSchema(BaseModel):
+    """Cluster vCPU and environment allocation inside a license."""
+
+    cluster_id: str
+    environment: str
+    licensed_vcpu: int
+
+
+class ClusterComplianceItem(BaseModel):
+    """Compliance summary for a managed Kubernetes cluster against active licenses."""
+
+    id: int
+    name: str
+    title: Optional[str] = None
+    environment: str
+    cluster_uid: Optional[str] = None
+    cpu_total: float = 0.0
+    licensed_vcpu: int = 0
+    licensed_environments: list[str] = []
+    compliance_status: str  # "compliant" | "over_capacity" | "environment_mismatch" | "unlicensed" | "uid_pending"
+
+
+class LicenseItemResponse(BaseModel):
+    """Verified status and metadata for an individual active license."""
+
+    id: int
+    status: str
+    license_id: str
+    customer_name: str
+    customer_email: Optional[str] = None
+    order_ref: Optional[str] = None
+    edition: str
+    licensed_vcpu: int
+    clusters: list[ClusterAllocationSchema] = []
+    issued_at: datetime
+    not_before: datetime
+    expires_at: datetime
+    days_remaining: Optional[int] = None
+    uploaded_by: Optional[str] = None
+    uploaded_at: datetime
+    error: Optional[str] = None
+
+
 class LicenseStatusResponse(BaseModel):
-    """Current enterprise license verification status and metadata."""
+    """Aggregate enterprise license verification status, active licenses, and cluster compliance."""
 
     status: str  # "active" | "expiring_soon" | "expired" | "not_yet_valid" | "invalid" | "missing"
     deployment_edition: str
@@ -50,9 +98,7 @@ class LicenseStatusResponse(BaseModel):
     order_ref: Optional[str] = None
     edition: Optional[str] = None
     licensed_vcpu: Optional[int] = None
-    max_prod_clusters: Optional[int] = None
-    max_dev_clusters: Optional[int] = None
-    max_test_clusters: Optional[int] = None
+    clusters: list[ClusterAllocationSchema] = []
     issued_at: Optional[datetime] = None
     not_before: Optional[datetime] = None
     expires_at: Optional[datetime] = None
@@ -60,6 +106,8 @@ class LicenseStatusResponse(BaseModel):
     uploaded_by: Optional[str] = None
     uploaded_at: Optional[datetime] = None
     error: Optional[str] = None
+    licenses: list[LicenseItemResponse] = []
+    managed_clusters: list[ClusterComplianceItem] = []
 
 
 class LicenseHistoryItem(BaseModel):
@@ -71,6 +119,7 @@ class LicenseHistoryItem(BaseModel):
     order_ref: Optional[str] = None
     edition: str
     licensed_vcpu: int
+    clusters: list[ClusterAllocationSchema] = []
     not_before: datetime
     expires_at: datetime
     uploaded_by: Optional[str] = None
