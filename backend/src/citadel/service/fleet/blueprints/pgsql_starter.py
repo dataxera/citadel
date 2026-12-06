@@ -37,6 +37,7 @@ PGSQL_STARTER = BlueprintDefinition(
                     "cpu_limit": 1.0,
                     "mem_request": 0.5,
                     "mem_limit": 1.0,
+                    "enable_loadbalancer": True,
                 },
                 "standard": {
                     "instances": 3,
@@ -45,6 +46,7 @@ PGSQL_STARTER = BlueprintDefinition(
                     "cpu_limit": 2.0,
                     "mem_request": 1.0,
                     "mem_limit": 2.0,
+                    "enable_loadbalancer": True,
                 },
             },
             fk_wiring={},
