@@ -394,3 +394,147 @@ async def test_decommission_clears_stuck_appproject_finalizers(client: TestClien
     assert patched_appprojects == [
         (project["name"], "argocd", {"metadata": {"finalizers": None}})
     ]
+
+
+@pytest.mark.asyncio
+async def test_decommission_and_delete_project_blocked_by_undeleted_platform_service(
+    client: TestClient,
+):
+    """Decommissioning and deleting a project are blocked while an inactive platform service still exists."""
+    cluster, project = _create_cluster_and_project(client, "undeleted-plat")
+
+    engine = get_engine()
+    async with AsyncSession(engine) as session:
+        session.add(K8sClusterStatus(k8s_cluster_id=cluster["id"], status="online"))
+        await session.commit()
+
+    headers_p = {"X-Project-ID": str(project["id"])}
+    plat_resp = client.post(
+        "/api/v1/platform/pgsql",
+        json={
+            "name": "pg-undeleted",
+            "title": "PG Undeleted",
+            "instances": 1,
+            "project_id": project["id"],
+        },
+        headers=headers_p,
+    )
+    assert plat_resp.status_code == 200, plat_resp.json()
+    plat = plat_resp.json()["data"]
+
+    # Decommissioning must be blocked even though the platform service is not active
+    decomm_resp = client.post(
+        f"/api/v1/projects/{project['id']}/_decommission",
+        headers={"X-RESOURCE-NAME": project["name"]},
+    )
+    assert decomm_resp.status_code == 422
+    assert "must be deleted first" in str(decomm_resp.json()["detail"]).lower()
+
+    # Deleting the project must also be blocked
+    del_resp = client.delete(
+        f"/api/v1/projects/{project['id']}",
+        headers={"X-RESOURCE-NAME": project["name"]},
+    )
+    assert del_resp.status_code == 422
+
+    # Once the platform service is deleted, decommission and delete both succeed
+    del_plat_resp = client.delete(
+        f"/api/v1/platform/pgsql/{plat['id']}",
+        headers={"X-RESOURCE-NAME": plat["name"], **headers_p},
+    )
+    assert del_plat_resp.status_code == 200, del_plat_resp.json()
+
+    mock_dynamic_client = MagicMock()
+    res_mock = MagicMock()
+    res_mock.namespaced = True
+    mock_dynamic_client.resources.get.return_value = res_mock
+
+    with (
+        patch("kubernetes.config.load_incluster_config"),
+        patch("kubernetes.client.ApiClient"),
+        patch("kubernetes.dynamic.DynamicClient", return_value=mock_dynamic_client),
+    ):
+        decomm_after = client.post(
+            f"/api/v1/projects/{project['id']}/_decommission",
+            headers={"X-RESOURCE-NAME": project["name"]},
+        )
+        assert decomm_after.status_code == 200, decomm_after.json()
+
+    del_after = client.delete(
+        f"/api/v1/projects/{project['id']}",
+        headers={"X-RESOURCE-NAME": project["name"]},
+    )
+    assert del_after.status_code == 200, del_after.json()
+
+
+@pytest.mark.asyncio
+async def test_decommission_and_delete_project_blocked_by_project_local_user(
+    client: TestClient,
+):
+    """Decommissioning and deleting a project are blocked while a project local user still exists."""
+    cluster, project = _create_cluster_and_project(client, "local-user")
+
+    engine = get_engine()
+    async with AsyncSession(engine) as session:
+        session.add(K8sClusterStatus(k8s_cluster_id=cluster["id"], status="online"))
+        await session.commit()
+
+    headers_p = {"X-Project-ID": str(project["id"])}
+    user_resp = client.post(
+        "/api/v1/project-local-users",
+        json={
+            "username": "proj-user-1",
+            "email": "proj-user-1@example.com",
+            "password": "Password123!",
+            "password_confirm": "Password123!",
+            "project_id": project["id"],
+        },
+        headers=headers_p,
+    )
+    assert user_resp.status_code == 200, user_resp.json()
+    local_user = user_resp.json()["data"]
+
+    # Decommissioning must be blocked
+    decomm_resp = client.post(
+        f"/api/v1/projects/{project['id']}/_decommission",
+        headers={"X-RESOURCE-NAME": project["name"]},
+    )
+    assert decomm_resp.status_code == 422
+    assert "must be deleted first" in str(decomm_resp.json()["detail"]).lower()
+
+    # Deleting must be blocked
+    del_resp = client.delete(
+        f"/api/v1/projects/{project['id']}",
+        headers={"X-RESOURCE-NAME": project["name"]},
+    )
+    assert del_resp.status_code == 422
+    assert "must be deleted first" in str(del_resp.json()["detail"]).lower()
+
+    # Once the local user is deleted, decommission and delete both succeed
+    del_user_resp = client.delete(
+        f"/api/v1/project-local-users/{local_user['id']}",
+        headers={"X-RESOURCE-NAME": local_user["username"], **headers_p},
+    )
+    assert del_user_resp.status_code == 200, del_user_resp.json()
+
+    mock_dynamic_client = MagicMock()
+    res_mock = MagicMock()
+    res_mock.namespaced = True
+    mock_dynamic_client.resources.get.return_value = res_mock
+
+    with (
+        patch("kubernetes.config.load_incluster_config"),
+        patch("kubernetes.client.ApiClient"),
+        patch("kubernetes.dynamic.DynamicClient", return_value=mock_dynamic_client),
+    ):
+        decomm_after = client.post(
+            f"/api/v1/projects/{project['id']}/_decommission",
+            headers={"X-RESOURCE-NAME": project["name"]},
+        )
+        assert decomm_after.status_code == 200, decomm_after.json()
+
+    del_after = client.delete(
+        f"/api/v1/projects/{project['id']}",
+        headers={"X-RESOURCE-NAME": project["name"]},
+    )
+    assert del_after.status_code == 200, del_after.json()

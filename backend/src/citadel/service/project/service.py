@@ -4,8 +4,9 @@
 import logging
 from typing import Any
 
+import sqlalchemy as sa
 from sqlalchemy.orm.attributes import flag_modified
-from sqlmodel import select
+from sqlmodel import SQLModel, select
 from citadel.fw.exc import FieldValidationError, ModelValidationError
 from citadel.fw.model import ts_now
 from citadel.service import Service, after_create, before_create, before_delete, before_update
@@ -166,6 +167,42 @@ class ProjectService(Service[Project]):
                 active_services.append(f"'{plat.name}' ({plat_svc_cls.service_type()})")
         return active_services
 
+    async def _get_remaining_project_resources(self, model: Project) -> list[str]:
+        """Return descriptions of any remaining resources inside this project that have yet to be deleted."""
+        # Import inside method to avoid circular import with citadel.platform_service.base
+        from citadel.platform_service.base import PlatformService
+
+        remaining: list[str] = []
+        checked_tables: set[str] = set()
+
+        for plat_svc_cls in PlatformService._registered_services:
+            plat_cls = plat_svc_cls.model_class()
+            checked_tables.add(plat_cls.__tablename__)
+            stmt = select(plat_cls).where(plat_cls.project_id == model.id)
+            res = await self.session.exec(stmt)
+            for plat in res.all():
+                remaining.append(f"'{plat.name}' ({plat_svc_cls.service_type()})")
+
+        for table in SQLModel.metadata.tables.values():
+            if table.name in checked_tables or table.name == Project.__tablename__:
+                continue
+            for col in table.columns:
+                if any(
+                    fk.column.table.name == Project.__tablename__
+                    for fk in col.foreign_keys
+                ):
+                    count_stmt = (
+                        sa.select(sa.func.count())
+                        .select_from(table)
+                        .where(col == model.id)
+                    )
+                    count = await self.session.scalar(count_stmt) or 0
+                    if count:
+                        remaining.append(f"{table.name} ({count})")
+                    break
+
+        return remaining
+
     def _mark_decommissioned(self, model: Project) -> None:
         """Update project sync_state to mark integrations as decommissioned."""
         model.sync_state = {
@@ -183,6 +220,16 @@ class ProjectService(Service[Project]):
                 message=(
                     f"Cannot decommission project '{model.name}': active platform service(s) "
                     f"{names_str} must be decommissioned first."
+                )
+            )
+
+        remaining_resources = await self._get_remaining_project_resources(model)
+        if remaining_resources and not force:
+            resources_str = ", ".join(remaining_resources)
+            raise ModelValidationError(
+                message=(
+                    f"Cannot decommission project '{model.name}': project still contains "
+                    f"resource(s) {resources_str} that must be deleted first."
                 )
             )
 
@@ -272,6 +319,16 @@ class ProjectService(Service[Project]):
                 message=(
                     f"Cannot delete {model.title}: active platform service(s) "
                     f"{names_str} must be decommissioned first."
+                )
+            )
+
+        remaining_resources = await self._get_remaining_project_resources(model)
+        if remaining_resources:
+            resources_str = ", ".join(remaining_resources)
+            raise ModelValidationError(
+                message=(
+                    f"Cannot delete {model.title}: project still contains "
+                    f"resource(s) {resources_str} that must be deleted first."
                 )
             )
 
