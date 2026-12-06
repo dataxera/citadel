@@ -3,22 +3,22 @@
 
 from .models import BlueprintDefinition, BlueprintResourceEstimate, BlueprintStep
 
-BATCH_WORKFLOW_STARTER = BlueprintDefinition(
-    id="batch-workflow-starter",
+BATCH_ORCHESTRATION = BlueprintDefinition(
+    id="batch-orchestration",
     title="Batch Workflow Orchestration",
     description="Managed Apache Airflow paired with a dedicated CloudNativePG PostgreSQL metadata database for scheduling and orchestrating batch pipelines.",
     category="Orchestration",
     recommended=False,
     estimated_resources={
         "dev": BlueprintResourceEstimate(
-            cpu="0.75–3 vCPU",
-            ram="2.5–5 GiB",
-            summary="Dedicated PostgreSQL (1 instance) + Apache Airflow",
+            cpu="1.75–7 vCPU",
+            ram="6.5–13 GiB",
+            summary="Dedicated PostgreSQL (1 instance, 10Gi) + Apache Airflow (3 pods)",
         ),
         "standard": BlueprintResourceEstimate(
-            cpu="1.5–6 vCPU",
-            ram="5–10 GiB",
-            summary="HA PostgreSQL (3 instances) + scaled Apache Airflow",
+            cpu="4.5–18 vCPU",
+            ram="15–30 GiB",
+            summary="HA PostgreSQL (3 instances, 150Gi total) + scaled Apache Airflow (3 pods)",
         ),
     },
     steps=[
@@ -32,7 +32,7 @@ BATCH_WORKFLOW_STARTER = BlueprintDefinition(
             presets={
                 "dev": {
                     "instances": 1,
-                    "storage_size": "5Gi",
+                    "storage_size": "10Gi",
                     "cpu_request": 0.25,
                     "cpu_limit": 1.0,
                     "mem_request": 0.5,
@@ -40,7 +40,7 @@ BATCH_WORKFLOW_STARTER = BlueprintDefinition(
                 },
                 "standard": {
                     "instances": 3,
-                    "storage_size": "20Gi",
+                    "storage_size": "50Gi",
                     "cpu_request": 0.5,
                     "cpu_limit": 2.0,
                     "mem_request": 1.0,

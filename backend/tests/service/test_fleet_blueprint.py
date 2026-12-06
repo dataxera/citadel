@@ -49,15 +49,15 @@ def test_list_blueprints(client: TestClient):
 
     ids = {bp["id"] for bp in data}
     assert {
-        "pgsql-starter",
-        "lakehouse-starter",
-        "doris-warehouse",
-        "streaming-starter",
-        "batch-workflow-starter",
-        "data-engineering-starter",
+        "managed-postgresql",
+        "sql-lakehouse",
+        "analytical-warehouse",
+        "realtime-streaming",
+        "batch-orchestration",
+        "data-engineering",
     } <= ids
 
-    lakehouse = next(bp for bp in data if bp["id"] == "lakehouse-starter")
+    lakehouse = next(bp for bp in data if bp["id"] == "sql-lakehouse")
     assert [s["step_key"] for s in lakehouse["steps"]] == [
         "pgsql_hms",
         "hms",
@@ -69,17 +69,17 @@ def test_list_blueprints(client: TestClient):
     assert "standard" in lakehouse["estimated_resources"]
     assert lakehouse["requires_s3_storage"] is True
 
-    pgsql = next(bp for bp in data if bp["id"] == "pgsql-starter")
+    pgsql = next(bp for bp in data if bp["id"] == "managed-postgresql")
     assert pgsql["requires_s3_storage"] is False
     assert pgsql["requires_git_repo"] is False
     assert pgsql["recommended"] is False
     assert pgsql["steps"][0]["presets"]["dev"]["enable_loadbalancer"] is True
     assert pgsql["steps"][0]["presets"]["standard"]["enable_loadbalancer"] is True
 
-    data_eng = next(bp for bp in data if bp["id"] == "data-engineering-starter")
+    data_eng = next(bp for bp in data if bp["id"] == "data-engineering")
     assert data_eng["recommended"] is True
     assert data_eng["requires_git_repo"] is True
-    assert data[0]["id"] == "data-engineering-starter"
+    assert data[0]["id"] == "data-engineering"
 
 
 def test_blueprints_never_share_postgresql_across_metadata_services(client: TestClient):
@@ -106,7 +106,7 @@ def test_provision_blueprint_pgsql_starter_no_deploy(
     resp = client.post(
         "/api/v1/fleet/_provision-blueprint",
         json={
-            "blueprint_id": "pgsql-starter",
+            "blueprint_id": "managed-postgresql",
             "project_id": test_project["id"],
             "name_prefix": "demo",
             "size_preset": "dev",
@@ -127,7 +127,7 @@ def test_provision_blueprint_pgsql_starter_no_deploy(
         ).one()
         assert pg.project_id == test_project["id"]
         assert pg.instances == 1
-        assert pg.storage_size == "5Gi"
+        assert pg.storage_size == "10Gi"
         assert pg.enable_loadbalancer is True
 
 
@@ -142,7 +142,7 @@ def test_provision_blueprint_lakehouse_wires_fks_and_deploys(
         resp = client.post(
             "/api/v1/fleet/_provision-blueprint",
             json={
-                "blueprint_id": "lakehouse-starter",
+                "blueprint_id": "sql-lakehouse",
                 "project_id": test_project["id"],
                 "name_prefix": "lh",
                 "size_preset": "dev",
@@ -198,7 +198,7 @@ def test_provision_blueprint_lakehouse_requires_s3_storage(
     resp = client.post(
         "/api/v1/fleet/_provision-blueprint",
         json={
-            "blueprint_id": "lakehouse-starter",
+            "blueprint_id": "sql-lakehouse",
             "project_id": test_project["id"],
             "name_prefix": "nos3",
             "size_preset": "dev",
@@ -215,7 +215,7 @@ def test_provision_blueprint_lakehouse_missing_s3_storage(
     resp = client.post(
         "/api/v1/fleet/_provision-blueprint",
         json={
-            "blueprint_id": "lakehouse-starter",
+            "blueprint_id": "sql-lakehouse",
             "project_id": test_project["id"],
             "name_prefix": "bads3",
             "size_preset": "dev",
@@ -246,7 +246,7 @@ def test_provision_blueprint_missing_project(client: TestClient):
     resp = client.post(
         "/api/v1/fleet/_provision-blueprint",
         json={
-            "blueprint_id": "pgsql-starter",
+            "blueprint_id": "managed-postgresql",
             "project_id": 999999,
             "name_prefix": "demo",
             "size_preset": "dev",
@@ -269,7 +269,7 @@ def test_provision_blueprint_rollback_on_failure(
             client.post(
                 "/api/v1/fleet/_provision-blueprint",
                 json={
-                    "blueprint_id": "lakehouse-starter",
+                    "blueprint_id": "sql-lakehouse",
                     "project_id": test_project["id"],
                     "name_prefix": "failtest",
                     "size_preset": "dev",
@@ -299,7 +299,7 @@ def test_provision_blueprint_name_conflict_returns_409(
     resp = client.post(
         "/api/v1/fleet/_provision-blueprint",
         json={
-            "blueprint_id": "lakehouse-starter",
+            "blueprint_id": "sql-lakehouse",
             "project_id": test_project["id"],
             "name_prefix": "taken",
             "size_preset": "dev",
@@ -320,7 +320,7 @@ def test_provision_blueprint_ignores_mismatched_x_project_id_header(
         "/api/v1/fleet/_provision-blueprint",
         headers={"X-Project-ID": str(mismatched_header_project_id)},
         json={
-            "blueprint_id": "pgsql-starter",
+            "blueprint_id": "managed-postgresql",
             "project_id": test_project["id"],
             "name_prefix": "hdrtest",
             "size_preset": "dev",
@@ -351,7 +351,7 @@ def test_provision_blueprint_with_step_overrides(
     resp = client.post(
         "/api/v1/fleet/_provision-blueprint",
         json={
-            "blueprint_id": "lakehouse-starter",
+            "blueprint_id": "sql-lakehouse",
             "project_id": test_project["id"],
             "name_prefix": "ovr",
             "size_preset": "dev",
@@ -404,7 +404,7 @@ def test_provision_blueprint_step_overrides_ignores_non_resource_fields(
     resp = client.post(
         "/api/v1/fleet/_provision-blueprint",
         json={
-            "blueprint_id": "pgsql-starter",
+            "blueprint_id": "managed-postgresql",
             "project_id": test_project["id"],
             "name_prefix": "ovrsafe",
             "size_preset": "dev",
@@ -436,7 +436,7 @@ def test_provision_blueprint_batch_workflow_wires_fks(
     resp = client.post(
         "/api/v1/fleet/_provision-blueprint",
         json={
-            "blueprint_id": "batch-workflow-starter",
+            "blueprint_id": "batch-orchestration",
             "project_id": test_project["id"],
             "name_prefix": "wf",
             "size_preset": "dev",
@@ -482,7 +482,7 @@ def test_provision_blueprint_data_engineering_wires_fks(
     resp = client.post(
         "/api/v1/fleet/_provision-blueprint",
         json={
-            "blueprint_id": "data-engineering-starter",
+            "blueprint_id": "data-engineering",
             "project_id": test_project["id"],
             "name_prefix": "de",
             "size_preset": "dev",
@@ -535,7 +535,7 @@ def test_provision_blueprint_data_engineering_requires_git_repo(
     resp = client.post(
         "/api/v1/fleet/_provision-blueprint",
         json={
-            "blueprint_id": "data-engineering-starter",
+            "blueprint_id": "data-engineering",
             "project_id": test_project["id"],
             "name_prefix": "denogit",
             "size_preset": "dev",
@@ -552,7 +552,7 @@ def test_provision_blueprint_data_engineering_missing_git_repo_returns_404(
     resp = client.post(
         "/api/v1/fleet/_provision-blueprint",
         json={
-            "blueprint_id": "data-engineering-starter",
+            "blueprint_id": "data-engineering",
             "project_id": test_project["id"],
             "name_prefix": "debadgit",
             "size_preset": "dev",
@@ -561,3 +561,54 @@ def test_provision_blueprint_data_engineering_missing_git_repo_returns_404(
         },
     )
     assert resp.status_code == 404, resp.text
+
+
+def _parse_gi(val: str) -> int:
+    """Parse a Kubernetes Gi storage string (e.g. '200Gi') into an integer."""
+    assert val.endswith("Gi"), f"Expected Gi suffix, got {val}"
+    return int(val[:-2])
+
+
+def test_blueprint_presets_explicit_resources_and_sizing_baselines(client: TestClient):
+    """Ensure all blueprints define explicit CPU/RAM presets and sane dev/standard sizing."""
+    resp = client.get("/api/v1/fleet/_blueprints")
+    assert resp.status_code == 200
+    for bp in resp.json()["data"]:
+        for preset_name in ("dev", "standard"):
+            for step in bp["steps"]:
+                preset = step["presets"][preset_name]
+                if step["service_key"] == "doris":
+                    for prefix in ("fe_", "be_"):
+                        for field in ("cpu_request", "cpu_limit", "mem_request", "mem_limit"):
+                            assert f"{prefix}{field}" in preset, (
+                                f"{bp['id']}.{step['step_key']}.{preset_name} missing {prefix}{field}"
+                            )
+                else:
+                    for field in ("cpu_request", "cpu_limit", "mem_request", "mem_limit"):
+                        assert field in preset, (
+                            f"{bp['id']}.{step['step_key']}.{preset_name} missing {field}"
+                        )
+
+                # Verify dev 3-developer stability baselines
+                if preset_name == "dev":
+                    if step["service_key"] == "doris":
+                        assert preset["fe_mem_limit"] >= 4.0
+                        assert preset["be_mem_limit"] >= 4.0
+                        assert _parse_gi(preset["be_storage_size"]) >= 30
+                    elif step["service_key"] in ("trino", "nifi"):
+                        assert preset["mem_limit"] >= 4.0
+                    elif step["service_key"] == "pgsql":
+                        assert _parse_gi(preset["storage_size"]) >= 10
+
+                # Verify standard 1-year small-org baselines
+                if preset_name == "standard":
+                    if step["service_key"] == "doris":
+                        assert _parse_gi(preset["fe_storage_size"]) >= 20
+                        assert _parse_gi(preset["be_storage_size"]) >= 200
+                        assert preset["be_mem_limit"] >= 8.0
+                    elif step["service_key"] in ("kafka", "nifi"):
+                        assert _parse_gi(preset["storage_size"]) >= 100
+                    elif step["service_key"] == "trino":
+                        assert preset["mem_limit"] >= 8.0
+                    elif step["service_key"] == "pgsql":
+                        assert _parse_gi(preset["storage_size"]) >= 20

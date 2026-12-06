@@ -1,23 +1,23 @@
 # SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 # SPDX-License-Identifier: AGPLv3+
 
-from .batch_workflow_starter import BATCH_WORKFLOW_STARTER
-from .data_engineering_starter import DATA_ENGINEERING_STARTER
-from .doris_warehouse import DORIS_WAREHOUSE
-from .lakehouse_starter import LAKEHOUSE_STARTER
+from .analytical_warehouse import ANALYTICAL_WAREHOUSE
+from .batch_orchestration import BATCH_ORCHESTRATION
+from .data_engineering import DATA_ENGINEERING
+from .managed_postgresql import MANAGED_POSTGRESQL
 from .models import BlueprintDefinition, BlueprintResourceEstimate, BlueprintStep
-from .pgsql_starter import PGSQL_STARTER
-from .streaming_starter import STREAMING_STARTER
+from .realtime_streaming import REALTIME_STREAMING
+from .sql_lakehouse import SQL_LAKEHOUSE
 
 BLUEPRINT_CATALOG: dict[str, BlueprintDefinition] = {
     bp.id: bp
     for bp in (
-        DATA_ENGINEERING_STARTER,
-        PGSQL_STARTER,
-        LAKEHOUSE_STARTER,
-        DORIS_WAREHOUSE,
-        STREAMING_STARTER,
-        BATCH_WORKFLOW_STARTER,
+        DATA_ENGINEERING,
+        MANAGED_POSTGRESQL,
+        SQL_LAKEHOUSE,
+        ANALYTICAL_WAREHOUSE,
+        REALTIME_STREAMING,
+        BATCH_ORCHESTRATION,
     )
 }
 

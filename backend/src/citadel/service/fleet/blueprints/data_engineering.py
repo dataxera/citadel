@@ -3,23 +3,23 @@
 
 from .models import BlueprintDefinition, BlueprintResourceEstimate, BlueprintStep
 
-DATA_ENGINEERING_STARTER = BlueprintDefinition(
-    id="data-engineering-starter",
-    title="Data Engineering Stack",
-    description="End-to-end batch ELT and analytics stack combining Apache Airflow, Apache Doris, Apache Superset, and dedicated PostgreSQL metadata databases.",
+DATA_ENGINEERING = BlueprintDefinition(
+    id="data-engineering",
+    title="Data Engineering Platform",
+    description="End-to-end batch ELT and analytics platform combining Apache Airflow, Apache Doris, Apache Superset, and dedicated PostgreSQL metadata databases.",
     category="Data Engineering",
     recommended=True,
     requires_git_repo=True,
     estimated_resources={
         "dev": BlueprintResourceEstimate(
-            cpu="2.5–10 vCPU",
-            ram="6–12 GiB",
-            summary="Airflow + Doris (1 FE + 1 BE) + Superset + dedicated PostgreSQLs",
+            cpu="4.5–16 vCPU",
+            ram="14–28 GiB",
+            summary="Airflow (3 pods) + Doris (1 FE + 1 BE) + Superset (2 pods) + dedicated PostgreSQLs (60Gi total)",
         ),
         "standard": BlueprintResourceEstimate(
-            cpu="5–22 vCPU",
-            ram="18–38 GiB",
-            summary="Scaled Airflow + Doris (3 FE + 3 BE) + Superset + HA PostgreSQLs",
+            cpu="17–46 vCPU",
+            ram="40–80 GiB",
+            summary="Scaled Airflow (3 pods) + Doris (3 FE + 3 BE) + Superset (2 pods) + HA PostgreSQLs (870Gi total)",
         ),
     },
     steps=[
@@ -33,7 +33,7 @@ DATA_ENGINEERING_STARTER = BlueprintDefinition(
             presets={
                 "dev": {
                     "instances": 1,
-                    "storage_size": "5Gi",
+                    "storage_size": "10Gi",
                     "cpu_request": 0.25,
                     "cpu_limit": 1.0,
                     "mem_request": 0.5,
@@ -41,7 +41,7 @@ DATA_ENGINEERING_STARTER = BlueprintDefinition(
                 },
                 "standard": {
                     "instances": 3,
-                    "storage_size": "20Gi",
+                    "storage_size": "50Gi",
                     "cpu_request": 0.5,
                     "cpu_limit": 2.0,
                     "mem_request": 1.0,
@@ -84,22 +84,30 @@ DATA_ENGINEERING_STARTER = BlueprintDefinition(
                 "dev": {
                     "fe_replicas": 1,
                     "be_replicas": 1,
-                    "fe_storage_size": "5Gi",
-                    "be_storage_size": "20Gi",
+                    "fe_storage_size": "10Gi",
+                    "be_storage_size": "30Gi",
                     "fe_cpu_request": 0.5,
                     "fe_cpu_limit": 2.0,
-                    "fe_mem_request": 1.0,
-                    "fe_mem_limit": 2.0,
-                    "be_cpu_request": 0.5,
+                    "fe_mem_request": 2.0,
+                    "fe_mem_limit": 4.0,
+                    "be_cpu_request": 1.0,
                     "be_cpu_limit": 2.0,
-                    "be_mem_request": 1.0,
-                    "be_mem_limit": 2.0,
+                    "be_mem_request": 2.0,
+                    "be_mem_limit": 4.0,
                 },
                 "standard": {
                     "fe_replicas": 3,
                     "be_replicas": 3,
-                    "fe_storage_size": "10Gi",
-                    "be_storage_size": "50Gi",
+                    "fe_storage_size": "20Gi",
+                    "be_storage_size": "200Gi",
+                    "fe_cpu_request": 1.0,
+                    "fe_cpu_limit": 2.0,
+                    "fe_mem_request": 2.0,
+                    "fe_mem_limit": 4.0,
+                    "be_cpu_request": 2.0,
+                    "be_cpu_limit": 4.0,
+                    "be_mem_request": 4.0,
+                    "be_mem_limit": 8.0,
                 },
             },
             fk_wiring={},
@@ -114,7 +122,7 @@ DATA_ENGINEERING_STARTER = BlueprintDefinition(
             presets={
                 "dev": {
                     "instances": 1,
-                    "storage_size": "5Gi",
+                    "storage_size": "10Gi",
                     "cpu_request": 0.25,
                     "cpu_limit": 1.0,
                     "mem_request": 0.5,
@@ -122,7 +130,11 @@ DATA_ENGINEERING_STARTER = BlueprintDefinition(
                 },
                 "standard": {
                     "instances": 3,
-                    "storage_size": "10Gi",
+                    "storage_size": "20Gi",
+                    "cpu_request": 0.5,
+                    "cpu_limit": 2.0,
+                    "mem_request": 1.0,
+                    "mem_limit": 2.0,
                 },
             },
             fk_wiring={},
@@ -139,11 +151,15 @@ DATA_ENGINEERING_STARTER = BlueprintDefinition(
                     "sqllab_enabled": True,
                     "cpu_request": 0.5,
                     "cpu_limit": 2.0,
-                    "mem_request": 1.0,
-                    "mem_limit": 2.0,
+                    "mem_request": 1.5,
+                    "mem_limit": 3.0,
                 },
                 "standard": {
                     "sqllab_enabled": True,
+                    "cpu_request": 1.0,
+                    "cpu_limit": 2.0,
+                    "mem_request": 2.0,
+                    "mem_limit": 4.0,
                 },
             },
             fk_wiring={

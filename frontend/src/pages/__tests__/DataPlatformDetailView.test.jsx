@@ -71,7 +71,7 @@ describe('DataPlatform DetailView', () => {
                             name: 'lh',
                             title: 'LH',
                             project_id: 1,
-                            blueprint_id: 'lakehouse-starter',
+                            blueprint_id: 'sql-lakehouse',
                             deploy_state: {},
                             summary: { total: 2, online: 0, pending: 0, offline: 2, health: 'offline' },
                             services: [
@@ -102,7 +102,7 @@ describe('DataPlatform DetailView', () => {
                     name: 'lh',
                     title: 'LH',
                     project_id: 1,
-                    blueprint_id: 'lakehouse-starter',
+                    blueprint_id: 'sql-lakehouse',
                     deploy_state: { status: 'completed', steps: { pgsql_hms: { status: 'completed' } } },
                     summary: { total: 2, online: 2, pending: 0, offline: 0, health: 'healthy' },
                     services: [
@@ -156,7 +156,7 @@ describe('DataPlatform DetailView', () => {
                             name: 'cnpg',
                             title: 'CNPG',
                             project_id: 1,
-                            blueprint_id: 'pgsql-starter',
+                            blueprint_id: 'managed-postgresql',
                             deploy_state: {
                                 status: 'in_progress',
                                 message: 'Creating CloudNativePG resources...',
@@ -195,7 +195,7 @@ describe('DataPlatform DetailView', () => {
                     name: 'cnpg',
                     title: 'CNPG',
                     project_id: 1,
-                    blueprint_id: 'pgsql-starter',
+                    blueprint_id: 'managed-postgresql',
                     deploy_state: {
                         status: 'in_progress',
                         message: 'Provisioning CloudNativePG...',

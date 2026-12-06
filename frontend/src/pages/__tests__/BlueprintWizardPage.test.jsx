@@ -137,8 +137,8 @@ vi.mock('../../components/DynamicForm', () => ({
 
 const SAMPLE_BLUEPRINTS = [
     {
-        id: 'pgsql-starter',
-        title: 'PostgreSQL Quickstart',
+        id: 'managed-postgresql',
+        title: 'Managed PostgreSQL',
         category: 'database',
         recommended: true,
         description: 'Single managed PostgreSQL cluster.',
@@ -149,8 +149,8 @@ const SAMPLE_BLUEPRINTS = [
         },
     },
     {
-        id: 'lakehouse-starter',
-        title: 'SQL Lakehouse Starter',
+        id: 'sql-lakehouse',
+        title: 'SQL Lakehouse',
         category: 'Lakehouse',
         recommended: false,
         requires_s3_storage: true,
@@ -236,7 +236,7 @@ describe('BlueprintWizardPage', () => {
         );
 
         await waitFor(() => {
-            expect(screen.getByText('PostgreSQL Quickstart')).toBeInTheDocument();
+            expect(screen.getByText('Managed PostgreSQL')).toBeInTheDocument();
         });
 
         // Step 1 -> Step 2 (Target Project directly)
@@ -288,7 +288,7 @@ describe('BlueprintWizardPage', () => {
             expect(apiClient.post).toHaveBeenCalledWith(
                 '/fleet/_provision-blueprint',
                 expect.objectContaining({
-                    blueprint_id: 'pgsql-starter',
+                    blueprint_id: 'managed-postgresql',
                     project_id: 3,
                 }),
                 { headers: { 'X-Project-ID': '3' } }
@@ -307,7 +307,7 @@ describe('BlueprintWizardPage', () => {
         );
 
         await waitFor(() => {
-            expect(screen.getByText('PostgreSQL Quickstart')).toBeInTheDocument();
+            expect(screen.getByText('Managed PostgreSQL')).toBeInTheDocument();
         });
 
         // Step 1 -> Step 2 (enters New Project Setup sub-flow starting at Main Details)
@@ -387,7 +387,7 @@ describe('BlueprintWizardPage', () => {
         expect(initialJson).toContain('"stack_id":5');
     });
 
-    it('requires an S3 storage connection step for lakehouse-starter and sends s3_storage_id on provision', async () => {
+    it('requires an S3 storage connection step for sql-lakehouse and sends s3_storage_id on provision', async () => {
         mockClusters = [{ id: 1, title: 'Prod Cluster', type: 'remote' }];
         mockHookProjects = [{ id: 3, title: 'Analytics', name: 'analytics', k8s_cluster_id: 1, ingress_domain: 'apps.example.com' }];
         mockGetProjectState.mockResolvedValue({
@@ -412,11 +412,11 @@ describe('BlueprintWizardPage', () => {
         );
 
         await waitFor(() => {
-            expect(screen.getByText('SQL Lakehouse Starter')).toBeInTheDocument();
+            expect(screen.getByText('SQL Lakehouse')).toBeInTheDocument();
         });
 
         // Select Lakehouse blueprint
-        fireEvent.click(document.getElementById('blueprint-card-lakehouse-starter'));
+        fireEvent.click(document.getElementById('blueprint-card-sql-lakehouse'));
 
         // Step 1 -> Step 2 (Target Project)
         fireEvent.click(screen.getByRole('button', { name: /Next: Target Project/i }));
@@ -489,7 +489,7 @@ describe('BlueprintWizardPage', () => {
             expect(apiClient.post).toHaveBeenCalledWith(
                 '/fleet/_provision-blueprint',
                 expect.objectContaining({
-                    blueprint_id: 'lakehouse-starter',
+                    blueprint_id: 'sql-lakehouse',
                     project_id: 3,
                     s3_storage_id: 40,
                     size_preset: 'standard',
@@ -507,7 +507,7 @@ describe('BlueprintWizardPage', () => {
         });
     });
 
-    it('allows selecting an existing S3 storage connection for lakehouse-starter', async () => {
+    it('allows selecting an existing S3 storage connection for sql-lakehouse', async () => {
         mockClusters = [{ id: 1, title: 'Prod Cluster', type: 'remote' }];
         mockHookProjects = [{ id: 3, title: 'Analytics', name: 'analytics', k8s_cluster_id: 1, ingress_domain: 'apps.example.com' }];
         mockGetProjectState.mockResolvedValue({
@@ -536,10 +536,10 @@ describe('BlueprintWizardPage', () => {
         );
 
         await waitFor(() => {
-            expect(screen.getByText('SQL Lakehouse Starter')).toBeInTheDocument();
+            expect(screen.getByText('SQL Lakehouse')).toBeInTheDocument();
         });
 
-        fireEvent.click(document.getElementById('blueprint-card-lakehouse-starter'));
+        fireEvent.click(document.getElementById('blueprint-card-sql-lakehouse'));
         fireEvent.click(screen.getByRole('button', { name: /Next: Target Project/i }));
         await waitFor(() => {
             expect(document.getElementById('wizard-next-step2')).not.toBeDisabled();
@@ -569,7 +569,7 @@ describe('BlueprintWizardPage', () => {
             expect(apiClient.post).toHaveBeenCalledWith(
                 '/fleet/_provision-blueprint',
                 expect.objectContaining({
-                    blueprint_id: 'lakehouse-starter',
+                    blueprint_id: 'sql-lakehouse',
                     project_id: 3,
                     s3_storage_id: 8,
                 }),
@@ -603,7 +603,7 @@ describe('BlueprintWizardPage', () => {
         );
 
         await waitFor(() => {
-            expect(screen.getByText('PostgreSQL Quickstart')).toBeInTheDocument();
+            expect(screen.getByText('Managed PostgreSQL')).toBeInTheDocument();
         });
 
         fireEvent.click(screen.getByRole('button', { name: /Next: Target Project/i }));
@@ -653,7 +653,7 @@ describe('BlueprintWizardPage', () => {
         );
 
         await waitFor(() => {
-            expect(screen.getByText('PostgreSQL Quickstart')).toBeInTheDocument();
+            expect(screen.getByText('Managed PostgreSQL')).toBeInTheDocument();
         });
 
         fireEvent.click(screen.getByRole('button', { name: /Next: Target Project/i }));
@@ -664,7 +664,7 @@ describe('BlueprintWizardPage', () => {
         expect(document.getElementById('wizard-next-step2')).toBeDisabled();
     });
 
-    it('defaults to the first blueprint in the list even when pgsql-starter is present later', async () => {
+    it('defaults to the first blueprint in the list even when managed-postgresql is present later', async () => {
         apiClient.get.mockImplementation((url) => {
             if (url === '/fleet/_blueprints') {
                 return Promise.resolve({
@@ -695,11 +695,11 @@ describe('BlueprintWizardPage', () => {
         );
 
         await waitFor(() => {
-            expect(screen.getByText('SQL Lakehouse Starter')).toBeInTheDocument();
+            expect(screen.getByText('SQL Lakehouse')).toBeInTheDocument();
         });
 
-        const firstCard = document.getElementById('blueprint-card-lakehouse-starter');
-        const pgsqlCard = document.getElementById('blueprint-card-pgsql-starter');
+        const firstCard = document.getElementById('blueprint-card-sql-lakehouse');
+        const pgsqlCard = document.getElementById('blueprint-card-managed-postgresql');
         expect(firstCard.className).toContain('border-blue-500');
         expect(pgsqlCard.className).not.toContain('border-blue-500');
     });

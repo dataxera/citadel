@@ -3,23 +3,23 @@
 
 from .models import BlueprintDefinition, BlueprintResourceEstimate, BlueprintStep
 
-LAKEHOUSE_STARTER = BlueprintDefinition(
-    id="lakehouse-starter",
-    title="SQL Lakehouse Starter",
-    description="Full open-source lakehouse stack: dedicated PostgreSQL DBs for Hive Metastore and Superset, Trino SQL engine, and Apache Superset BI.",
+SQL_LAKEHOUSE = BlueprintDefinition(
+    id="sql-lakehouse",
+    title="SQL Lakehouse",
+    description="Full open-source lakehouse platform: dedicated PostgreSQL DBs for Hive Metastore and Superset, Trino SQL engine, and Apache Superset BI.",
     category="Lakehouse",
     recommended=False,
     requires_s3_storage=True,
     estimated_resources={
         "dev": BlueprintResourceEstimate(
-            cpu="1.75–6 vCPU",
-            ram="4–8 GiB",
-            summary="5 services (dedicated PG for HMS & Superset, 1 replica each)",
+            cpu="2.75–11 vCPU",
+            ram="9–18 GiB",
+            summary="5 services (dedicated PG 10Gi each, HMS, Trino coord+1 worker, Superset 2 pods)",
         ),
         "standard": BlueprintResourceEstimate(
-            cpu="3.5–11 vCPU",
-            ram="7–14 GiB",
-            summary="5 services (dedicated HA PostgreSQLs, scaled Trino & HMS)",
+            cpu="9–32 vCPU",
+            ram="26–52 GiB",
+            summary="5 services (HA PostgreSQLs 120Gi total, 2x HMS, Trino coord+2 workers, Superset 2 pods)",
         ),
     },
     steps=[
@@ -33,7 +33,7 @@ LAKEHOUSE_STARTER = BlueprintDefinition(
             presets={
                 "dev": {
                     "instances": 1,
-                    "storage_size": "5Gi",
+                    "storage_size": "10Gi",
                     "cpu_request": 0.25,
                     "cpu_limit": 1.0,
                     "mem_request": 0.5,
@@ -70,9 +70,9 @@ LAKEHOUSE_STARTER = BlueprintDefinition(
                     "replica_count": 2,
                     "iceberg_enabled": True,
                     "cpu_request": 0.5,
-                    "cpu_limit": 1.0,
-                    "mem_request": 1.0,
-                    "mem_limit": 2.0,
+                    "cpu_limit": 2.0,
+                    "mem_request": 2.0,
+                    "mem_limit": 4.0,
                 },
             },
             fk_wiring={"database_id": "pgsql_hms"},
@@ -89,15 +89,15 @@ LAKEHOUSE_STARTER = BlueprintDefinition(
                     "replica_count": 1,
                     "cpu_request": 0.5,
                     "cpu_limit": 2.0,
-                    "mem_request": 1.0,
-                    "mem_limit": 2.0,
+                    "mem_request": 2.0,
+                    "mem_limit": 4.0,
                 },
                 "standard": {
                     "replica_count": 2,
                     "cpu_request": 1.0,
                     "cpu_limit": 4.0,
-                    "mem_request": 2.0,
-                    "mem_limit": 4.0,
+                    "mem_request": 4.0,
+                    "mem_limit": 8.0,
                 },
             },
             fk_wiring={"hms_ids": ["hms"]},
@@ -112,7 +112,7 @@ LAKEHOUSE_STARTER = BlueprintDefinition(
             presets={
                 "dev": {
                     "instances": 1,
-                    "storage_size": "5Gi",
+                    "storage_size": "10Gi",
                     "cpu_request": 0.25,
                     "cpu_limit": 1.0,
                     "mem_request": 0.5,
@@ -120,7 +120,7 @@ LAKEHOUSE_STARTER = BlueprintDefinition(
                 },
                 "standard": {
                     "instances": 3,
-                    "storage_size": "10Gi",
+                    "storage_size": "20Gi",
                     "cpu_request": 0.5,
                     "cpu_limit": 2.0,
                     "mem_request": 1.0,
@@ -141,8 +141,8 @@ LAKEHOUSE_STARTER = BlueprintDefinition(
                     "sqllab_enabled": True,
                     "cpu_request": 0.5,
                     "cpu_limit": 2.0,
-                    "mem_request": 1.0,
-                    "mem_limit": 2.0,
+                    "mem_request": 1.5,
+                    "mem_limit": 3.0,
                 },
                 "standard": {
                     "sqllab_enabled": True,

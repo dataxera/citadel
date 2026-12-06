@@ -53,7 +53,7 @@ def test_provision_blueprint_creates_data_platform(
     resp = client.post(
         "/api/v1/fleet/_provision-blueprint",
         json={
-            "blueprint_id": "pgsql-starter",
+            "blueprint_id": "managed-postgresql",
             "project_id": test_project["id"],
             "name_prefix": "analytics",
             "size_preset": "dev",
@@ -79,7 +79,7 @@ def test_data_platform_status_aggregates_services_and_uris(
     resp = client.post(
         "/api/v1/fleet/_provision-blueprint",
         json={
-            "blueprint_id": "lakehouse-starter",
+            "blueprint_id": "sql-lakehouse",
             "project_id": test_project["id"],
             "name_prefix": "lhstatus",
             "size_preset": "dev",
@@ -158,7 +158,7 @@ def test_data_platform_refresh_polls_all_linked_services(
     resp = client.post(
         "/api/v1/fleet/_provision-blueprint",
         json={
-            "blueprint_id": "pgsql-starter",
+            "blueprint_id": "managed-postgresql",
             "project_id": test_project["id"],
             "name_prefix": "lhrefresh",
             "size_preset": "dev",
@@ -188,7 +188,7 @@ def test_data_platform_deploy_and_decommission_order(
     resp = client.post(
         "/api/v1/fleet/_provision-blueprint",
         json={
-            "blueprint_id": "lakehouse-starter",
+            "blueprint_id": "sql-lakehouse",
             "project_id": test_project["id"],
             "name_prefix": "lhops",
             "size_preset": "dev",
@@ -254,7 +254,7 @@ async def test_data_platform_task_waits_for_dependencies_and_skips_completed(
     resp = client.post(
         "/api/v1/fleet/_provision-blueprint",
         json={
-            "blueprint_id": "lakehouse-starter",
+            "blueprint_id": "sql-lakehouse",
             "project_id": test_project["id"],
             "name_prefix": "taskwait",
             "size_preset": "dev",
@@ -377,7 +377,7 @@ async def test_data_platform_task_tolerates_transient_dependency_error_before_tr
     resp = client.post(
         "/api/v1/fleet/_provision-blueprint",
         json={
-            "blueprint_id": "lakehouse-starter",
+            "blueprint_id": "sql-lakehouse",
             "project_id": test_project["id"],
             "name_prefix": "transienterr",
             "size_preset": "dev",
@@ -453,7 +453,7 @@ async def test_recover_stuck_data_platform_deploy_tasks(
     resp = client.post(
         "/api/v1/fleet/_provision-blueprint",
         json={
-            "blueprint_id": "pgsql-starter",
+            "blueprint_id": "managed-postgresql",
             "project_id": test_project["id"],
             "name_prefix": "recoverdp",
             "size_preset": "dev",
@@ -499,7 +499,7 @@ def test_delete_data_platform_deletes_linked_services(
     resp = client.post(
         "/api/v1/fleet/_provision-blueprint",
         json={
-            "blueprint_id": "lakehouse-starter",
+            "blueprint_id": "sql-lakehouse",
             "project_id": test_project["id"],
             "name_prefix": "deltest",
             "size_preset": "dev",
@@ -534,7 +534,7 @@ def test_delete_data_platform_fails_when_linked_service_active(
     resp = client.post(
         "/api/v1/fleet/_provision-blueprint",
         json={
-            "blueprint_id": "pgsql-starter",
+            "blueprint_id": "managed-postgresql",
             "project_id": test_project["id"],
             "name_prefix": "activedp",
             "size_preset": "dev",
@@ -591,7 +591,7 @@ async def test_data_platform_task_waits_for_each_service_to_become_online(
     resp = client.post(
         "/api/v1/fleet/_provision-blueprint",
         json={
-            "blueprint_id": "pgsql-starter",
+            "blueprint_id": "managed-postgresql",
             "project_id": test_project["id"],
             "name_prefix": "waiton",
             "size_preset": "dev",
@@ -651,7 +651,7 @@ async def test_data_platform_task_fails_when_service_times_out_waiting_online(
     resp = client.post(
         "/api/v1/fleet/_provision-blueprint",
         json={
-            "blueprint_id": "pgsql-starter",
+            "blueprint_id": "managed-postgresql",
             "project_id": test_project["id"],
             "name_prefix": "waitto",
             "size_preset": "dev",
@@ -696,7 +696,7 @@ async def test_data_platform_task_reports_creating_provisioning_and_completed_ph
     resp = client.post(
         "/api/v1/fleet/_provision-blueprint",
         json={
-            "blueprint_id": "pgsql-starter",
+            "blueprint_id": "managed-postgresql",
             "project_id": test_project["id"],
             "name_prefix": "phases",
             "size_preset": "dev",

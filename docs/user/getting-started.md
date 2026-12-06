@@ -32,13 +32,13 @@ flowchart LR
 ### Option A: Quickstart Blueprint Wizard (Recommended)
 
 1. Click **Quickstart Wizard** in the sidebar (or on the Fleet Overview welcome banner).
-2. Choose a starter blueprint:
-   - **PostgreSQL Quickstart**: Single managed CloudNativePG database (fastest way to start).
-   - **SQL Lakehouse Starter**: PostgreSQL + Hive Metastore (Iceberg) + Trino + Apache Superset.
-   - **Analytical Warehouse (Apache Doris)**: Apache Doris + PostgreSQL + Apache Superset.
-   - **Real-Time Streaming Starter**: Apache Kafka + Apache NiFi.
+2. Choose a blueprint:
+   - **Managed PostgreSQL**: Single managed CloudNativePG database (fastest way to start).
+   - **SQL Lakehouse**: PostgreSQL + Hive Metastore (Iceberg) + Trino + Apache Superset.
+   - **Analytical Data Warehouse**: Apache Doris + PostgreSQL + Apache Superset.
+   - **Real-Time Streaming**: Apache Kafka + Apache NiFi.
    - **Batch Workflow Orchestration**: Dedicated PostgreSQL + Apache Airflow.
-   - **Data Engineering Stack**: Apache Airflow + Apache Doris + Apache Superset + dedicated PostgreSQLs.
+   - **Data Engineering Platform**: Apache Airflow + Apache Doris + Apache Superset + dedicated PostgreSQLs.
 3. Select your target **Project**, choose a resource prefix and sizing preset (**Dev / Evaluation** or **Standard**), and click **Provision & Deploy**.
 
 ### Option B: Individual Platform Services
