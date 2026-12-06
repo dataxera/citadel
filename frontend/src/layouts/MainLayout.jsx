@@ -117,25 +117,6 @@ const MainLayout = () => {
                     <main className="flex-1 min-w-0 p-4 sm:p-5 md:p-6 overflow-y-auto">
                         <Outlet key={`${selectedProject?.id || 'all'}-${refreshKey}`} context={{ darkMode, selectedProject, setSelectedProject: handleProjectChange, projects, refreshProjects: fetchProjects }} />
                     </main>
-
-                    <footer className={cn(
-                        "min-h-10 py-2 sm:py-0 border-t flex flex-wrap items-center justify-between gap-2 px-4 sm:px-8 z-40 transition-colors",
-                        darkMode ? 'bg-[#0c0e12] border-slate-800' : 'bg-white border-slate-200'
-                    )}>
-                        <div className="flex gap-4 sm:gap-6 items-center">
-                            <div className="flex items-center gap-2">
-                                <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-                                <span className="text-xs sm:text-sm text-slate-500 font-bold uppercase tracking-widest">
-                                    Orchestrator: Operational
-                                </span>
-                            </div>
-                        </div>
-                        <div className="text-xs sm:text-sm font-mono text-slate-600 dark:text-slate-400 flex gap-3 sm:gap-4">
-                            <span>{selectedProject ? `Project: ${selectedProject.title || selectedProject.name}` : 'All Projects'}</span>
-                            <span className={darkMode ? 'border-slate-800' : 'border-slate-200'}>|</span>
-                            <span>{darkMode ? 'Dark' : 'Light'} Mode Active</span>
-                        </div>
-                    </footer>
                 </div>
             </div>
             <GuidedTourModal
