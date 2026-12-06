@@ -36,12 +36,6 @@ const ListingView = ({ darkMode, selectedProject, projects = [], onSelectPlatfor
         fetchItems();
     }, [fetchItems]);
 
-    const deleteItem = async (id, typedName) => {
-        await apiClient.delete(`/data-platforms/${id}`, {
-            headers: { 'X-RESOURCE-NAME': typedName },
-        });
-    };
-
     const renderSubtitle = (item) => {
         const project = projects.find((p) => String(p.id) === String(item.project_id));
         const serviceCount = (item.services || []).length;
@@ -74,7 +68,6 @@ const ListingView = ({ darkMode, selectedProject, projects = [], onSelectPlatfor
             items={items}
             loading={loading}
             fetchItems={fetchItems}
-            deleteItem={deleteItem}
             onSelectItem={(item) => onSelectPlatform(item.id)}
             icon={Layers}
             entityPath="/data-platforms"

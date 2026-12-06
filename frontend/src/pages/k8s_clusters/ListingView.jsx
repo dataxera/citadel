@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Server, AlertTriangle, Edit2, Trash2, ChevronRight } from 'lucide-react';
+import { Server, AlertTriangle, Edit2, ChevronRight } from 'lucide-react';
 import Modal from '../../components/Modal';
 import DynamicForm from '../../components/DynamicForm';
 import GenericListingView from '../../components/GenericListingView';
@@ -8,7 +8,7 @@ import { clusterNeedsIntegrationSync } from './coreIntegrations';
 
 const ListingView = ({ context, clustersHook, onSelectCluster }) => {
     const { darkMode } = context;
-    const { clusters, loading, deleteCluster, fetchClusters, getClusterState } = clustersHook;
+    const { clusters, loading, fetchClusters, getClusterState } = clustersHook;
     const [isEditModalOpen, setIsEditModalOpen] = useState(false);
     const [selectedClusterForEdit, setSelectedClusterForEdit] = useState(null);
 
@@ -30,7 +30,7 @@ const ListingView = ({ context, clustersHook, onSelectCluster }) => {
         state.k8s_version ? [{ text: state.k8s_version, variant: "dxc-badge-neutral" }] : []
     );
 
-    const renderActions = (cluster, state, { onDelete, canUpdate, canDelete }) => (
+    const renderActions = (cluster, state, { canUpdate }) => (
         <React.Fragment>
             <div className="flex items-center gap-12">
                 {clusterNeedsIntegrationSync(state) && (
@@ -63,16 +63,6 @@ const ListingView = ({ context, clustersHook, onSelectCluster }) => {
                             <Edit2 size={18} />
                         </button>
                     )}
-                    {canDelete && onDelete && (
-                        <button
-                            onClick={(e) => onDelete(e, cluster)}
-                            className="dxc-btn-icon-danger"
-                            title="Delete Cluster"
-                            aria-label="Delete Cluster"
-                        >
-                            <Trash2 size={18} />
-                        </button>
-                    )}
                     <div className="w-px h-8 bg-slate-200 dark:bg-slate-800 mx-2" />
                     <ChevronRight size={20} className="text-slate-300 dark:text-slate-600" />
                 </div>
@@ -88,7 +78,6 @@ const ListingView = ({ context, clustersHook, onSelectCluster }) => {
                 items={clusters}
                 loading={loading}
                 fetchItems={fetchClusters}
-                deleteItem={deleteCluster}
                 getItemState={getClusterState}
                 onSelectItem={(cluster) => onSelectCluster(cluster.id)}
                 icon={Server}
@@ -106,10 +95,6 @@ const ListingView = ({ context, clustersHook, onSelectCluster }) => {
                 renderSubtitle={renderSubtitle}
                 renderBadges={renderBadges}
                 renderActions={renderActions}
-                deleteModalConfig={{
-                    title: "Delete Cluster",
-                    message: "Are you sure you want to remove this cluster? Wait, ensure that no projects are actively referencing it!"
-                }}
                 darkMode={darkMode}
                 searchFields={["title", "description"]}
             />

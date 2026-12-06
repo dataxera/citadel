@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Briefcase, AlertTriangle, Edit2, Trash2, ChevronRight } from 'lucide-react';
+import { Briefcase, AlertTriangle, Edit2, ChevronRight } from 'lucide-react';
 import Modal from '../../components/Modal';
 import DynamicForm from '../../components/DynamicForm';
 import GenericListingView from '../../components/GenericListingView';
@@ -8,7 +8,7 @@ import { projectNeedsIntegrationSync } from './projectIntegrations';
 
 const ListingView = ({ context, projectsHook, onSelectProject }) => {
     const { darkMode, refreshProjects } = context;
-    const { projects, loading, deleteProject, fetchProjects, getProjectState } = projectsHook;
+    const { projects, loading, fetchProjects, getProjectState } = projectsHook;
     const { clusters } = useK8sClusters();
     const [isEditModalOpen, setIsEditModalOpen] = useState(false);
     const [selectedProjectForEdit, setSelectedProjectForEdit] = useState(null);
@@ -26,7 +26,7 @@ const ListingView = ({ context, projectsHook, onSelectProject }) => {
         ] : []
     );
 
-    const renderActions = (proj, state, { onDelete, canUpdate, canDelete }) => {
+    const renderActions = (proj, state, { canUpdate }) => {
         const resourceCount = (state.pgsql || 0) + (state.trino || 0) + (state.airflow || 0);
 
         return (
@@ -60,15 +60,6 @@ const ListingView = ({ context, projectsHook, onSelectProject }) => {
                             <Edit2 size={18} />
                         </button>
                     )}
-                    {canDelete && onDelete && (
-                        <button
-                            onClick={(e) => onDelete(e, proj)}
-                            className="dxc-btn-icon-danger p-2"
-                            title="Delete"
-                        >
-                            <Trash2 size={18} />
-                        </button>
-                    )}
                     <div className="w-px h-8 bg-slate-200 dark:bg-slate-800 mx-2" />
                     <ChevronRight size={20} className="text-slate-300 dark:text-slate-600" />
                 </div>
@@ -84,10 +75,6 @@ const ListingView = ({ context, projectsHook, onSelectProject }) => {
                 items={projects}
                 loading={loading}
                 fetchItems={fetchProjects}
-                deleteItem={async (id, typedName) => {
-                    await deleteProject(id, typedName);
-                    refreshProjects?.();
-                }}
                 getItemState={getProjectState}
                 onSelectItem={(proj) => onSelectProject(proj.id)}
                 icon={Briefcase}
@@ -108,10 +95,6 @@ const ListingView = ({ context, projectsHook, onSelectProject }) => {
                 renderSubtitle={renderSubtitle}
                 renderBadges={renderBadges}
                 renderActions={renderActions}
-                deleteModalConfig={{
-                    title: "Delete Project",
-                    message: "Are you sure you want to delete this project? All associated resources will be permanently removed."
-                }}
                 darkMode={darkMode}
                 searchFields={["title", "description"]}
             />

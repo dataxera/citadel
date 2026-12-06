@@ -84,4 +84,22 @@ describe('DataPlatform ListingView', () => {
         expect(mockNavigate).toHaveBeenCalledWith('/getting-started');
         expect(screen.queryByText('Create Data Platforms')).not.toBeInTheDocument();
     });
+
+    it('does not render a delete button on listing items even when canDelete is true', async () => {
+        render(
+            <MemoryRouter>
+                <ListingView
+                    darkMode={false}
+                    projects={[{ id: 10, name: 'analytics', title: 'Analytics' }]}
+                    onSelectPlatform={vi.fn()}
+                />
+            </MemoryRouter>
+        );
+
+        await waitFor(() => {
+            expect(screen.getByText('Analytics Stack')).toBeInTheDocument();
+        });
+
+        expect(screen.queryByTitle('Delete')).not.toBeInTheDocument();
+    });
 });
