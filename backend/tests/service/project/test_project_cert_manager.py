@@ -219,6 +219,7 @@ def test_get_cert_manager_resources(client: TestClient, test_cluster: dict, mock
             "name": "project-cm-test",
             "title": "Project CM Test",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "cm1.example.com",
         },
     ).json()["data"]
 
@@ -262,6 +263,7 @@ def test_get_cert_manager_resources_expired_cert(client: TestClient, test_cluste
             "name": "project-cm-expired",
             "title": "Project CM Expired",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "cm2.example.com",
         },
     ).json()["data"]
 
@@ -308,6 +310,7 @@ def test_get_cert_manager_resources_invalid_signature(client: TestClient, test_c
             "name": "project-cm-invalid-sig",
             "title": "Project CM Invalid Sig",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "cm3.example.com",
         },
     ).json()["data"]
 
@@ -353,6 +356,7 @@ def test_get_cert_manager_resources_missing_secret(client: TestClient, test_clus
             "name": "project-cm-no-sec",
             "title": "Project CM No Sec",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "cm4.example.com",
         },
     ).json()["data"]
 
@@ -383,6 +387,7 @@ def test_get_issuer_ca_cert_success(client: TestClient, test_cluster: dict, mock
             "name": "project-ca-success",
             "title": "Project CA Success",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "cm5.example.com",
         },
     ).json()["data"]
 
@@ -404,6 +409,7 @@ def test_get_issuer_ca_cert_failures(client: TestClient, test_cluster: dict, moc
             "name": "project-ca-failures",
             "title": "Project CA Failures",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "cm6.example.com",
         },
     ).json()["data"]
 

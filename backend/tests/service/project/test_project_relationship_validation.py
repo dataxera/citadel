@@ -13,6 +13,7 @@ def test_cross_project_relationship_validation(client: TestClient, test_cluster:
             "name": "p-alpha",
             "title": "Project Alpha",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "alpha.example.com",
         },
     )
     assert resp_p1.status_code == 200, resp_p1.json()
@@ -24,6 +25,7 @@ def test_cross_project_relationship_validation(client: TestClient, test_cluster:
             "name": "p-beta",
             "title": "Project Beta",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "beta.example.com",
         },
     )
     assert resp_p2.status_code == 200, resp_p2.json()
@@ -74,6 +76,7 @@ def test_global_s3_storage_cross_project_works(client: TestClient, test_cluster:
             "name": "p-global-s3",
             "title": "Project Global S3",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "s3.example.com",
         },
     )
     assert resp_p1.status_code == 200, resp_p1.json()
@@ -119,6 +122,7 @@ def test_same_project_relationship_works(client: TestClient, test_cluster: dict)
             "name": "p-gamma",
             "title": "Project Gamma",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "gamma.example.com",
         },
     )
     assert resp_p1.status_code == 200, resp_p1.json()

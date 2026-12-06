@@ -6,6 +6,7 @@ SPDX-License-Identifier: AGPLv3+
 import React, { useState } from 'react';
 import { ArrowLeft, ArrowRight, FileText } from 'lucide-react';
 import { cn } from '../../utils/cn';
+import { DOMAIN_PATTERN } from './wizardUtils';
 
 const PROJECT_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,30}$/;
 
@@ -39,11 +40,13 @@ const ProjectBasicsStep = ({
     const isNameValid = PROJECT_NAME_PATTERN.test(name.trim());
     const isTitleValid = title.trim().length > 0;
     const isNamespaceValid = !k8sNamespace.trim() || (k8sNamespace.trim().length <= 32 && PROJECT_NAME_PATTERN.test(k8sNamespace.trim()));
-    const canProceed = isNameValid && isTitleValid && isNamespaceValid;
+    const isIngressDomainValid = DOMAIN_PATTERN.test(ingressDomain.trim());
+    const canProceed = isNameValid && isTitleValid && isNamespaceValid && isIngressDomainValid;
 
     const showTitleError = submittedAttempt && !isTitleValid;
     const showNameError = (submittedAttempt || Boolean(name)) && !isNameValid;
     const showNamespaceError = Boolean(k8sNamespace) && !isNamespaceValid;
+    const showIngressError = (submittedAttempt || Boolean(ingressDomain.trim())) && !isIngressDomainValid;
 
     const handleNextClick = () => {
         if (!canProceed) {
@@ -172,7 +175,7 @@ const ProjectBasicsStep = ({
                         htmlFor="wizard-project-ingress"
                         className="block text-xs font-bold uppercase tracking-wider text-slate-500"
                     >
-                        Ingress Domain
+                        Ingress Domain <span className="text-red-500">*</span>
                     </label>
                     <input
                         id="wizard-project-ingress"
@@ -180,8 +183,23 @@ const ProjectBasicsStep = ({
                         value={ingressDomain}
                         onChange={(e) => updateField('ingress_domain', e.target.value)}
                         placeholder="e.g. apps.example.com"
-                        className="dxc-input w-full text-sm"
+                        aria-invalid={showIngressError}
+                        className={cn(
+                            'dxc-input w-full text-sm',
+                            showIngressError && 'border-red-500 ring-1 ring-red-500/40 focus:border-red-500'
+                        )}
                     />
+                    {showIngressError ? (
+                        <p className="text-xs text-red-500">
+                            {!ingressDomain.trim()
+                                ? 'Ingress domain is required.'
+                                : 'Enter a valid domain name (e.g. apps.example.com) without protocol or wildcards.'}
+                        </p>
+                    ) : (
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            Used for service URLs (*.domain). DNS CNAME instructions will appear after project sync.
+                        </p>
+                    )}
                 </div>
 
                 <div className="space-y-1.5 md:col-span-2">

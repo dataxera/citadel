@@ -323,6 +323,7 @@ def test_fleet_overview_project_scoping(
             "name": "other-project",
             "title": "Other Project",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "other.example.com",
         },
     )
     assert p2_resp.status_code == 200

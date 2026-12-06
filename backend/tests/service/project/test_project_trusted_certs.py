@@ -65,6 +65,7 @@ def test_project_select_multiple_trusted_certs(client: TestClient, test_cluster:
             "name": "proj-multi-cert",
             "title": "Project Multi Cert",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "tc1.example.com",
             "trusted_cert_ids": [cert1["id"], cert2["id"]],
         },
     )
@@ -78,6 +79,7 @@ def test_project_select_multiple_trusted_certs(client: TestClient, test_cluster:
             "name": "proj-multi-cert",
             "title": "Project Multi Cert",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "tc1.example.com",
             "trusted_cert_ids": [cert2["id"]],
         },
     )
@@ -93,6 +95,7 @@ def test_project_rejects_invalid_trusted_cert_id(client: TestClient, test_cluste
             "name": "proj-bad-cert",
             "title": "Project Bad Cert",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "tc2.example.com",
             "trusted_cert_ids": [999999],
         },
     )
@@ -112,6 +115,7 @@ async def test_sync_renders_only_selected_trusted_certs(client: TestClient, test
             "title": "Proj Sync Cert",
             "k8s_cluster_id": test_cluster["id"],
             "k8s_namespace": "proj-sync-cert-ns",
+            "ingress_domain": "tc3.example.com",
             "trusted_cert_ids": [cert1["id"]],
         },
     )

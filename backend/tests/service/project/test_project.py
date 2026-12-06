@@ -14,6 +14,7 @@ def test_create_project(client: TestClient, test_cluster: dict):
             "title": "Test Project",
             "description": "A test project",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "apps.example.com",
         },
     )
     assert response.status_code == 200
@@ -28,11 +29,11 @@ def test_list_projects(client: TestClient, test_cluster: dict):
     # Create two projects
     client.post(
         "/api/v1/projects",
-        json={"name": "p1", "title": "P1", "k8s_cluster_id": test_cluster["id"]},
+        json={"name": "p1", "title": "P1", "k8s_cluster_id": test_cluster["id"], "ingress_domain": "p1.example.com"},
     )
     client.post(
         "/api/v1/projects",
-        json={"name": "p2", "title": "P2", "k8s_cluster_id": test_cluster["id"]},
+        json={"name": "p2", "title": "P2", "k8s_cluster_id": test_cluster["id"], "ingress_domain": "p2.example.com"},
     )
 
     response = client.get("/api/v1/projects")
@@ -47,7 +48,7 @@ def test_list_projects(client: TestClient, test_cluster: dict):
 def test_get_project(client: TestClient, test_cluster: dict):
     create_resp = client.post(
         "/api/v1/projects",
-        json={"name": "p1", "title": "P1", "k8s_cluster_id": test_cluster["id"]},
+        json={"name": "p1", "title": "P1", "k8s_cluster_id": test_cluster["id"], "ingress_domain": "p1.example.com"},
     )
     project_id = create_resp.json()["data"]["id"]
 
@@ -60,7 +61,7 @@ def test_get_project(client: TestClient, test_cluster: dict):
 def test_update_project(client: TestClient, test_cluster: dict):
     create_resp = client.post(
         "/api/v1/projects",
-        json={"name": "p1", "title": "P1", "k8s_cluster_id": test_cluster["id"]},
+        json={"name": "p1", "title": "P1", "k8s_cluster_id": test_cluster["id"], "ingress_domain": "p1.example.com"},
     )
     project_id = create_resp.json()["data"]["id"]
 
@@ -81,7 +82,7 @@ def test_update_project(client: TestClient, test_cluster: dict):
 def test_delete_project(client: TestClient, test_cluster: dict):
     create_resp = client.post(
         "/api/v1/projects",
-        json={"name": "p1", "title": "P1", "k8s_cluster_id": test_cluster["id"]},
+        json={"name": "p1", "title": "P1", "k8s_cluster_id": test_cluster["id"], "ingress_domain": "p1.example.com"},
     )
     project_id = create_resp.json()["data"]["id"]
 
@@ -99,11 +100,11 @@ def test_project_scoping(client: TestClient, test_cluster: dict):
     # Create two projects
     p1 = client.post(
         "/api/v1/projects",
-        json={"name": "p1", "title": "P1", "k8s_cluster_id": test_cluster["id"]},
+        json={"name": "p1", "title": "P1", "k8s_cluster_id": test_cluster["id"], "ingress_domain": "p1.example.com"},
     ).json()["data"]
     p2 = client.post(
         "/api/v1/projects",
-        json={"name": "p2", "title": "P2", "k8s_cluster_id": test_cluster["id"]},
+        json={"name": "p2", "title": "P2", "k8s_cluster_id": test_cluster["id"], "ingress_domain": "p2.example.com"},
     ).json()["data"]
 
     # Create a project-scoped PgSQL platform in P1
@@ -192,6 +193,7 @@ def test_project_state(
             "name": "state-test",
             "title": "State Test",
             "k8s_cluster_id": c1["id"],
+            "ingress_domain": "state.example.com",
         },
     ).json()["data"]
 
@@ -268,6 +270,7 @@ def test_project_with_ldap(client: TestClient, test_cluster: dict):
             "title": "Project with LDAP",
             "k8s_cluster_id": test_cluster["id"],
             "ldap_config_id": ldap_id,
+            "ingress_domain": "ldap-proj.example.com",
         }
     )
     assert proj_resp.status_code == 200
@@ -287,6 +290,7 @@ def test_project_excludes_envoy_nodeport_and_service_type(client: TestClient, te
             "name": "proj-lb-only",
             "title": "Project LB Only",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "lb-only.example.com",
         },
     )
     assert proj_resp.status_code == 200
@@ -312,6 +316,7 @@ def test_create_project_triggers_sync_integrations(client: TestClient, test_clus
                 "name": "auto-sync-proj",
                 "title": "Auto Sync Project",
                 "k8s_cluster_id": test_cluster["id"],
+                "ingress_domain": "autosync.example.com",
             },
         )
         assert resp.status_code == 200
@@ -343,6 +348,7 @@ def test_project_without_smtp_defaults_to_none(client: TestClient, test_cluster:
             "name": "proj-no-smtp",
             "title": "Project Without SMTP",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "nosmtp.example.com",
         },
     )
     assert proj_resp.status_code == 200, proj_resp.text
@@ -388,6 +394,7 @@ def test_project_with_smtp_crud(client: TestClient, test_cluster: dict):
             "title": "Project with SMTP",
             "k8s_cluster_id": test_cluster["id"],
             "smtp_config_id": smtp_id_1,
+            "ingress_domain": "smtp.example.com",
         },
     )
     assert proj_resp.status_code == 200, proj_resp.text
@@ -425,6 +432,7 @@ def test_project_with_nonexistent_smtp_fails(client: TestClient, test_cluster: d
             "title": "Project Bad SMTP",
             "k8s_cluster_id": test_cluster["id"],
             "smtp_config_id": 999999,
+            "ingress_domain": "badsmtp.example.com",
         },
     )
     assert proj_resp.status_code in (400, 404, 422), proj_resp.text
@@ -443,6 +451,53 @@ def test_project_widgets_include_smtp_config(client: TestClient):
     assert "ID" not in smtp_widget["label"]
     required_fields = form_data["jsonschema"].get("required", [])
     assert "smtp_config_id" not in required_fields
+    assert "ingress_domain" in required_fields
+    assert widgets["ingress_domain"].get("required") is True
+
+
+def test_create_project_without_ingress_domain_fails(client: TestClient, test_cluster: dict):
+    """Creating a project without ingress_domain or with whitespace-only ingress_domain fails validation."""
+    resp_missing = client.post(
+        "/api/v1/projects",
+        json={
+            "name": "missing-ingress",
+            "title": "Missing Ingress",
+            "k8s_cluster_id": test_cluster["id"],
+        },
+    )
+    assert resp_missing.status_code == 422, resp_missing.text
+
+    resp_blank = client.post(
+        "/api/v1/projects",
+        json={
+            "name": "blank-ingress",
+            "title": "Blank Ingress",
+            "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "   ",
+        },
+    )
+    assert resp_blank.status_code == 422, resp_blank.text
+
+
+def test_update_project_clear_ingress_domain_fails(client: TestClient, test_cluster: dict):
+    """Clearing ingress_domain on an existing project fails validation."""
+    create_resp = client.post(
+        "/api/v1/projects",
+        json={
+            "name": "upd-ingress",
+            "title": "Update Ingress",
+            "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "valid.example.com",
+        },
+    )
+    assert create_resp.status_code == 200, create_resp.text
+    project_id = create_resp.json()["data"]["id"]
+
+    resp_clear = client.put(
+        f"/api/v1/projects/{project_id}",
+        json={"ingress_domain": "   "},
+    )
+    assert resp_clear.status_code == 422, resp_clear.text
 
 
 

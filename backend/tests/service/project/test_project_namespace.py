@@ -12,6 +12,7 @@ def test_create_project_default_namespace(client: TestClient, test_cluster: dict
             "name": "test-project",
             "title": "Test Project",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "ns1.example.com",
         },
     )
     assert response.status_code == 200
@@ -28,6 +29,7 @@ def test_create_project_custom_namespace(client: TestClient, test_cluster: dict)
             "title": "Test Project 2",
             "k8s_namespace": "custom-ns",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "ns2.example.com",
         },
     )
     assert response.status_code == 200
@@ -44,6 +46,7 @@ def test_update_project_namespace_reset(client: TestClient, test_cluster: dict):
             "title": "P Reset",
             "k8s_namespace": "initial-ns",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "ns3.example.com",
         },
     )
     assert create_resp.status_code == 200
@@ -75,6 +78,7 @@ def test_platform_resolve_namespace_integration(client: TestClient, test_cluster
             "title": "Proj NS Test",
             "k8s_namespace": "target-ns",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "ns4.example.com",
         },
     )
     assert proj_resp.status_code == 200
@@ -88,6 +92,7 @@ def test_platform_resolve_namespace_integration(client: TestClient, test_cluster
             "name": "proj-ns-test-2",
             "title": "Proj NS Test 2",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "ns5.example.com",
         },
     )
     assert proj_resp2.status_code == 200

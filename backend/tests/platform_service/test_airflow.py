@@ -152,6 +152,7 @@ def test_airflow_platform_git_repo_validation(client: TestClient, test_project):
         "title": "Project 2",
         "description": "Another test project",
         "k8s_cluster_id": test_project["k8s_cluster_id"],
+        "ingress_domain": "proj2.example.com",
     }
     resp = client.post("/api/v1/projects", json=proj2_data)
     resp.raise_for_status()

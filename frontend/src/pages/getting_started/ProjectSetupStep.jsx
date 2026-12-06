@@ -4,7 +4,7 @@ SPDX-License-Identifier: AGPLv3+
 */
 
 import React, { useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, Briefcase, Check, Plus } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Briefcase, Check, Globe, Loader2, Plus } from 'lucide-react';
 import DynamicForm from '../../components/DynamicForm';
 import { cn } from '../../utils/cn';
 import { PROJECT_INTEGRATIONS_CONFIG, projectNeedsIntegrationSync } from '../projects/projectIntegrations';
@@ -14,6 +14,7 @@ import ProjectBasicsStep from './ProjectBasicsStep';
 import SmtpSetupStep from './SmtpSetupStep';
 import StackSetupStep from './StackSetupStep';
 import WizardSyncSection from './WizardSyncSection';
+import { DOMAIN_PATTERN, extractLoadBalancerTargets } from './wizardUtils';
 
 const CREATE_SUBSTEPS = [
     { id: 'basics', num: 1, label: 'Main Details' },
@@ -64,18 +65,23 @@ const ProjectSetupStep = ({
     isResumingProjectSync = false,
     onSyncProjectIntegrations,
     onResumeSyncProjectIntegrations,
+    onSaveIngressDomain,
+    savingIngressDomain = false,
     onProjectCreated,
     createStage,
     onCreateStageChange,
     darkMode,
     onBack,
     onNext,
-    nextLabel = 'Next: Configure',
+    nextLabel = 'Next: DNS Setup',
 }) => {
     const [showCreateFlow, setShowCreateFlow] = useState(false);
+    const [inlineIngressDomain, setInlineIngressDomain] = useState('');
+    const [inlineIngressAttempted, setInlineIngressAttempted] = useState(false);
     const isCreating = projects.length === 0 || showCreateFlow;
 
     const targetProject = projects.find((p) => String(p.id) === String(targetProjectId)) || null;
+    const hasIngressDomain = Boolean(targetProject?.ingress_domain?.trim());
     const syncState = projectState?.sync_state;
     const isSyncInProgress = Boolean(isSyncingProject || syncState?.status === 'in_progress');
     const needsSync = Boolean(
@@ -84,6 +90,18 @@ const ProjectSetupStep = ({
     const isReady = Boolean(
         targetProject && projectState && projectState.cluster?.status === 'online' && !needsSync && !isSyncInProgress
     );
+    const lbTargets = useMemo(() => extractLoadBalancerTargets(projectState), [projectState]);
+    const canProceed = Boolean(targetProject && hasIngressDomain && isReady && lbTargets.length > 0);
+    const isInlineIngressValid = DOMAIN_PATTERN.test(inlineIngressDomain.trim());
+    const showInlineIngressError = (inlineIngressAttempted || Boolean(inlineIngressDomain.trim())) && !isInlineIngressValid;
+
+    const handleSaveInlineIngress = async () => {
+        if (!isInlineIngressValid) {
+            setInlineIngressAttempted(true);
+            return;
+        }
+        await onSaveIngressDomain?.(inlineIngressDomain.trim());
+    };
 
     const projectInitialData = useMemo(() => {
         const data = {};
@@ -317,7 +335,11 @@ const ProjectSetupStep = ({
                                         key={proj.id}
                                         id={`wizard-project-${proj.id}`}
                                         type="button"
-                                        onClick={() => onSelectProject(String(proj.id))}
+                                        onClick={() => {
+                                            setInlineIngressDomain('');
+                                            setInlineIngressAttempted(false);
+                                            onSelectProject(String(proj.id));
+                                        }}
                                         className={cn(
                                             'p-4 rounded-xl border text-left transition-all',
                                             isSelected
@@ -346,6 +368,65 @@ const ProjectSetupStep = ({
                             })}
                         </div>
 
+                        {targetProject && !hasIngressDomain && (
+                            <div
+                                id="wizard-missing-ingress-card"
+                                className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-3"
+                            >
+                                <div className="flex items-start gap-2.5">
+                                    <Globe size={18} className="text-amber-500 shrink-0 mt-0.5" />
+                                    <div>
+                                        <div className="text-sm font-bold text-amber-800 dark:text-amber-300">
+                                            Ingress Domain Required
+                                        </div>
+                                        <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                                            This project does not have an ingress domain configured. Enter one below to provision the Envoy Gateway and generate your DNS CNAME instructions.
+                                        </p>
+                                    </div>
+                                </div>
+                                <div className="flex flex-col sm:flex-row items-stretch sm:items-start gap-2.5">
+                                    <div className="flex-1 space-y-1">
+                                        <input
+                                            id="wizard-inline-ingress-input"
+                                            type="text"
+                                            value={inlineIngressDomain}
+                                            onChange={(e) => setInlineIngressDomain(e.target.value)}
+                                            placeholder="e.g. apps.example.com"
+                                            aria-label="Project Ingress Domain"
+                                            aria-invalid={showInlineIngressError}
+                                            className={cn(
+                                                'dxc-input w-full text-sm',
+                                                showInlineIngressError && 'border-red-500 ring-1 ring-red-500/40 focus:border-red-500'
+                                            )}
+                                        />
+                                        {showInlineIngressError && (
+                                            <p className="text-xs text-red-500">
+                                                {!inlineIngressDomain.trim()
+                                                    ? 'Ingress domain is required.'
+                                                    : 'Enter a valid domain name (e.g. apps.example.com) without protocol or wildcards.'}
+                                            </p>
+                                        )}
+                                    </div>
+                                    <button
+                                        id="wizard-save-ingress-domain-btn"
+                                        type="button"
+                                        disabled={savingIngressDomain}
+                                        onClick={handleSaveInlineIngress}
+                                        className="shrink-0 bg-amber-500 hover:bg-amber-600 disabled:opacity-60 text-white text-xs font-bold px-4 py-2.5 rounded-xl flex items-center justify-center gap-1.5 transition-colors"
+                                    >
+                                        {savingIngressDomain ? (
+                                            <>
+                                                <Loader2 size={14} className="animate-spin" />
+                                                Saving &amp; Syncing...
+                                            </>
+                                        ) : (
+                                            'Save & Sync Project'
+                                        )}
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+
                         {targetProject && projectState && (
                             <WizardSyncSection
                                 idPrefix="wizard-project"
@@ -366,6 +447,19 @@ const ProjectSetupStep = ({
                                 resuming={isResumingProjectSync}
                             />
                         )}
+
+                        {targetProject && hasIngressDomain && isReady && lbTargets.length === 0 && (
+                            <div
+                                id="wizard-waiting-lb-banner"
+                                className="p-3.5 rounded-xl bg-blue-500/10 border border-blue-500/30 flex items-center gap-2.5 text-xs font-semibold text-blue-700 dark:text-blue-300"
+                            >
+                                <Loader2 size={15} className="animate-spin shrink-0" />
+                                <span>
+                                    Waiting for Kubernetes to assign a LoadBalancer IP/hostname for{' '}
+                                    <code className="font-mono">*.{targetProject.ingress_domain}</code> so DNS CNAME instructions can be prepared...
+                                </span>
+                            </div>
+                        )}
                     </div>
 
                     <div className="flex justify-between pt-2">
@@ -380,9 +474,14 @@ const ProjectSetupStep = ({
                         <button
                             id="wizard-next-step2"
                             type="button"
-                            disabled={!targetProject}
+                            disabled={!canProceed}
                             onClick={onNext}
-                            className="dxc-btn-primary px-5 py-2.5 text-sm font-semibold flex items-center gap-2"
+                            className={cn(
+                                'px-5 py-2.5 text-sm font-semibold flex items-center gap-2',
+                                canProceed
+                                    ? 'dxc-btn-primary'
+                                    : 'rounded-xl min-h-[38px] bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 border border-slate-300 dark:border-slate-700 cursor-not-allowed'
+                            )}
                         >
                             {nextLabel}
                             <ArrowRight size={16} />

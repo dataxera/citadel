@@ -295,7 +295,7 @@ def test_project_endpoints_enforce_permissions(client: TestClient):
         # 1. Regular user cannot create project
         resp = c.post(
             "/api/v1/projects",
-            json={"name": "test-perm-proj", "title": "Test Perm Proj", "k8s_cluster_id": cluster_id},
+            json={"name": "test-perm-proj", "title": "Test Perm Proj", "k8s_cluster_id": cluster_id, "ingress_domain": "perm1.example.com"},
             headers=reg_headers,
         )
         assert resp.status_code == 403
@@ -304,7 +304,7 @@ def test_project_endpoints_enforce_permissions(client: TestClient):
         # 2. Superadmin can create project
         resp = c.post(
             "/api/v1/projects",
-            json={"name": "test-perm-proj", "title": "Test Perm Proj", "k8s_cluster_id": cluster_id},
+            json={"name": "test-perm-proj", "title": "Test Perm Proj", "k8s_cluster_id": cluster_id, "ingress_domain": "perm1.example.com"},
             headers=admin_headers,
         )
         assert resp.status_code == 200, resp.text
@@ -360,7 +360,7 @@ def test_project_endpoints_with_granted_permissions(client: TestClient):
             # Can create project
             resp = c.post(
                 "/api/v1/projects",
-                json={"name": "manager-proj", "title": "Manager Proj", "k8s_cluster_id": cluster_id},
+                json={"name": "manager-proj", "title": "Manager Proj", "k8s_cluster_id": cluster_id, "ingress_domain": "perm2.example.com"},
                 headers=manager_headers,
             )
             assert resp.status_code == 200, resp.text
@@ -389,7 +389,7 @@ def test_project_endpoints_with_granted_permissions(client: TestClient):
         # Create project as admin
         p_resp = c.post(
             "/api/v1/projects",
-            json={"name": "view-target", "title": "View Target", "k8s_cluster_id": cluster_id},
+            json={"name": "view-target", "title": "View Target", "k8s_cluster_id": cluster_id, "ingress_domain": "perm3.example.com"},
             headers=admin_headers,
         )
         assert p_resp.status_code == 200
@@ -407,7 +407,7 @@ def test_project_endpoints_with_granted_permissions(client: TestClient):
             # CANNOT create project
             resp = c.post(
                 "/api/v1/projects",
-                json={"name": "illegal-proj", "title": "Illegal", "k8s_cluster_id": cluster_id},
+                json={"name": "illegal-proj", "title": "Illegal", "k8s_cluster_id": cluster_id, "ingress_domain": "perm4.example.com"},
                 headers=reader_headers,
             )
             assert resp.status_code == 403
@@ -435,7 +435,7 @@ def test_project_endpoints_with_granted_permissions(client: TestClient):
         # Create project as admin
         p_resp = c.post(
             "/api/v1/projects",
-            json={"name": "refresh-target", "title": "Refresh Target", "k8s_cluster_id": cluster_id},
+            json={"name": "refresh-target", "title": "Refresh Target", "k8s_cluster_id": cluster_id, "ingress_domain": "perm5.example.com"},
             headers=admin_headers,
         )
         assert p_resp.status_code == 200
@@ -445,7 +445,7 @@ def test_project_endpoints_with_granted_permissions(client: TestClient):
             # Refresher cannot create project
             resp = c.post(
                 "/api/v1/projects",
-                json={"name": "illegal-proj", "title": "Illegal", "k8s_cluster_id": cluster_id},
+                json={"name": "illegal-proj", "title": "Illegal", "k8s_cluster_id": cluster_id, "ingress_domain": "perm4.example.com"},
                 headers=refresher_headers,
             )
             assert resp.status_code == 403

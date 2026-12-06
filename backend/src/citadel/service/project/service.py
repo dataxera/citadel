@@ -4,9 +4,10 @@
 import logging
 from typing import Any
 
+from pydantic import BaseModel, create_model
 import sqlalchemy as sa
 from sqlalchemy.orm.attributes import flag_modified
-from sqlmodel import SQLModel, select
+from sqlmodel import Field, SQLModel, select
 from citadel.fw.exc import FieldValidationError, ModelValidationError
 from citadel.fw.model import ts_now
 from citadel.service import Service, after_create, before_create, before_delete, before_update
@@ -33,6 +34,16 @@ class ProjectService(Service[Project]):
     @classmethod
     def model_class(cls) -> type[Project]:
         return Project
+
+    @classmethod
+    def createmodel_class(cls) -> type[BaseModel]:
+        """Return create schema requiring ingress_domain."""
+        base_create = super().createmodel_class()
+        return create_model(
+            base_create.__name__,
+            __base__=base_create,
+            ingress_domain=(str, Field(min_length=1)),
+        )
 
     @classmethod
     def internal_fields(cls) -> list[str]:
@@ -92,6 +103,16 @@ class ProjectService(Service[Project]):
         if not model.k8s_namespace:
             model.k8s_namespace = model.name
 
+    @before_create
+    async def _validate_ingress_domain_on_create(self, model: Project):
+        """Ensure ingress_domain is non-empty when creating a project."""
+        if not (model.ingress_domain or "").strip():
+            raise FieldValidationError(
+                field_location=["ingress_domain"],
+                message="Ingress domain is required",
+            )
+        model.ingress_domain = model.ingress_domain.strip()
+
     @after_create()
     async def _sync_integrations_on_create(self, model: Project):
         """Trigger project integrations sync automatically when a project is created."""
@@ -106,6 +127,17 @@ class ProjectService(Service[Project]):
         """Handle k8s_namespace update, ensuring it defaults to name if cleared"""
         if hasattr(data, "k8s_namespace") and not data.k8s_namespace:
             data.k8s_namespace = model.name
+
+    @before_update
+    async def _validate_ingress_domain_on_update(self, model: Project, data: Project):
+        """Ensure ingress_domain cannot be cleared when updated."""
+        if "ingress_domain" in getattr(data, "model_fields_set", set()):
+            if not (data.ingress_domain or "").strip():
+                raise FieldValidationError(
+                    field_location=["ingress_domain"],
+                    message="Ingress domain is required",
+                )
+            data.ingress_domain = data.ingress_domain.strip()
 
     async def _validate_id_list(
         self, model_cls: type[Any], ids: list[int] | None, field_name: str, label: str
@@ -382,6 +414,7 @@ class ProjectService(Service[Project]):
                 "order": 7,
                 "column_span": 2,
                 "label": "Ingress Domain",
+                "required": True,
             },
             "k8s_cluster_id": {
                 "order": 10,

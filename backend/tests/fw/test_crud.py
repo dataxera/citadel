@@ -82,6 +82,7 @@ def test_project_scoped_crud(
             "title": "Test Project",
             "description": "A test project",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "test1.example.com",
         },
     )
     resp.raise_for_status()
@@ -95,6 +96,7 @@ def test_project_scoped_crud(
             "title": "Test Project 2",
             "description": "Second test project",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "test2.example.com",
         },
     )
     resp.raise_for_status()
@@ -208,14 +210,14 @@ def test_project_id_immutability(
     # Create two test projects
     resp = client.post(
         "/api/v1/projects",
-        json={"name": "p1", "title": "Project 1", "k8s_cluster_id": test_cluster["id"]},
+        json={"name": "p1", "title": "Project 1", "k8s_cluster_id": test_cluster["id"], "ingress_domain": "p1.example.com"},
     )
     resp.raise_for_status()
     p1_id = resp.json()["data"]["id"]
 
     resp = client.post(
         "/api/v1/projects",
-        json={"name": "p2", "title": "Project 2", "k8s_cluster_id": test_cluster["id"]},
+        json={"name": "p2", "title": "Project 2", "k8s_cluster_id": test_cluster["id"], "ingress_domain": "p2.example.com"},
     )
     resp.raise_for_status()
     p2_id = resp.json()["data"]["id"]

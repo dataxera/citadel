@@ -190,6 +190,7 @@ def test_rollback_negative_cases(
             "name": "other-project",
             "title": "Other Project",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "other.example.com",
         },
     ).json()["data"]
 

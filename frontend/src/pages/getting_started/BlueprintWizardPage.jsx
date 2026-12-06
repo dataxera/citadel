@@ -33,6 +33,7 @@ import GitRepoSetupStep from './GitRepoSetupStep';
 import ProjectSetupStep from './ProjectSetupStep';
 import ResourceAllocationTable from './ResourceAllocationTable';
 import S3StorageSetupStep from './S3StorageSetupStep';
+import WizardDnsSetupStep from './WizardDnsSetupStep';
 
 /**
  * Multi-step Quickstart Blueprint Wizard for deploying a starter data platform in one click,
@@ -76,6 +77,7 @@ const BlueprintWizardPage = () => {
     const {
         projects: hookProjects,
         fetchProjects: fetchHookProjects,
+        updateProject,
         getProjectState,
         executeAction: executeProjectAction,
     } = useProjects();
@@ -130,6 +132,7 @@ const BlueprintWizardPage = () => {
     const [projectState, setProjectState] = useState(null);
     const [syncingProject, setSyncingProject] = useState(false);
     const [resumingProjectSync, setResumingProjectSync] = useState(false);
+    const [savingIngressDomain, setSavingIngressDomain] = useState(false);
 
     const [namePrefix, setNamePrefix] = useState(
         () => `starter-${Math.random().toString(36).slice(2, 6)}`
@@ -212,6 +215,7 @@ const BlueprintWizardPage = () => {
         const list = [
             { key: 'blueprint', label: 'Choose Blueprint' },
             { key: 'project', label: 'Target Project' },
+            { key: 'dns', label: 'DNS Setup' },
         ];
         if (requiresS3Storage) {
             list.push({ key: 's3', label: 'S3 Connection' });
@@ -375,6 +379,23 @@ const BlueprintWizardPage = () => {
             showError('Failed to resume project integrations sync');
         } finally {
             setResumingProjectSync(false);
+        }
+    };
+
+    const handleSaveProjectIngressDomain = async (ingressDomain) => {
+        if (!targetProjectId) return;
+        setSavingIngressDomain(true);
+        try {
+            await updateProject(targetProjectId, { ingress_domain: ingressDomain });
+            await executeProjectAction(targetProjectId, 'sync_project_integrations');
+            await refreshAllProjects();
+            showSuccess('Ingress domain saved and project sync triggered');
+            pollSelectedProjectState();
+        } catch (err) {
+            console.error(err);
+            showError(err?.response?.data?.detail || 'Failed to update ingress domain');
+        } finally {
+            setSavingIngressDomain(false);
         }
     };
 
@@ -719,6 +740,8 @@ const BlueprintWizardPage = () => {
                         isResumingProjectSync={resumingProjectSync}
                         onSyncProjectIntegrations={handleSyncProject}
                         onResumeSyncProjectIntegrations={handleResumeProjectSync}
+                        onSaveIngressDomain={handleSaveProjectIngressDomain}
+                        savingIngressDomain={savingIngressDomain}
                         onProjectCreated={async (created) => {
                             await refreshAllProjects();
                             if (created?.id) {
@@ -731,6 +754,17 @@ const BlueprintWizardPage = () => {
                         onCreateStageChange={setCreateStage}
                         darkMode={darkMode}
                         onBack={() => setCurrentStepKey('blueprint')}
+                        onNext={() => setCurrentStepKey('dns')}
+                        nextLabel="Next: DNS Setup"
+                    />
+                )}
+
+                {/* Step 3: DNS CNAME Setup */}
+                {activeStep.key === 'dns' && (
+                    <WizardDnsSetupStep
+                        project={targetProject}
+                        projectState={projectState}
+                        onBack={() => setCurrentStepKey('project')}
                         onNext={() =>
                             setCurrentStepKey(
                                 requiresS3Storage ? 's3' : requiresGitRepo ? 'git' : 'configure'
@@ -761,7 +795,7 @@ const BlueprintWizardPage = () => {
                             showSuccess('S3 storage connection created');
                         }}
                         darkMode={darkMode}
-                        onBack={() => setCurrentStepKey('project')}
+                        onBack={() => setCurrentStepKey('dns')}
                         onNext={() => setCurrentStepKey(requiresGitRepo ? 'git' : 'configure')}
                     />
                 )}
@@ -785,8 +819,8 @@ const BlueprintWizardPage = () => {
                             showSuccess('Git repository created');
                         }}
                         darkMode={darkMode}
-                        backLabel={requiresS3Storage ? 'Back to S3 Connection' : 'Back to Target Project'}
-                        onBack={() => setCurrentStepKey(requiresS3Storage ? 's3' : 'project')}
+                        backLabel={requiresS3Storage ? 'Back to S3 Connection' : 'Back to DNS Setup'}
+                        onBack={() => setCurrentStepKey(requiresS3Storage ? 's3' : 'dns')}
                         onNext={() => setCurrentStepKey('configure')}
                     />
                 )}
@@ -895,7 +929,7 @@ const BlueprintWizardPage = () => {
                                 type="button"
                                 onClick={() =>
                                     setCurrentStepKey(
-                                        requiresGitRepo ? 'git' : requiresS3Storage ? 's3' : 'project'
+                                        requiresGitRepo ? 'git' : requiresS3Storage ? 's3' : 'dns'
                                     )
                                 }
                                 className="dxc-btn-secondary px-4 py-2 text-sm font-semibold flex items-center gap-2"

@@ -99,6 +99,7 @@ def test_project(client: TestClient, test_cluster: dict):
             "title": "Test Project",
             "description": "A test project for unit tests",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "test.example.com",
         },
     )
     assert response.status_code == 200, response.json()

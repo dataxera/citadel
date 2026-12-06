@@ -130,6 +130,7 @@ def test_get_certificate_details_valid(client: TestClient, test_cluster: dict, c
             "name": "project-cert-test",
             "title": "Project Cert Test",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "cert1.example.com",
         },
     ).json()["data"]
 
@@ -218,6 +219,7 @@ def test_get_certificate_details_mismatched_signature(client: TestClient, test_c
             "name": "project-cert-mismatch",
             "title": "Project Cert Mismatch",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "cert2.example.com",
         },
     ).json()["data"]
 
@@ -287,6 +289,7 @@ def test_get_certificate_details_expired_cert(client: TestClient, test_cluster: 
             "name": "project-cert-exp",
             "title": "Project Cert Exp",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "cert3.example.com",
         },
     ).json()["data"]
 
@@ -356,6 +359,7 @@ def test_get_certificate_details_expired_ca(client: TestClient, test_cluster: di
             "name": "project-ca-exp",
             "title": "Project CA Exp",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "cert4.example.com",
         },
     ).json()["data"]
 
@@ -424,6 +428,7 @@ def test_get_certificate_details_missing_secret(client: TestClient, test_cluster
             "name": "project-cert-notready",
             "title": "Project Cert Not Ready",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "cert5.example.com",
         },
     ).json()["data"]
 
@@ -479,6 +484,7 @@ def test_get_certificate_details_cluster_no_kubeconfig(client: TestClient):
             "name": "project-no-kc",
             "title": "Project No KC",
             "k8s_cluster_id": cluster["id"],
+            "ingress_domain": "cert6.example.com",
         },
     ).json()["data"]
 
@@ -498,6 +504,7 @@ def test_get_certificate_details_not_found(client: TestClient, test_cluster: dic
             "name": "project-cert-404",
             "title": "Project Cert 404",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "cert7.example.com",
         },
     ).json()["data"]
 
@@ -523,6 +530,7 @@ def test_renew_certificate_success(client: TestClient, test_cluster: dict):
             "name": "project-renew-test",
             "title": "Project Renew Test",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "cert8.example.com",
         },
     ).json()["data"]
 
@@ -593,6 +601,7 @@ def test_renew_certificate_not_found(client: TestClient, test_cluster: dict):
             "name": "project-renew-404",
             "title": "Project Renew 404",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "cert9.example.com",
         },
     ).json()["data"]
 

@@ -78,7 +78,7 @@ def test_non_admin_read_access_allowed(client: TestClient):
         # Superadmin creates a project
         p_resp = c.post(
             "/api/v1/projects",
-            json={"name": "test-read-proj", "title": "Test Read", "k8s_cluster_id": cluster_id},
+            json={"name": "test-read-proj", "title": "Test Read", "k8s_cluster_id": cluster_id, "ingress_domain": "read.example.com"},
             headers=admin_headers,
         )
         assert p_resp.status_code == 200
@@ -106,7 +106,7 @@ def test_non_admin_create_denied(client: TestClient):
 
         resp = c.post(
             "/api/v1/projects",
-            json={"name": "forbidden-proj", "title": "Forbidden", "k8s_cluster_id": cluster_id},
+            json={"name": "forbidden-proj", "title": "Forbidden", "k8s_cluster_id": cluster_id, "ingress_domain": "forbidden.example.com"},
             headers=reg_headers,
         )
         assert resp.status_code == 403
@@ -124,7 +124,7 @@ def test_non_admin_update_denied(client: TestClient):
         # Superadmin creates a project
         p_resp = c.post(
             "/api/v1/projects",
-            json={"name": "update-proj", "title": "Original Title", "k8s_cluster_id": cluster_id},
+            json={"name": "update-proj", "title": "Original Title", "k8s_cluster_id": cluster_id, "ingress_domain": "update.example.com"},
             headers=admin_headers,
         )
         assert p_resp.status_code == 200
@@ -151,7 +151,7 @@ def test_non_admin_delete_denied(client: TestClient):
         # Superadmin creates a project
         p_resp = c.post(
             "/api/v1/projects",
-            json={"name": "delete-proj", "title": "Delete Title", "k8s_cluster_id": cluster_id},
+            json={"name": "delete-proj", "title": "Delete Title", "k8s_cluster_id": cluster_id, "ingress_domain": "delete.example.com"},
             headers=admin_headers,
         )
         assert p_resp.status_code == 200
@@ -178,7 +178,7 @@ def test_non_admin_execute_denied(client: TestClient):
 
         p_resp = c.post(
             "/api/v1/projects",
-            json={"name": "exec-proj", "title": "Exec Title", "k8s_cluster_id": cluster_id},
+            json={"name": "exec-proj", "title": "Exec Title", "k8s_cluster_id": cluster_id, "ingress_domain": "exec.example.com"},
             headers=admin_headers,
         )
         proj_id = p_resp.json()["data"]["id"]

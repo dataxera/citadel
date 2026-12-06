@@ -50,6 +50,7 @@ def test_project_select_multiple_container_registries(client: TestClient, test_c
             "name": "proj-multi-reg",
             "title": "Project Multi Reg",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "reg1.example.com",
             "container_registry_ids": [reg1["id"], reg2["id"]],
         },
     )
@@ -64,6 +65,7 @@ def test_project_select_multiple_container_registries(client: TestClient, test_c
             "name": "proj-multi-reg",
             "title": "Project Multi Reg",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "reg1.example.com",
             "container_registry_ids": [reg2["id"]],
         },
     )
@@ -79,6 +81,7 @@ def test_project_rejects_invalid_container_registry_id(client: TestClient, test_
             "name": "proj-bad-reg",
             "title": "Project Bad Reg",
             "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "reg2.example.com",
             "container_registry_ids": [999999],
         },
     )
@@ -98,6 +101,7 @@ async def test_sync_renders_container_registries_secret(client: TestClient, test
             "title": "Proj Sync Reg",
             "k8s_cluster_id": test_cluster["id"],
             "k8s_namespace": "proj-sync-ns",
+            "ingress_domain": "reg3.example.com",
             "container_registry_ids": [reg1["id"], reg2["id"]],
         },
     )
@@ -141,6 +145,7 @@ async def test_sync_renders_empty_container_registries_secret(client: TestClient
             "title": "Proj Empty Reg",
             "k8s_cluster_id": test_cluster["id"],
             "k8s_namespace": "proj-empty-ns",
+            "ingress_domain": "reg4.example.com",
         },
     )
     assert p_resp.status_code == 200, p_resp.text
@@ -181,6 +186,7 @@ async def test_project_state_reports_container_registries_status(client: TestCli
             "title": "Proj State Reg",
             "k8s_cluster_id": cluster_id,
             "k8s_namespace": "proj-state-reg",
+            "ingress_domain": "reg5.example.com",
         },
     )
     assert p_resp.status_code == 200, p_resp.text

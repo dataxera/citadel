@@ -20,6 +20,7 @@ const mockFetchLdapConfigs = vi.fn();
 const mockFetchSmtpConfigs = vi.fn();
 const mockFetchS3Storages = vi.fn();
 const mockFetchHookProjects = vi.fn();
+const mockUpdateProject = vi.fn();
 const mockGetProjectState = vi.fn();
 const mockExecuteProjectAction = vi.fn();
 
@@ -90,6 +91,7 @@ vi.mock('../../hooks/useResources', () => ({
         projects: mockHookProjects,
         loading: false,
         fetchProjects: mockFetchHookProjects,
+        updateProject: mockUpdateProject,
         getProjectState: mockGetProjectState,
         executeAction: mockExecuteProjectAction,
     }),
@@ -214,6 +216,9 @@ describe('BlueprintWizardPage', () => {
             },
         });
         mockGetClusterState.mockResolvedValue({ status: 'online', argocd_installed: false });
+        mockUpdateProject.mockResolvedValue({
+            data: { id: 3, title: 'Analytics', name: 'analytics', k8s_cluster_id: 1, ingress_domain: 'apps.example.com' },
+        });
         mockGetProjectState.mockResolvedValue({
             cluster: { status: 'online' },
             integrations_status: { namespace: { status: 'offline' } },
@@ -222,7 +227,7 @@ describe('BlueprintWizardPage', () => {
 
     it('goes straight to project selection when projects exist without showing cluster or LDAP steps', async () => {
         mockClusters = [{ id: 1, title: 'Prod Cluster', type: 'remote' }];
-        mockHookProjects = [{ id: 3, title: 'Analytics', name: 'analytics', k8s_cluster_id: 1 }];
+        mockHookProjects = [{ id: 3, title: 'Analytics', name: 'analytics', k8s_cluster_id: 1, ingress_domain: 'apps.example.com' }];
 
         render(
             <MemoryRouter>
@@ -243,13 +248,39 @@ describe('BlueprintWizardPage', () => {
         await waitFor(() => {
             expect(screen.getByText('Project Integrations Need Sync')).toBeInTheDocument();
         });
+        // Cannot proceed while project is not yet synced and LB IP is unavailable
+        expect(document.getElementById('wizard-next-step2')).toBeDisabled();
+
+        // Sync project and return synced state with LoadBalancer IP
+        mockGetProjectState.mockResolvedValueOnce({
+            cluster: { status: 'online' },
+            sync_state: { status: 'completed', total: 1, completed: 1, tasks: {} },
+            integrations_status: {
+                namespace: { status: 'online' },
+                argocd_project: { status: 'online' },
+                self_signed_issuer: { status: 'online' },
+                trusted_certs: { status: 'online' },
+                container_registries: { status: 'online' },
+                envoy_gateway: { status: 'online' },
+                wildcard_certificate: { status: 'online' },
+                citadel_project_integrations: { status: 'online' },
+            },
+            ingress_ports: [{ name: 'envoy', port: 443, load_balancer_ips: ['203.0.113.10'] }],
+        });
+
         fireEvent.click(screen.getByRole('button', { name: /Sync Project Integrations/i }));
         await waitFor(() => {
             expect(mockExecuteProjectAction).toHaveBeenCalledWith('3', 'sync_project_integrations');
+            expect(document.getElementById('wizard-next-step2')).not.toBeDisabled();
         });
 
-        // Step 2 -> Step 3 -> Step 4 -> Provision
-        fireEvent.click(screen.getByRole('button', { name: /Next: Configure/i }));
+        // Step 2 -> Step 3 (DNS Setup) -> Step 4 (Configure) -> Provision
+        fireEvent.click(document.getElementById('wizard-next-step2'));
+        expect(screen.getByText('Configure DNS CNAME Record')).toBeInTheDocument();
+        expect(document.getElementById('wizard-dns-wildcard-host')).toHaveTextContent('*.apps.example.com');
+        expect(screen.getByText('203.0.113.10')).toBeInTheDocument();
+
+        fireEvent.click(document.getElementById('wizard-dns-next-btn'));
         fireEvent.click(screen.getByRole('button', { name: /Review & Provision/i }));
         fireEvent.click(document.getElementById('wizard-provision-submit-btn'));
 
@@ -288,8 +319,10 @@ describe('BlueprintWizardPage', () => {
         fireEvent.click(screen.getByRole('button', { name: /Continue to K8s Cluster/i }));
         expect(screen.getByText('Project title is required.')).toBeInTheDocument();
         expect(screen.getByText('Project name is required.')).toBeInTheDocument();
+        expect(screen.getByText('Ingress domain is required.')).toBeInTheDocument();
         expect(screen.getByLabelText(/Project Title/i)).toHaveAttribute('aria-invalid', 'true');
         expect(screen.getByLabelText(/Project Name/i)).toHaveAttribute('aria-invalid', 'true');
+        expect(screen.getByLabelText(/Ingress Domain/i)).toHaveAttribute('aria-invalid', 'true');
 
         // Fill Main Project Details
         fireEvent.change(screen.getByLabelText(/Project Title/i), { target: { value: 'My Analytics' } });
@@ -356,7 +389,21 @@ describe('BlueprintWizardPage', () => {
 
     it('requires an S3 storage connection step for lakehouse-starter and sends s3_storage_id on provision', async () => {
         mockClusters = [{ id: 1, title: 'Prod Cluster', type: 'remote' }];
-        mockHookProjects = [{ id: 3, title: 'Analytics', name: 'analytics', k8s_cluster_id: 1 }];
+        mockHookProjects = [{ id: 3, title: 'Analytics', name: 'analytics', k8s_cluster_id: 1, ingress_domain: 'apps.example.com' }];
+        mockGetProjectState.mockResolvedValue({
+            cluster: { status: 'online' },
+            integrations_status: {
+                namespace: { status: 'online' },
+                argocd_project: { status: 'online' },
+                self_signed_issuer: { status: 'online' },
+                trusted_certs: { status: 'online' },
+                container_registries: { status: 'online' },
+                envoy_gateway: { status: 'online' },
+                wildcard_certificate: { status: 'online' },
+                citadel_project_integrations: { status: 'online' },
+            },
+            ingress_ports: [{ name: 'envoy', port: 443, load_balancer_ips: ['203.0.113.10'] }],
+        });
 
         render(
             <MemoryRouter>
@@ -370,14 +417,19 @@ describe('BlueprintWizardPage', () => {
 
         // Select Lakehouse blueprint
         fireEvent.click(document.getElementById('blueprint-card-lakehouse-starter'));
-        expect(screen.getAllByText('S3 Connection').length).toBeGreaterThan(0);
 
         // Step 1 -> Step 2 (Target Project)
         fireEvent.click(screen.getByRole('button', { name: /Next: Target Project/i }));
+        expect(screen.getAllByText('S3 Connection').length).toBeGreaterThan(0);
         expect(screen.getByText('Select Target Project')).toBeInTheDocument();
+        await waitFor(() => {
+            expect(document.getElementById('wizard-next-step2')).not.toBeDisabled();
+        });
 
-        // Step 2 -> Step 3 (S3 Connection)
-        fireEvent.click(screen.getByRole('button', { name: /Next: S3 Connection/i }));
+        // Step 2 -> Step 3 (DNS Setup) -> Step 4 (S3 Connection)
+        fireEvent.click(document.getElementById('wizard-next-step2'));
+        expect(screen.getByText('Configure DNS CNAME Record')).toBeInTheDocument();
+        fireEvent.click(document.getElementById('wizard-dns-next-btn'));
         expect(screen.getByText('Register S3 Storage Connection')).toBeInTheDocument();
         expect(screen.getByTestId('dynamic-form-/s3_storages')).toBeInTheDocument();
         expect(document.getElementById('wizard-next-s3')).toBeDisabled();
@@ -457,7 +509,21 @@ describe('BlueprintWizardPage', () => {
 
     it('allows selecting an existing S3 storage connection for lakehouse-starter', async () => {
         mockClusters = [{ id: 1, title: 'Prod Cluster', type: 'remote' }];
-        mockHookProjects = [{ id: 3, title: 'Analytics', name: 'analytics', k8s_cluster_id: 1 }];
+        mockHookProjects = [{ id: 3, title: 'Analytics', name: 'analytics', k8s_cluster_id: 1, ingress_domain: 'apps.example.com' }];
+        mockGetProjectState.mockResolvedValue({
+            cluster: { status: 'online' },
+            integrations_status: {
+                namespace: { status: 'online' },
+                argocd_project: { status: 'online' },
+                self_signed_issuer: { status: 'online' },
+                trusted_certs: { status: 'online' },
+                container_registries: { status: 'online' },
+                envoy_gateway: { status: 'online' },
+                wildcard_certificate: { status: 'online' },
+                citadel_project_integrations: { status: 'online' },
+            },
+            ingress_ports: [{ name: 'envoy', port: 443, load_balancer_ips: ['203.0.113.10'] }],
+        });
         mockS3Storages = [
             { id: 7, title: 'Primary S3', region: 'us-east-1', endpoint_url: 'https://s3.example.com' },
             { id: 8, title: 'Archive S3', region: 'eu-west-1', endpoint_url: 'https://s3-eu.example.com' },
@@ -475,7 +541,11 @@ describe('BlueprintWizardPage', () => {
 
         fireEvent.click(document.getElementById('blueprint-card-lakehouse-starter'));
         fireEvent.click(screen.getByRole('button', { name: /Next: Target Project/i }));
-        fireEvent.click(screen.getByRole('button', { name: /Next: S3 Connection/i }));
+        await waitFor(() => {
+            expect(document.getElementById('wizard-next-step2')).not.toBeDisabled();
+        });
+        fireEvent.click(document.getElementById('wizard-next-step2'));
+        fireEvent.click(document.getElementById('wizard-dns-next-btn'));
 
         expect(screen.getByText('Select S3 Storage Connection')).toBeInTheDocument();
         fireEvent.click(document.getElementById('wizard-s3-8'));
@@ -506,5 +576,91 @@ describe('BlueprintWizardPage', () => {
                 { headers: { 'X-Project-ID': '3' } }
             );
         });
+    });
+
+    it('prompts for ingress_domain and auto-triggers sync when an existing project lacks ingress_domain', async () => {
+        mockClusters = [{ id: 1, title: 'Prod Cluster', type: 'remote' }];
+        mockHookProjects = [{ id: 3, title: 'Legacy Project', name: 'legacy', k8s_cluster_id: 1 }];
+        mockGetProjectState.mockResolvedValue({
+            cluster: { status: 'online' },
+            integrations_status: {
+                namespace: { status: 'online' },
+                argocd_project: { status: 'online' },
+                self_signed_issuer: { status: 'online' },
+                trusted_certs: { status: 'online' },
+                container_registries: { status: 'online' },
+                envoy_gateway: { status: 'offline' },
+                wildcard_certificate: { status: 'offline' },
+                citadel_project_integrations: { status: 'online' },
+            },
+            ingress_ports: [],
+        });
+
+        render(
+            <MemoryRouter>
+                <BlueprintWizardPage />
+            </MemoryRouter>
+        );
+
+        await waitFor(() => {
+            expect(screen.getByText('PostgreSQL Quickstart')).toBeInTheDocument();
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: /Next: Target Project/i }));
+
+        await waitFor(() => {
+            expect(document.getElementById('wizard-missing-ingress-card')).toBeInTheDocument();
+        });
+        expect(document.getElementById('wizard-next-step2')).toBeDisabled();
+
+        // Enter invalid domain first
+        fireEvent.change(document.getElementById('wizard-inline-ingress-input'), { target: { value: 'not a domain' } });
+        fireEvent.click(document.getElementById('wizard-save-ingress-domain-btn'));
+        expect(mockUpdateProject).not.toHaveBeenCalled();
+
+        // Enter valid domain and save -> auto-triggers sync
+        fireEvent.change(document.getElementById('wizard-inline-ingress-input'), { target: { value: 'apps.example.com' } });
+        fireEvent.click(document.getElementById('wizard-save-ingress-domain-btn'));
+
+        await waitFor(() => {
+            expect(mockUpdateProject).toHaveBeenCalledWith('3', { ingress_domain: 'apps.example.com' });
+            expect(mockExecuteProjectAction).toHaveBeenCalledWith('3', 'sync_project_integrations');
+        });
+    });
+
+    it('blocks proceeding past Target Project when synced but LoadBalancer IP is still pending', async () => {
+        mockClusters = [{ id: 1, title: 'Prod Cluster', type: 'remote' }];
+        mockHookProjects = [{ id: 3, title: 'Analytics', name: 'analytics', k8s_cluster_id: 1, ingress_domain: 'apps.example.com' }];
+        mockGetProjectState.mockResolvedValue({
+            cluster: { status: 'online' },
+            integrations_status: {
+                namespace: { status: 'online' },
+                argocd_project: { status: 'online' },
+                self_signed_issuer: { status: 'online' },
+                trusted_certs: { status: 'online' },
+                container_registries: { status: 'online' },
+                envoy_gateway: { status: 'online' },
+                wildcard_certificate: { status: 'online' },
+                citadel_project_integrations: { status: 'online' },
+            },
+            ingress_ports: [{ name: 'envoy', port: 443, load_balancer_ips: [] }],
+        });
+
+        render(
+            <MemoryRouter>
+                <BlueprintWizardPage />
+            </MemoryRouter>
+        );
+
+        await waitFor(() => {
+            expect(screen.getByText('PostgreSQL Quickstart')).toBeInTheDocument();
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: /Next: Target Project/i }));
+
+        await waitFor(() => {
+            expect(document.getElementById('wizard-waiting-lb-banner')).toBeInTheDocument();
+        });
+        expect(document.getElementById('wizard-next-step2')).toBeDisabled();
     });
 });

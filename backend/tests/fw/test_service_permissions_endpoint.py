@@ -152,6 +152,7 @@ def test_model_permissions_endpoint(client: TestClient):
                 "name": "model-perm-proj",
                 "title": "Model Perm Proj",
                 "k8s_cluster_id": cluster_id,
+                "ingress_domain": "perm.example.com",
             },
             headers=admin_headers,
         )
