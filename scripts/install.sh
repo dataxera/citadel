@@ -289,6 +289,35 @@ resolve_latest_version() {
   echo "$latest"
 }
 
+# Ensure openssl is installed on Linux (required by get-helm-3 checksum verification).
+ensure_openssl() {
+  if command -v openssl >/dev/null 2>&1; then
+    return 0
+  fi
+
+  log "openssl not found; installing openssl..."
+  if command -v apt-get >/dev/null 2>&1; then
+    $SUDO apt-get update -qq
+    $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssl
+  elif command -v dnf >/dev/null 2>&1; then
+    $SUDO dnf install -y -q openssl
+  elif command -v microdnf >/dev/null 2>&1; then
+    $SUDO microdnf install -y openssl
+  elif command -v yum >/dev/null 2>&1; then
+    $SUDO yum install -y -q openssl
+  elif command -v zypper >/dev/null 2>&1; then
+    $SUDO zypper --non-interactive install -y openssl
+  elif command -v apk >/dev/null 2>&1; then
+    $SUDO apk add --no-cache openssl
+  elif command -v pacman >/dev/null 2>&1; then
+    $SUDO pacman -Sy --noconfirm openssl
+  else
+    err "openssl is required to install Helm, and no supported package manager (apt-get, dnf, microdnf, yum, zypper, apk, pacman) was found. Please install openssl manually."
+  fi
+
+  command -v openssl >/dev/null 2>&1 || err "Failed to install openssl."
+}
+
 bootstrap_k3s_and_helm() {
   [[ "$(uname -s)" == "Linux" ]] || err "Automatic K3s bootstrap is only supported on Linux. Please install Kubernetes/Helm manually."
   if [[ "${EUID:-$(id -u)}" -ne 0 && -z "$SUDO" ]]; then
@@ -332,6 +361,7 @@ bootstrap_k3s_and_helm() {
   fi
 
   if ! command -v helm >/dev/null 2>&1; then
+    ensure_openssl
     log "Installing Helm..."
     curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | $SUDO bash
   fi
