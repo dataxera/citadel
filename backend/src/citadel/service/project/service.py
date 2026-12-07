@@ -19,7 +19,6 @@ from citadel.tasks.poll_coordinator import schedule_k8s_cluster_poll
 
 from .k8s import (
     PROJECT_INTEGRATIONS,
-    check_project_k8s_status,
     decommission_manifest_from_cluster,
     render_project_integration_manifest,
 )
@@ -428,44 +427,13 @@ class ProjectService(Service[Project]):
             )
 
         sync_status = (model.sync_state or {}).get("status")
-        if sync_status == "decommissioned" or not model.k8s_cluster_id:
-            return
-
-        stmt_status = select(K8sClusterStatus).where(
-            K8sClusterStatus.k8s_cluster_id == model.k8s_cluster_id
-        )
-        cluster_status = (await self.session.exec(stmt_status)).one_or_none()
-        if cluster_status and cluster_status.status == "error":
-            if sync_status in ("completed", "in_progress"):
-                raise ModelValidationError(
-                    message=(
-                        f"Cannot delete {model.title}: Project integrations may still be active "
-                        "and cluster is unreachable. Please decommission first (use Force if needed)."
-                    )
+        if model.k8s_cluster_id and sync_status != "decommissioned":
+            raise ModelValidationError(
+                message=(
+                    f"Cannot delete {model.title}: Project has not been decommissioned yet. "
+                    "Please decommission first."
                 )
-            return
-
-        if cluster_status and cluster_status.status == "online":
-            stmt_cluster = select(K8sCluster).where(K8sCluster.id == model.k8s_cluster_id)
-            cluster = (await self.session.exec(stmt_cluster)).one_or_none()
-            if cluster:
-                namespace = model.k8s_namespace or model.name
-                _, integrations_status = await check_project_k8s_status(
-                    cluster,
-                    project_name=model.name,
-                    namespace=namespace,
-                    ingress_domain=model.ingress_domain,
-                )
-                if any(
-                    info.get("status") in ("online", "pending", "stale", "outdated")
-                    for info in integrations_status.values()
-                ):
-                    raise ModelValidationError(
-                        message=(
-                            f"Cannot delete {model.title}: Project integrations are currently active. "
-                            "Please decommission first."
-                        )
-                    )
+            )
 
     @classmethod
     def widgets(cls) -> dict[str, Any]:

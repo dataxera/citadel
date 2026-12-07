@@ -378,7 +378,13 @@ def test_project_endpoints_with_granted_permissions(client: TestClient):
             resp = c.post(f"/api/v1/projects/{proj_id}/_refresh", headers=manager_headers)
             assert resp.status_code == 200
 
-            # Can delete project
+            # Decommission and delete project
+            resp = c.post(
+                f"/api/v1/projects/{proj_id}/_decommission",
+                headers={"X-RESOURCE-NAME": "manager-proj", **manager_headers},
+                json={"force": True},
+            )
+            assert resp.status_code == 200
             resp = c.delete(
                 f"/api/v1/projects/{proj_id}",
                 headers={"X-RESOURCE-NAME": "manager-proj", **manager_headers},

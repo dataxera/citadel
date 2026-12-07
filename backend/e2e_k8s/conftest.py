@@ -182,12 +182,39 @@ def e2e_cluster_and_project(
             "project_name": project_name,
         }
     finally:
-        # Best-effort API cleanup
-        api_client.delete(f"/projects/{project_id}")
-        api_client.delete(f"/k8s_clusters/{cluster_id}")
-        # Ensure no leaked namespaces remain on the linked cluster
+        # Decommission project integrations (removes citadel-probe, RBAC, secrets, etc.)
+        decom_resp = api_client.post(
+            f"/projects/{project_id}/_decommission",
+            headers={"X-RESOURCE-NAME": project_name},
+            json={"force": False},
+            timeout=120.0,
+        )
+        if decom_resp.status_code != 200:
+            api_client.post(
+                f"/projects/{project_id}/_decommission",
+                headers={"X-RESOURCE-NAME": project_name},
+                json={"force": True},
+                timeout=120.0,
+            )
+        api_client.delete(
+            f"/projects/{project_id}",
+            headers={"X-RESOURCE-NAME": project_name},
+        )
+        api_client.delete(
+            f"/k8s_clusters/{cluster_id}",
+            headers={"X-RESOURCE-NAME": cluster_name},
+        )
+        # Ensure no leaked namespaces or probe pods remain on the linked cluster
         subprocess.run(
-            ["kubectl", "delete", "ns", project_name, "--ignore-not-found=true", "--wait=false"],
+            [
+                "kubectl",
+                "delete",
+                "ns",
+                project_name,
+                "--ignore-not-found=true",
+                "--wait=true",
+                "--timeout=120s",
+            ],
             check=False,
         )
 

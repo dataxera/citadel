@@ -86,6 +86,21 @@ def test_delete_project(client: TestClient, test_cluster: dict):
     )
     project_id = create_resp.json()["data"]["id"]
 
+    # Deleting before decommissioning must be rejected
+    blocked_resp = client.delete(
+        f"/api/v1/projects/{project_id}", headers={"X-RESOURCE-NAME": "p1"}
+    )
+    assert blocked_resp.status_code == 422
+    assert "decommission" in str(blocked_resp.json()["detail"]).lower()
+
+    # Decommission first, then delete succeeds
+    decomm_resp = client.post(
+        f"/api/v1/projects/{project_id}/_decommission",
+        headers={"X-RESOURCE-NAME": "p1"},
+        json={"force": True},
+    )
+    assert decomm_resp.status_code == 200
+
     response = client.delete(
         f"/api/v1/projects/{project_id}", headers={"X-RESOURCE-NAME": "p1"}
     )

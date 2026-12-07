@@ -59,6 +59,28 @@ app.include_router(ProjectService.router(), prefix="/api/v1")
 app.include_router(ProjectScopedModelService.router(), prefix="/api/v1")
 
 
+def _seed_test_stack(engine) -> None:
+    """Seed the default test Stack if not already present in the database."""
+    from sqlmodel import select
+    from citadel.service.stack.model import Stack
+
+    stack_path = Path(__file__).resolve().parent / "resources" / "test-stack.yml"
+    stack_data = yaml.safe_load(stack_path.read_text())
+    stack_name = stack_data.get("name", "test-stack")
+    with Session(engine) as s:
+        existing = s.exec(select(Stack).where(Stack.name == stack_name)).first()
+        if not existing:
+            s.add(
+                Stack(
+                    name=stack_name,
+                    title=stack_data.get("title", "Test Stack"),
+                    version=str(stack_data.get("version", "0.1.0")),
+                    configuration=stack_data.get("configuration", stack_data),
+                )
+            )
+            s.commit()
+
+
 @pytest.fixture(scope="function")
 def client(postgresql_proc: PostgreSQLExecutor, postgresql: Connection):
     clear_engine()
@@ -71,20 +93,7 @@ def client(postgresql_proc: PostgreSQLExecutor, postgresql: Connection):
     settings.fernet_key = "EFw4cCjDgHhGuZAGlwXmQhXg134ZdHjb9SeqcszWeSU="
     engine = create_engine(settings.db_uri)
     SQLModel.metadata.create_all(engine)
-    from citadel.service.stack.model import Stack
-
-    stack_path = Path(__file__).resolve().parent / "resources" / "test-stack.yml"
-    stack_data = yaml.safe_load(stack_path.read_text())
-    with Session(engine) as s:
-        s.add(
-            Stack(
-                name=stack_data.get("name", "test-stack"),
-                title=stack_data.get("title", "Test Stack"),
-                version=str(stack_data.get("version", "0.1.0")),
-                configuration=stack_data.get("configuration", stack_data),
-            )
-        )
-        s.commit()
+    _seed_test_stack(engine)
     yield TestClient(app=app)
     SQLModel.metadata.drop_all(engine)
 
@@ -133,20 +142,7 @@ def crud_client(postgresql_proc: PostgreSQLExecutor, postgresql: Connection):
 
     engine = create_engine(settings.db_uri)
     SQLModel.metadata.create_all(engine)
-    from citadel.service.stack.model import Stack
-
-    stack_path = Path(__file__).resolve().parent / "resources" / "test-stack.yml"
-    stack_data = yaml.safe_load(stack_path.read_text())
-    with Session(engine) as s:
-        s.add(
-            Stack(
-                name=stack_data.get("name", "test-stack"),
-                title=stack_data.get("title", "Test Stack"),
-                version=str(stack_data.get("version", "0.1.0")),
-                configuration=stack_data.get("configuration", stack_data),
-            )
-        )
-        s.commit()
+    _seed_test_stack(engine)
     yield TestClient(app=app)
     SQLModel.metadata.drop_all(engine)
 
@@ -169,20 +165,7 @@ def project_scoped_crud_client(
 
     engine = create_engine(settings.db_uri)
     SQLModel.metadata.create_all(engine)
-    from citadel.service.stack.model import Stack
-
-    stack_path = Path(__file__).resolve().parent / "resources" / "test-stack.yml"
-    stack_data = yaml.safe_load(stack_path.read_text())
-    with Session(engine) as s:
-        s.add(
-            Stack(
-                name=stack_data.get("name", "test-stack"),
-                title=stack_data.get("title", "Test Stack"),
-                version=str(stack_data.get("version", "0.1.0")),
-                configuration=stack_data.get("configuration", stack_data),
-            )
-        )
-        s.commit()
+    _seed_test_stack(engine)
     yield TestClient(app=app)
     SQLModel.metadata.drop_all(engine)
 

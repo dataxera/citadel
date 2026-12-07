@@ -340,11 +340,39 @@ async def test_delete_project_blocked_when_integrations_active_then_allowed_afte
         assert state_after.json()["active"] is False
 
         # 5. DELETE now succeeds
-        del_after = client.delete(
-            f"/api/v1/projects/{project['id']}",
-            headers={"X-RESOURCE-NAME": project["name"]},
-        )
-        assert del_after.status_code == 200
+    del_after = client.delete(
+        f"/api/v1/projects/{project['id']}",
+        headers={"X-RESOURCE-NAME": project["name"]},
+    )
+    assert del_after.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_delete_project_blocked_when_not_decommissioned_even_if_cluster_status_unknown(
+    client: TestClient,
+):
+    """Deleting a cluster-linked project is always blocked until sync_state is decommissioned."""
+    _, project = _create_cluster_and_project(client, "no-decomm")
+
+    del_resp = client.delete(
+        f"/api/v1/projects/{project['id']}",
+        headers={"X-RESOURCE-NAME": project["name"]},
+    )
+    assert del_resp.status_code == 422
+    assert "decommission" in str(del_resp.json()["detail"]).lower()
+
+    decomm_resp = client.post(
+        f"/api/v1/projects/{project['id']}/_decommission",
+        headers={"X-RESOURCE-NAME": project["name"]},
+        json={"force": True},
+    )
+    assert decomm_resp.status_code == 200
+
+    del_after = client.delete(
+        f"/api/v1/projects/{project['id']}",
+        headers={"X-RESOURCE-NAME": project["name"]},
+    )
+    assert del_after.status_code == 200
 
 
 @pytest.mark.asyncio
@@ -401,7 +429,7 @@ async def test_decommission_and_delete_project_blocked_by_undeleted_platform_ser
     client: TestClient,
 ):
     """Decommissioning and deleting a project are blocked while an inactive platform service still exists."""
-    cluster, project = _create_cluster_and_project(client, "undeleted-plat")
+    cluster, project = _create_cluster_and_project(client, "undel-plat")
 
     engine = get_engine()
     async with AsyncSession(engine) as session:

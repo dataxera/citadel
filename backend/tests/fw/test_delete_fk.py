@@ -36,7 +36,13 @@ def test_delete_resource_after_dependent_deleted_succeeds(
     """
     Test that once dependent resource is deleted, deleting the parent resource succeeds.
     """
-    # Delete the dependent project first
+    # Decommission and delete the dependent project first
+    decomm_proj = client.post(
+        f"/api/v1/projects/{test_project['id']}/_decommission",
+        headers={"X-RESOURCE-NAME": test_project["name"]},
+        json={"force": True},
+    )
+    assert decomm_proj.status_code == 200
     del_proj = client.delete(
         f"/api/v1/projects/{test_project['id']}",
         headers={"X-RESOURCE-NAME": test_project["name"]},
