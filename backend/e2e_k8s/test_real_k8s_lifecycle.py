@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 # SPDX-License-Identifier: AGPLv3+
 
+from contextlib import contextmanager
+
 import httpx
 from kubernetes import client as k8s_client
 import pytest
@@ -20,27 +22,20 @@ def _require_argocd(k8s_preflight: ClusterCapabilities) -> None:
         pytest.skip("Linked cluster does not have ArgoCD (applications.argoproj.io) installed")
 
 
-@pytest.fixture(scope="module")
-def e2e_deployed_pgsql(
+@contextmanager
+def _dedicated_pgsql(
     api_client: httpx.Client,
-    k8s_preflight: ClusterCapabilities,
-    e2e_cluster_and_project: dict,
+    project_id: int,
+    pg_name: str,
+    title: str,
 ):
-    """Deploy a shared CNPG PostgreSQL instance for dependent platform service tests."""
-    _require_argocd(k8s_preflight)
-    if not k8s_preflight.has_cnpg:
-        pytest.skip("Linked cluster does not have CloudNativePG (clusters.postgresql.cnpg.io) installed")
-
-    project_id = e2e_cluster_and_project["project_id"]
-    run_id = e2e_cluster_and_project["run_id"]
-    pg_name = f"e2e-shared-pg-{run_id}"
-
+    """Deploy a dedicated CNPG PostgreSQL instance for a single metadata service and clean up."""
     create_resp = api_client.post(
         "/platform/pgsql",
         json={
             "project_id": project_id,
             "name": pg_name,
-            "title": f"E2E Shared Postgres {run_id}",
+            "title": title,
             "instances": 1,
             "storage_size": "1Gi",
         },
@@ -59,10 +54,29 @@ def e2e_deployed_pgsql(
             state = unwrap_state(r)
             return state if state.get("status") == "online" else None
 
-        poll_until(_is_online, timeout=300, interval=5, desc="shared pgsql online")
+        poll_until(_is_online, timeout=300, interval=5, desc=f"{pg_name} online")
         yield pg_id
     finally:
         decommission_and_delete_service(api_client, "/platform/pgsql", pg_id, pg_name)
+
+
+@pytest.fixture(scope="module")
+def e2e_deployed_pgsql(
+    api_client: httpx.Client,
+    k8s_preflight: ClusterCapabilities,
+    e2e_cluster_and_project: dict,
+):
+    """Deploy a shared CNPG PostgreSQL instance for non-conflicting service tests."""
+    _require_argocd(k8s_preflight)
+    if not k8s_preflight.has_cnpg:
+        pytest.skip("Linked cluster does not have CloudNativePG (clusters.postgresql.cnpg.io) installed")
+
+    project_id = e2e_cluster_and_project["project_id"]
+    run_id = e2e_cluster_and_project["run_id"]
+    with _dedicated_pgsql(
+        api_client, project_id, f"e2e-shared-pg-{run_id}", f"E2E Shared Postgres {run_id}"
+    ) as pg_id:
+        yield pg_id
 
 
 def test_k8s_cluster_real_celery_poll(
@@ -186,71 +200,110 @@ def test_trino_real_k8s_lifecycle(
     api_client: httpx.Client,
     k8s_preflight: ClusterCapabilities,
     e2e_cluster_and_project: dict,
+    e2e_deployed_pgsql: int,
 ):
-    """Deploy and decommission a Trino cluster on the linked Kubernetes cluster."""
+    """Deploy and decommission a Trino cluster with a PostgreSQL DatabaseSource catalog."""
     _require_argocd(k8s_preflight)
     run_id = e2e_cluster_and_project["run_id"]
+    namespace = e2e_cluster_and_project["project_name"]
 
-    deploy_and_verify_service(
-        api_client,
-        "/platform/trino",
-        {
+    ds_name = f"e2e-trino-pg-{run_id}"
+    ds_resp = api_client.post(
+        "/database-sources",
+        json={
             "project_id": e2e_cluster_and_project["project_id"],
-            "name": f"e2e-trino-{run_id}",
-            "title": f"E2E Trino {run_id}",
-            "replica_count": 1,
+            "name": ds_name,
+            "title": f"E2E Trino PG {run_id}",
+            "engine": "postgresql",
+            "host": f"e2e-shared-pg-{run_id}-pooler-rw.{namespace}.svc.cluster.local",
+            "port": 5432,
+            "database": "app",
+            "username": "app",
+            "password": "e2e-password",
         },
-        namespace=e2e_cluster_and_project["project_name"],
-        deploy_timeout=360,
     )
+    assert ds_resp.status_code == 200, ds_resp.text
+    ds_id = ds_resp.json()["data"]["id"]
+
+    try:
+        deploy_and_verify_service(
+            api_client,
+            "/platform/trino",
+            {
+                "project_id": e2e_cluster_and_project["project_id"],
+                "name": f"e2e-trino-{run_id}",
+                "title": f"E2E Trino {run_id}",
+                "replica_count": 1,
+                "database_source_ids": [ds_id],
+            },
+            namespace=namespace,
+            deploy_timeout=360,
+        )
+    finally:
+        api_client.delete(
+            f"/database-sources/{ds_id}",
+            headers={"X-RESOURCE-NAME": ds_name},
+        )
 
 
 def test_superset_real_k8s_lifecycle(
     api_client: httpx.Client,
     k8s_preflight: ClusterCapabilities,
     e2e_cluster_and_project: dict,
-    e2e_deployed_pgsql: int,
 ):
-    """Deploy and decommission Apache Superset backed by CNPG PostgreSQL."""
+    """Deploy and decommission Apache Superset backed by a dedicated CNPG PostgreSQL."""
     _require_argocd(k8s_preflight)
+    if not k8s_preflight.has_cnpg:
+        pytest.skip("Linked cluster does not have CloudNativePG (clusters.postgresql.cnpg.io) installed")
     run_id = e2e_cluster_and_project["run_id"]
+    project_id = e2e_cluster_and_project["project_id"]
 
-    deploy_and_verify_service(
-        api_client,
-        "/platform/superset",
-        {
-            "project_id": e2e_cluster_and_project["project_id"],
-            "name": f"e2e-superset-{run_id}",
-            "title": f"E2E Superset {run_id}",
-            "platform_pgsql_id": e2e_deployed_pgsql,
-        },
-        namespace=e2e_cluster_and_project["project_name"],
-        deploy_timeout=360,
-    )
+    with _dedicated_pgsql(
+        api_client, project_id, f"e2e-sup-pg-{run_id}", f"E2E Superset PG {run_id}"
+    ) as pg_id:
+        deploy_and_verify_service(
+            api_client,
+            "/platform/superset",
+            {
+                "project_id": project_id,
+                "name": f"e2e-superset-{run_id}",
+                "title": f"E2E Superset {run_id}",
+                "platform_pgsql_id": pg_id,
+            },
+            namespace=e2e_cluster_and_project["project_name"],
+            deploy_timeout=360,
+        )
 
 
 def test_airflow_real_k8s_lifecycle(
     api_client: httpx.Client,
     k8s_preflight: ClusterCapabilities,
     e2e_cluster_and_project: dict,
-    e2e_deployed_pgsql: int,
 ):
-    """Deploy and decommission Apache Airflow backed by CNPG PostgreSQL."""
+    """Deploy and decommission Apache Airflow backed by a dedicated CNPG PostgreSQL."""
     _require_argocd(k8s_preflight)
+    if not k8s_preflight.has_cnpg:
+        pytest.skip("Linked cluster does not have CloudNativePG (clusters.postgresql.cnpg.io) installed")
     run_id = e2e_cluster_and_project["run_id"]
+    project_id = e2e_cluster_and_project["project_id"]
 
-    deploy_and_verify_service(
-        api_client,
-        "/platform/airflow",
-        {
-            "project_id": e2e_cluster_and_project["project_id"],
-            "name": f"e2e-airflow-{run_id}",
-            "title": f"E2E Airflow {run_id}",
-            "platform_pgsql_id": e2e_deployed_pgsql,
-        },
-        namespace=e2e_cluster_and_project["project_name"],
-        deploy_timeout=420,
-    )
+    with _dedicated_pgsql(
+        api_client, project_id, f"e2e-af-pg-{run_id}", f"E2E Airflow PG {run_id}"
+    ) as pg_id:
+        deploy_and_verify_service(
+            api_client,
+            "/platform/airflow",
+            {
+                "project_id": project_id,
+                "name": f"e2e-airflow-{run_id}",
+                "title": f"E2E Airflow {run_id}",
+                "platform_pgsql_id": pg_id,
+                "cpu_request": 0.1,
+                "mem_request": 0.5,
+            },
+            namespace=e2e_cluster_and_project["project_name"],
+            deploy_timeout=600,
+        )
 
 
 def test_kafka_real_k8s_lifecycle(

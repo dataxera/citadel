@@ -236,6 +236,6 @@ def test_blueprint_real_k8s_lifecycle(
                 raise TimeoutError(
                     f"{exc}; last_state={last_decomm_state!r}"
                 ) from exc
-            api_client.delete(route)
+            api_client.delete(route, headers={"X-RESOURCE-NAME": svc["name"]})
 
         api_client.delete(f"/data-platforms/{dp_id}")

@@ -449,7 +449,10 @@ def decommission_and_delete_service(
         interval=5,
         desc=f"{route_prefix}/{resource_id} decommission",
     )
-    del_resp = api_client.delete(f"{route_prefix}/{resource_id}")
+    del_resp = api_client.delete(
+        f"{route_prefix}/{resource_id}",
+        headers={"X-RESOURCE-NAME": resource_name},
+    )
     assert del_resp.status_code in (200, 204, 404), del_resp.text
 
 

@@ -123,7 +123,18 @@ fi
 
 if [ "$MODE" = "tier3" ] || [ "$MODE" = "all" ]; then
   echo "Running Tier 3 real Kubernetes E2E suite..."
-  pytest_args=(backend/e2e_k8s -v)
+  has_path_arg="false"
+  for extra in "${EXTRA_ARGS[@]}"; do
+    case "$extra" in
+      -*) ;;
+      *) has_path_arg="true"; break ;;
+    esac
+  done
+  if [ "$has_path_arg" = "true" ]; then
+    pytest_args=(-v)
+  else
+    pytest_args=(backend/e2e_k8s -v)
+  fi
   if [ -n "$FILTER" ]; then
     pytest_args+=(-k "$FILTER")
   fi
