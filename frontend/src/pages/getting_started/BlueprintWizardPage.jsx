@@ -236,6 +236,7 @@ const BlueprintWizardPage = () => {
     const selectedS3Storage = s3Storages.find((s) => String(s.id) === String(selectedS3StorageId)) || null;
     const selectedGitRepo = gitRepos.find((r) => String(r.id) === String(selectedGitRepoId)) || null;
     const targetProject = projects.find((p) => String(p.id) === String(targetProjectId)) || null;
+    const targetClusterId = targetProject?.k8s_cluster_id ? String(targetProject.k8s_cluster_id) : '';
     const isNameValid = /^[a-z0-9][a-z0-9-]{0,20}$/.test(namePrefix.trim().toLowerCase());
 
     const updateStepOverride = useCallback((stepKey, field, value) => {
@@ -273,11 +274,11 @@ const BlueprintWizardPage = () => {
         });
     }, [selectedBlueprint?.steps, sizePreset, stepOverrides]);
 
-    const pollSelectedClusterState = useCallback(() => {
-        if (!selectedClusterId || !getClusterState) return;
-        const clusterKey = String(selectedClusterId);
+    const pollClusterState = useCallback((clusterId) => {
+        if (!clusterId || !getClusterState) return;
+        const clusterKey = String(clusterId);
         setLoadingClusterState(true);
-        getClusterState(selectedClusterId)
+        getClusterState(clusterId)
             .then((state) => {
                 setClusterStatesById((prev) => ({ ...prev, [clusterKey]: state }));
             })
@@ -285,7 +286,15 @@ const BlueprintWizardPage = () => {
             .finally(() => {
                 setLoadingClusterState(false);
             });
-    }, [selectedClusterId, getClusterState]);
+    }, [getClusterState]);
+
+    const pollSelectedClusterState = useCallback(() => {
+        pollClusterState(selectedClusterId);
+    }, [pollClusterState, selectedClusterId]);
+
+    const pollTargetClusterState = useCallback(() => {
+        pollClusterState(targetClusterId);
+    }, [pollClusterState, targetClusterId]);
 
     useEffect(() => {
         if (activeStep.key !== 'project' || createStage !== 'cluster' || !getClusterState || clusters.length === 0) {
@@ -306,6 +315,17 @@ const BlueprintWizardPage = () => {
         Boolean(activeStep.key === 'project' && createStage === 'cluster' && selectedClusterId && getClusterState)
     );
 
+    useEffect(() => {
+        if (activeStep.key === 'project' && targetClusterId) {
+            pollTargetClusterState();
+        }
+    }, [activeStep.key, targetClusterId, pollTargetClusterState]);
+
+    useVisibilityPolling(
+        pollTargetClusterState,
+        Boolean(activeStep.key === 'project' && targetClusterId && getClusterState)
+    );
+
     const pollSelectedProjectState = useCallback(() => {
         if (!targetProjectId || !getProjectState) return;
         getProjectState(targetProjectId)
@@ -324,13 +344,17 @@ const BlueprintWizardPage = () => {
         Boolean(activeStep.key === 'project' && targetProjectId && getProjectState)
     );
 
-    const handleSyncCluster = async () => {
-        if (!selectedClusterId) return;
+    const handleSyncCluster = async (clusterIdOverride) => {
+        const clusterId =
+            typeof clusterIdOverride === 'string' || typeof clusterIdOverride === 'number'
+                ? String(clusterIdOverride)
+                : selectedClusterId;
+        if (!clusterId) return;
         setSyncingCluster(true);
         try {
-            await executeClusterAction(selectedClusterId, 'sync_core_integrations');
+            await executeClusterAction(clusterId, 'sync_core_integrations');
             showSuccess('Core integrations synchronization triggered');
-            pollSelectedClusterState();
+            pollClusterState(clusterId);
         } catch (err) {
             console.error(err);
             showError('Failed to trigger core integrations sync');
@@ -339,13 +363,17 @@ const BlueprintWizardPage = () => {
         }
     };
 
-    const handleResumeClusterSync = async () => {
-        if (!selectedClusterId) return;
+    const handleResumeClusterSync = async (clusterIdOverride) => {
+        const clusterId =
+            typeof clusterIdOverride === 'string' || typeof clusterIdOverride === 'number'
+                ? String(clusterIdOverride)
+                : selectedClusterId;
+        if (!clusterId) return;
         setResumingClusterSync(true);
         try {
-            await executeClusterAction(selectedClusterId, 'resume_sync_core_integrations');
+            await executeClusterAction(clusterId, 'resume_sync_core_integrations');
             showSuccess('Core integrations synchronization resumed');
-            pollSelectedClusterState();
+            pollClusterState(clusterId);
         } catch (err) {
             console.error(err);
             showError('Failed to resume core integrations sync');

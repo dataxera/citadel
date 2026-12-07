@@ -4,9 +4,10 @@ SPDX-License-Identifier: AGPLv3+
 */
 
 import React, { useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, Briefcase, Check, Globe, Loader2, Plus } from 'lucide-react';
+import { AlertCircle, ArrowLeft, ArrowRight, Briefcase, Check, Globe, Loader2, Plus } from 'lucide-react';
 import DynamicForm from '../../components/DynamicForm';
 import { cn } from '../../utils/cn';
+import { CORE_INTEGRATIONS_CONFIG, clusterNeedsIntegrationSync } from '../k8s_clusters/coreIntegrations';
 import { PROJECT_INTEGRATIONS_CONFIG, projectNeedsIntegrationSync } from '../projects/projectIntegrations';
 import ClusterSetupStep from './ClusterSetupStep';
 import LdapSetupStep from './LdapSetupStep';
@@ -81,6 +82,18 @@ const ProjectSetupStep = ({
     const isCreating = projects.length === 0 || showCreateFlow;
 
     const targetProject = projects.find((p) => String(p.id) === String(targetProjectId)) || null;
+    const targetClusterId = targetProject?.k8s_cluster_id ? String(targetProject.k8s_cluster_id) : '';
+    const targetClusterState = targetClusterId ? (clusterStatesById[targetClusterId] || null) : null;
+    const clusterSyncState = targetClusterState?.sync_state;
+    const isClusterSyncInProgress = Boolean(isSyncingCluster || clusterSyncState?.status === 'in_progress');
+    const clusterNeedsSync = Boolean(
+        targetClusterState && !isClusterSyncInProgress && clusterNeedsIntegrationSync(targetClusterState)
+    );
+    const isClusterOnline = Boolean(targetClusterState && targetClusterState.status === 'online');
+    const isClusterReady = Boolean(
+        targetClusterState && isClusterOnline && !clusterNeedsSync && !isClusterSyncInProgress
+    );
+
     const hasIngressDomain = Boolean(targetProject?.ingress_domain?.trim());
     const syncState = projectState?.sync_state;
     const isSyncInProgress = Boolean(isSyncingProject || syncState?.status === 'in_progress');
@@ -91,7 +104,9 @@ const ProjectSetupStep = ({
         targetProject && projectState && projectState.cluster?.status === 'online' && !needsSync && !isSyncInProgress
     );
     const lbTargets = useMemo(() => extractLoadBalancerTargets(projectState), [projectState]);
-    const canProceed = Boolean(targetProject && hasIngressDomain && isReady && lbTargets.length > 0);
+    const canProceed = Boolean(
+        targetProject && isClusterReady && hasIngressDomain && isReady && lbTargets.length > 0
+    );
     const isInlineIngressValid = DOMAIN_PATTERN.test(inlineIngressDomain.trim());
     const showInlineIngressError = (inlineIngressAttempted || Boolean(inlineIngressDomain.trim())) && !isInlineIngressValid;
 
@@ -367,6 +382,56 @@ const ProjectSetupStep = ({
                                 );
                             })}
                         </div>
+
+                        {targetProject && targetClusterId && !targetClusterState && loadingClusterState && (
+                            <div
+                                id="wizard-target-cluster-loading"
+                                className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 flex items-center gap-2.5 text-xs text-slate-500"
+                            >
+                                <Loader2 size={14} className="animate-spin shrink-0" />
+                                <span>Checking cluster status and core integrations...</span>
+                            </div>
+                        )}
+
+                        {targetProject && targetClusterId && targetClusterState && !isClusterOnline && !isClusterSyncInProgress && (
+                            <div
+                                id="wizard-target-cluster-offline-alert"
+                                className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-3"
+                            >
+                                <AlertCircle size={18} className="text-amber-500 shrink-0 mt-0.5" />
+                                <div>
+                                    <div className="text-sm font-bold text-amber-800 dark:text-amber-300">
+                                        Kubernetes Cluster Not Online
+                                    </div>
+                                    <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                                        The bound Kubernetes cluster is currently{' '}
+                                        <span className="font-semibold">{targetClusterState.status || 'offline'}</span>.
+                                        Ensure the cluster is online and core integrations are synced before proceeding.
+                                    </p>
+                                </div>
+                            </div>
+                        )}
+
+                        {targetProject && targetClusterId && targetClusterState && (isClusterOnline || isClusterSyncInProgress) && (
+                            <WizardSyncSection
+                                idPrefix="wizard-target-cluster"
+                                needsSync={clusterNeedsSync}
+                                isSyncInProgress={isClusterSyncInProgress}
+                                isReady={isClusterReady}
+                                syncState={clusterSyncState}
+                                configList={CORE_INTEGRATIONS_CONFIG}
+                                syncButtonLabel="Sync Core Integrations"
+                                needsSyncTitle="Cluster Core Integrations Need Sync"
+                                needsSyncDescription="This project's Kubernetes cluster has unsynchronized core integrations. Sync them before deploying services."
+                                readyMessage="Cluster is online and core integrations are synced."
+                                inProgressFallback="Preparing core integration tasks..."
+                                completedTitle="All core integrations synced"
+                                errorTitle="Core integrations sync completed with errors"
+                                onSync={() => onSyncCoreIntegrations?.(targetClusterId)}
+                                onResume={() => onResumeSyncCoreIntegrations?.(targetClusterId)}
+                                resuming={isResumingClusterSync}
+                            />
+                        )}
 
                         {targetProject && !hasIngressDomain && (
                             <div

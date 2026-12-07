@@ -182,6 +182,28 @@ const SAMPLE_BLUEPRINTS = [
     },
 ];
 
+const SYNCED_CLUSTER_STATE = {
+    status: 'online',
+    argocd_installed: true,
+    cert_manager_installed: true,
+    cnpg_installed: true,
+    envoy_gateway_installed: true,
+    kafka_operator_installed: true,
+    nifikop_installed: true,
+    doris_operator_installed: true,
+    kube_prometheus_stack_installed: true,
+    integrations_status: {
+        argocd: { status: 'online' },
+        cert_manager: { status: 'online' },
+        cnpg: { status: 'online' },
+        envoy_gateway: { status: 'online' },
+        kafka_operator: { status: 'online' },
+        nifikop: { status: 'online' },
+        doris_operator: { status: 'online' },
+        kube_prometheus_stack: { status: 'online' },
+    },
+};
+
 describe('BlueprintWizardPage', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -215,7 +237,7 @@ describe('BlueprintWizardPage', () => {
                 },
             },
         });
-        mockGetClusterState.mockResolvedValue({ status: 'online', argocd_installed: false });
+        mockGetClusterState.mockResolvedValue(SYNCED_CLUSTER_STATE);
         mockUpdateProject.mockResolvedValue({
             data: { id: 3, title: 'Analytics', name: 'analytics', k8s_cluster_id: 1, ingress_domain: 'apps.example.com' },
         });
@@ -702,5 +724,95 @@ describe('BlueprintWizardPage', () => {
         const pgsqlCard = document.getElementById('blueprint-card-managed-postgresql');
         expect(firstCard.className).toContain('border-blue-500');
         expect(pgsqlCard.className).not.toContain('border-blue-500');
+    });
+
+    it('blocks proceeding past Target Project when the project k8s cluster integrations are not synced and allows syncing them', async () => {
+        mockClusters = [{ id: 1, title: 'Prod Cluster', type: 'remote' }];
+        mockHookProjects = [{ id: 3, title: 'Analytics', name: 'analytics', k8s_cluster_id: 1, ingress_domain: 'apps.example.com' }];
+        mockGetClusterState.mockResolvedValue({
+            status: 'online',
+            argocd_installed: false,
+            integrations_status: {
+                argocd: { status: 'offline' },
+            },
+        });
+        mockGetProjectState.mockResolvedValue({
+            cluster: { status: 'online' },
+            integrations_status: {
+                namespace: { status: 'online' },
+                argocd_project: { status: 'online' },
+                self_signed_issuer: { status: 'online' },
+                trusted_certs: { status: 'online' },
+                container_registries: { status: 'online' },
+                envoy_gateway: { status: 'online' },
+                wildcard_certificate: { status: 'online' },
+                citadel_project_integrations: { status: 'online' },
+            },
+            ingress_ports: [{ name: 'envoy', port: 443, load_balancer_ips: ['203.0.113.10'] }],
+        });
+
+        render(
+            <MemoryRouter>
+                <BlueprintWizardPage />
+            </MemoryRouter>
+        );
+
+        await waitFor(() => {
+            expect(screen.getByText('Managed PostgreSQL')).toBeInTheDocument();
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: /Next: Target Project/i }));
+
+        await waitFor(() => {
+            expect(screen.getByText('Cluster Core Integrations Need Sync')).toBeInTheDocument();
+        });
+        expect(document.getElementById('wizard-next-step2')).toBeDisabled();
+
+        mockGetClusterState.mockResolvedValueOnce(SYNCED_CLUSTER_STATE);
+        fireEvent.click(document.getElementById('wizard-target-cluster-sync-btn'));
+
+        await waitFor(() => {
+            expect(mockExecuteClusterAction).toHaveBeenCalledWith('1', 'sync_core_integrations');
+            expect(document.getElementById('wizard-next-step2')).not.toBeDisabled();
+        });
+    });
+
+    it('blocks proceeding past Target Project when the project k8s cluster is offline', async () => {
+        mockClusters = [{ id: 1, title: 'Prod Cluster', type: 'remote' }];
+        mockHookProjects = [{ id: 3, title: 'Analytics', name: 'analytics', k8s_cluster_id: 1, ingress_domain: 'apps.example.com' }];
+        mockGetClusterState.mockResolvedValue({
+            status: 'offline',
+        });
+        mockGetProjectState.mockResolvedValue({
+            cluster: { status: 'offline' },
+            integrations_status: {
+                namespace: { status: 'online' },
+                argocd_project: { status: 'online' },
+                self_signed_issuer: { status: 'online' },
+                trusted_certs: { status: 'online' },
+                container_registries: { status: 'online' },
+                envoy_gateway: { status: 'online' },
+                wildcard_certificate: { status: 'online' },
+                citadel_project_integrations: { status: 'online' },
+            },
+            ingress_ports: [{ name: 'envoy', port: 443, load_balancer_ips: ['203.0.113.10'] }],
+        });
+
+        render(
+            <MemoryRouter>
+                <BlueprintWizardPage />
+            </MemoryRouter>
+        );
+
+        await waitFor(() => {
+            expect(screen.getByText('Managed PostgreSQL')).toBeInTheDocument();
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: /Next: Target Project/i }));
+
+        await waitFor(() => {
+            expect(document.getElementById('wizard-target-cluster-offline-alert')).toBeInTheDocument();
+        });
+        expect(document.getElementById('wizard-next-step2')).toBeDisabled();
     });
 });
