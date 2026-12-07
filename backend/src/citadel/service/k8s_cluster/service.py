@@ -15,7 +15,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from sqlmodel import select
 
 from citadel.crypto import encrypt_password
-from citadel.fw.argocd_drift import has_argo_source_drift
+from citadel.fw.argocd_drift import extract_helm_chart_version, has_argo_source_drift
 from citadel.fw.k8s_metrics import (
     find_prometheus_service as _find_prometheus_service,
     query_prometheus_volume_stats,
@@ -610,12 +610,36 @@ class K8sClusterService(Service[K8sCluster]):
                 logger.debug(f"Could not render expected manifest for {key}: {e}")
         return expected_sources
 
+    async def _resolve_expected_argocd_versions(
+        self, model: K8sCluster
+    ) -> tuple[str, str]:
+        """Resolve expected ArgoCD (chart_version, main_image_tag) from the cluster's stack."""
+        if not getattr(model, "stack_id", None):
+            return "", ""
+
+        from .actions import InstallArgoCDAction
+
+        try:
+            action = InstallArgoCDAction(model, self)
+            action.session = self.session
+            _, _, chart_version = await action.resolve_integration_chart(
+                "argocd", "main", "https://argoproj.github.io/argo-helm", "argo/argo-cd", ""
+            )
+            _, main_tag = await action.resolve_integration_image("argocd", "main")
+            return chart_version or "", main_tag or ""
+        except Exception as e:
+            logger.debug(f"Could not resolve expected ArgoCD version: {e}")
+            return "", ""
+
     async def poll_status(self, model: K8sCluster):
         """Poll cluster status and update K8sClusterStatus"""
         logger.info(f"Polling status for k8s_cluster {model.name}")
 
         try:
             expected_argo_sources = await self._resolve_expected_argo_sources(model)
+            expected_argo_chart_version, expected_argo_main_tag = (
+                await self._resolve_expected_argocd_versions(model)
+            )
 
             def _get_version(pod):
                 version = pod.metadata.labels.get("app.kubernetes.io/version")
@@ -1143,6 +1167,31 @@ class K8sClusterService(Service[K8sCluster]):
                     argocd_installed, argocd_version, argocd_pods
                 )
                 if argocd_installed:
+                    argocd_chart_version = extract_helm_chart_version(
+                        getattr(secrets, "items", None), "argocd"
+                    )
+                    argo_drifted = False
+                    if (
+                        expected_argo_main_tag
+                        and argocd_version
+                        and argocd_version != expected_argo_main_tag
+                    ):
+                        argo_drifted = True
+                    elif (
+                        expected_argo_chart_version
+                        and argocd_chart_version
+                        and argocd_chart_version != expected_argo_chart_version
+                    ):
+                        argo_drifted = True
+
+                    argocd_st["drifted"] = argo_drifted
+                    if argo_drifted and argocd_st.get("status") == "online":
+                        installed_ver = argocd_version or argocd_chart_version
+                        expected_ver = expected_argo_main_tag or expected_argo_chart_version
+                        argocd_st["status"] = "outdated"
+                        argocd_st["message"] = (
+                            f"Version outdated (installed: {installed_ver}, expected: {expected_ver})"
+                        )
                     argocd_st["url"] = argocd_url
                     argocd_st["username"] = argocd_username
                     argocd_st["initial_admin_password"] = argocd_initial_password

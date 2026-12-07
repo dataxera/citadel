@@ -716,3 +716,94 @@ async def test_project_state_no_drift_when_citadel_project_integrations_matches(
     assert info["status"] == "online"
     assert info["drifted"] is False
 
+
+@pytest.mark.asyncio
+async def test_project_sync_skips_citadel_project_integrations_when_up_to_date(
+    client: TestClient,
+):
+    """Sync skips kubectl apply for citadel_project_integrations when live ArgoCD Application matches stack."""
+    import yaml
+    from unittest.mock import AsyncMock
+    from citadel.service.project.actions import SyncProjectIntegrationsAction
+    from citadel.service.project.k8s import render_project_integration_manifest
+    from citadel.service.project.service import ProjectService
+
+    _, project_data = _make_project_and_cluster_sync(client, "skipok")
+
+    engine = get_engine()
+    async with AsyncSession(engine, expire_on_commit=False) as session:
+        project = await session.get(Project, project_data["id"])
+        manifest, _ = await render_project_integration_manifest(
+            session, project, "citadel_project_integrations"
+        )
+        expected_source = yaml.safe_load(manifest)["spec"]["source"]
+
+        mock_custom_api = MagicMock()
+        mock_custom_api.get_namespaced_custom_object.return_value = {
+            "spec": {"source": expected_source},
+        }
+
+        svc = ProjectService(MagicMock(headers={}), session)
+        action = SyncProjectIntegrationsAction(project, svc)
+        action.session = session
+
+        with (
+            patch("kubernetes.config.load_incluster_config"),
+            patch("kubernetes.client.ApiClient"),
+            patch("kubernetes.client.CustomObjectsApi", return_value=mock_custom_api),
+            patch(
+                "citadel.service.project.actions.apply_manifest_to_cluster",
+                new_callable=AsyncMock,
+            ) as mock_apply,
+        ):
+            msg = await action.run_integration("citadel_project_integrations")
+
+        mock_apply.assert_not_awaited()
+        assert msg == "Already installed"
+
+
+@pytest.mark.asyncio
+async def test_project_sync_upgrades_citadel_project_integrations_when_drifted(
+    client: TestClient,
+):
+    """Sync applies updated manifest for citadel_project_integrations when live ArgoCD Application version differs."""
+    from unittest.mock import AsyncMock
+    from citadel.service.project.actions import SyncProjectIntegrationsAction
+    from citadel.service.project.service import ProjectService
+
+    _, project_data = _make_project_and_cluster_sync(client, "upgrdrift")
+
+    engine = get_engine()
+    async with AsyncSession(engine, expire_on_commit=False) as session:
+        project = await session.get(Project, project_data["id"])
+
+        mock_custom_api = MagicMock()
+        mock_custom_api.get_namespaced_custom_object.return_value = {
+            "spec": {
+                "source": {
+                    "repoURL": "ghcr.io/dataxera/citadel/charts",
+                    "chart": "citadel-project-integrations",
+                    "targetRevision": "0.0.1",
+                }
+            },
+        }
+
+        svc = ProjectService(MagicMock(headers={}), session)
+        action = SyncProjectIntegrationsAction(project, svc)
+        action.session = session
+
+        with (
+            patch("kubernetes.config.load_incluster_config"),
+            patch("kubernetes.client.ApiClient"),
+            patch("kubernetes.client.CustomObjectsApi", return_value=mock_custom_api),
+            patch(
+                "citadel.service.project.actions.apply_manifest_to_cluster",
+                new_callable=AsyncMock,
+            ) as mock_apply,
+        ):
+            msg = await action.run_integration("citadel_project_integrations")
+
+        mock_apply.assert_awaited_once()
+        assert msg is None
+
+

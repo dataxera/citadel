@@ -13,11 +13,13 @@ import tempfile
 import traceback
 import yaml
 from typing import Any, Awaitable, Callable
+from kubernetes import client, config
 from sqlalchemy.orm.attributes import flag_modified
 from sqlmodel import select
 
 
 from citadel.fw.action import BaseAction
+from citadel.fw.argocd_drift import extract_argo_app_sources, has_argo_source_drift
 from citadel.fw.model import ts_now
 from citadel.service.project.service import ProjectService
 from citadel.service.k8s_cluster import K8sCluster, K8sClusterStatus, K8sClusterType
@@ -242,6 +244,65 @@ class SyncProjectIntegrationsAction(BaseAction):
             self.session, self.model, integration_key
         )
 
+    @staticmethod
+    def _get_live_argo_application_sync(
+        cluster: K8sCluster, app_name: str
+    ) -> tuple[bool, dict[str, Any] | None]:
+        """Synchronously fetch a live ArgoCD Application; returns (reachable, app_obj_or_none)."""
+        temp_kf = None
+        try:
+            if cluster.type == K8sClusterType.IN_CLUSTER:
+                config.load_incluster_config()
+                api_client = client.ApiClient()
+            else:
+                if not cluster.kubeconfig:
+                    return False, None
+                temp_kf = tempfile.NamedTemporaryFile(mode="w", delete=False)
+                temp_kf.write(cluster.kubeconfig)
+                temp_kf.flush()
+                temp_kf.close()
+                api_client = config.new_client_from_config(config_file=temp_kf.name)
+            custom_api = client.CustomObjectsApi(api_client)
+        except Exception:
+            return False, None
+        finally:
+            if temp_kf:
+                try:
+                    os.unlink(temp_kf.name)
+                except Exception:
+                    pass
+
+        try:
+            app_obj = custom_api.get_namespaced_custom_object(
+                group="argoproj.io",
+                version="v1alpha1",
+                namespace="argocd",
+                plural="applications",
+                name=app_name,
+            )
+            return True, app_obj if isinstance(app_obj, dict) else None
+        except Exception as exc:
+            if getattr(exc, "status", None) == 404:
+                return True, None
+            return False, None
+
+    async def _citadel_integrations_needs_upgrade(
+        self, cluster: K8sCluster, manifest: str
+    ) -> bool:
+        """Return True if citadel_project_integrations is missing, unreachable, or drifted."""
+        expected_sources = extract_argo_app_sources(manifest or "")
+        if not expected_sources:
+            return True
+        for app_name, expected_source in expected_sources.items():
+            reachable, live_app = await asyncio.to_thread(
+                self._get_live_argo_application_sync, cluster, app_name
+            )
+            if not reachable:
+                return True
+            if live_app is None or has_argo_source_drift(expected_source, live_app):
+                return True
+        return False
+
     async def run_integration(self, integration_key: str) -> str | None:
         """Execute sync for a single project integration, streaming logs to self.log_callback."""
         stmt_cluster = select(K8sCluster).where(K8sCluster.id == self.model.k8s_cluster_id)
@@ -253,6 +314,13 @@ class SyncProjectIntegrationsAction(BaseAction):
             if self.log_callback is not None:
                 await self.log_callback(f"{skip_message}\n")
             return skip_message
+
+        if integration_key == "citadel_project_integrations" and not await self._citadel_integrations_needs_upgrade(
+            cluster, manifest
+        ):
+            if self.log_callback is not None:
+                await self.log_callback("Already installed and up to date\n")
+            return "Already installed"
 
         if self.log_callback is not None:
             token = _apply_log_callback.set(self.log_callback)
@@ -336,6 +404,12 @@ class SyncProjectIntegrationsAction(BaseAction):
 
         for key, _ in PROJECT_INTEGRATIONS:
             manifest, skip_message = await self._render_integration_manifest(key)
+            if (
+                skip_message is None
+                and key == "citadel_project_integrations"
+                and not await self._citadel_integrations_needs_upgrade(cluster, manifest)
+            ):
+                skip_message = "Already installed"
             await self._run_sync_step(cluster, key, manifest, skip_message=skip_message)
 
 

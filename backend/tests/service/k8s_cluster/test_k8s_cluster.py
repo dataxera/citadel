@@ -1352,6 +1352,21 @@ def test_poll_k8s_cluster_integrations_status(client: TestClient, mock_k8s):
         },
     ).json()["data"]
 
+    from citadel.fw.model import get_engine as _get_engine
+    from citadel.service.k8s_cluster.model import K8sCluster as _K8sCluster
+    from sqlmodel import select as _select
+    from sqlalchemy.ext.asyncio import AsyncSession as _AsyncSession
+    import asyncio as _asyncio
+
+    async def _clear_stack():
+        async with _AsyncSession(_get_engine()) as _s:
+            _res = await _s.execute(_select(_K8sCluster).where(_K8sCluster.id == p1["id"]))
+            _c = _res.scalar_one()
+            _c.stack_id = None
+            await _s.commit()
+
+    _asyncio.run(_clear_stack())
+
     # Ensure pods in mock_k8s have Running phase and ready container_statuses
     for pod_attr in mock_k8s["core"].return_value.list_pod_for_all_namespaces.side_effect("argocd-server").items:
         pod_attr.status.phase = "Running"
@@ -2130,6 +2145,7 @@ async def test_sync_core_integrations_ensures_argocd_load_balancer_when_already_
 ):
     """Syncing core integrations ensures ArgoCD LoadBalancer service even if ArgoCD is already installed."""
     from unittest.mock import AsyncMock
+    from citadel.fw.model import get_engine
     from citadel.service.k8s_cluster.actions import build_initial_sync_state
     from citadel.tasks.k8s_cluster_status import _sync_core_integrations_task
     from citadel.fw.model import get_engine
@@ -2716,6 +2732,234 @@ def test_k8s_cluster_stack_k8s_version_compatibility_enforcement(client: TestCli
     assert bad_data["stack_k8s_compatible"] is False
     assert bad_data["stack_supported_k8s_versions"] == ["1.31"]
     assert bad_data["stack_k8s_compatibility_message"]
+
+
+@pytest.mark.asyncio
+async def test_poll_k8s_cluster_detects_argocd_version_drift(client: TestClient, test_stack):
+    """poll_status marks argocd as outdated/drifted when installed version differs from stack."""
+    from types import SimpleNamespace
+    from citadel.fw.model import get_engine
+    from citadel.service.k8s_cluster.service import K8sClusterService
+
+    cluster_resp = client.post(
+        "/api/v1/k8s_clusters",
+        json={
+            "name": "argo-drift-poll",
+            "title": "Argo Drift Poll",
+            "type": "in-cluster",
+            "stack_id": test_stack.id,
+        },
+    )
+    assert cluster_resp.status_code == 200
+    cid = cluster_resp.json()["data"]["id"]
+
+    mock_pod_argo = MagicMock()
+    mock_pod_argo.metadata.labels = {"app.kubernetes.io/version": "v2.14.2"}
+    mock_pod_argo.spec.containers = [MagicMock(image="quay.io/argoproj/argocd:v2.14.2")]
+    mock_pod_argo.status.phase = "Running"
+    mock_pod_argo.status.container_statuses = [MagicMock(ready=True)]
+
+    mock_secret_argo = MagicMock()
+    mock_secret_argo.metadata.name = "sh.helm.release.v1.argocd.v1"
+    mock_secret_argo.data = {}
+
+    mock_core_v1 = MagicMock()
+    mock_core_v1.list_node.return_value = SimpleNamespace(items=[])
+    mock_core_v1.list_pod_for_all_namespaces.side_effect = (
+        lambda label_selector="", **kw: SimpleNamespace(
+            items=[mock_pod_argo] if "argocd-server" in label_selector else []
+        )
+    )
+    mock_core_v1.list_secret_for_all_namespaces.return_value = SimpleNamespace(
+        items=[mock_secret_argo]
+    )
+    mock_core_v1.list_namespaced_service.return_value = SimpleNamespace(items=[])
+    mock_core_v1.read_namespaced_secret.side_effect = Exception("not found")
+    mock_core_v1.read_namespace.return_value = SimpleNamespace(metadata=SimpleNamespace(uid="uid-1"))
+    mock_core_v1.list_persistent_volume.return_value = SimpleNamespace(items=[])
+
+    mock_ver_api = MagicMock()
+    mock_ver_api.get_code.return_value = SimpleNamespace(git_version="v1.31.0")
+
+    mock_custom_api = MagicMock()
+    mock_custom_api.list_namespaced_custom_object.return_value = {"items": []}
+
+    with (
+        patch("citadel.service.k8s_cluster.service.config.load_incluster_config"),
+        patch("citadel.service.k8s_cluster.service.client.ApiClient"),
+        patch("citadel.service.k8s_cluster.service.client.CoreV1Api", return_value=mock_core_v1),
+        patch("citadel.service.k8s_cluster.service.client.VersionApi", return_value=mock_ver_api),
+        patch("citadel.service.k8s_cluster.service.client.CustomObjectsApi", return_value=mock_custom_api),
+    ):
+        resp = client.post(f"/api/v1/k8s_clusters/{cid}/_refresh")
+        assert resp.status_code == 200
+
+    state = client.get(f"/api/v1/k8s_clusters/{cid}/_state").json()
+    argo_st = state["integrations_status"]["argocd"]
+    assert argo_st["status"] == "outdated"
+    assert argo_st["drifted"] is True
+    assert argo_st["version"] == "v2.14.2"
+
+
+@pytest.mark.asyncio
+async def test_sync_core_integrations_upgrades_argocd_when_version_differs(
+    client: TestClient, test_stack
+):
+    """_sync_core_integrations_task runs InstallArgoCDAction.run when argocd version differs from stack."""
+    from unittest.mock import AsyncMock
+    from citadel.fw.model import get_engine
+    from citadel.service.k8s_cluster.actions import build_initial_sync_state
+    from citadel.tasks.k8s_cluster_status import _sync_core_integrations_task
+
+    p1 = client.post(
+        "/api/v1/k8s_clusters",
+        json={
+            "name": "sync-argo-upgrade",
+            "title": "Sync Argo Upgrade",
+            "type": "in-cluster",
+            "stack_id": test_stack.id,
+        },
+    ).json()["data"]
+
+    engine = get_engine()
+    async with AsyncSession(engine) as session:
+        st = K8sClusterStatus(
+            k8s_cluster_id=p1["id"],
+            status="online",
+            argocd_installed=True,
+            argocd_version="v2.14.2",
+            sync_state=build_initial_sync_state(),
+        )
+        session.add(st)
+        await session.commit()
+
+    with patch(
+        "citadel.tasks.k8s_cluster_status.acquire_task_lock",
+        new=AsyncMock(return_value=True),
+    ), patch(
+        "citadel.tasks.k8s_cluster_status.release_task_lock",
+        new=AsyncMock(),
+    ), patch(
+        "citadel.tasks.k8s_cluster_status.is_task_locked",
+        new=AsyncMock(return_value=False),
+    ), patch(
+        "citadel.tasks.k8s_cluster_status.sync_core_integration_task.delay",
+    ), patch(
+        "citadel.service.k8s_cluster.actions.InstallArgoCDAction.run",
+        new=AsyncMock(),
+    ) as mock_run:
+        await _sync_core_integrations_task(p1["id"])
+
+    mock_run.assert_awaited_once()
+    state = client.get(f"/api/v1/k8s_clusters/{p1['id']}/_state").json()
+    assert state["sync_state"]["tasks"]["argocd"]["status"] == "completed"
+
+
+@pytest.mark.asyncio
+async def test_sync_core_integration_task_upgrades_when_drifted(
+    client: TestClient, test_stack
+):
+    """_sync_core_integration_task runs action.run() when an already-installed integration has drifted/outdated."""
+    from unittest.mock import AsyncMock
+    from citadel.fw.model import get_engine
+    from citadel.service.k8s_cluster.actions import build_initial_sync_state
+    from citadel.tasks.k8s_cluster_status import _sync_core_integration_task
+    from citadel.tasks.resiliency import clear_memory_locks
+
+    clear_memory_locks()
+
+    p1 = client.post(
+        "/api/v1/k8s_clusters",
+        json={
+            "name": "sync-cnpg-upgrade",
+            "title": "Sync CNPG Upgrade",
+            "type": "in-cluster",
+            "stack_id": test_stack.id,
+        },
+    ).json()["data"]
+
+    engine = get_engine()
+    async with AsyncSession(engine) as session:
+        st = K8sClusterStatus(
+            k8s_cluster_id=p1["id"],
+            status="online",
+            cnpg_installed=True,
+            integrations_status={"cnpg": {"status": "outdated", "drifted": True}},
+            sync_state=build_initial_sync_state(),
+        )
+        session.add(st)
+        await session.commit()
+
+    with patch(
+        "citadel.service.k8s_cluster.actions.InstallCNPGAction.run",
+        new=AsyncMock(),
+    ) as mock_cnpg_run:
+        await _sync_core_integration_task(p1["id"], "cnpg")
+
+    mock_cnpg_run.assert_awaited_once()
+    state = client.get(f"/api/v1/k8s_clusters/{p1['id']}/_state").json()
+    assert state["sync_state"]["tasks"]["cnpg"]["status"] == "completed"
+
+
+@pytest.mark.asyncio
+async def test_sync_core_integration_task_upgrades_when_live_argo_app_drifted(
+    client: TestClient, test_stack
+):
+    """_sync_core_integration_task detects live ArgoCD Application spec.source drift even before poll_status runs."""
+    from unittest.mock import AsyncMock
+    from citadel.fw.model import get_engine
+    from citadel.service.k8s_cluster.actions import build_initial_sync_state
+    from citadel.tasks.k8s_cluster_status import _sync_core_integration_task
+    from citadel.tasks.resiliency import clear_memory_locks
+
+    clear_memory_locks()
+
+    p1 = client.post(
+        "/api/v1/k8s_clusters",
+        json={
+            "name": "sync-cnpg-live-drift",
+            "title": "Sync CNPG Live Drift",
+            "type": "in-cluster",
+            "stack_id": test_stack.id,
+        },
+    ).json()["data"]
+
+    engine = get_engine()
+    async with AsyncSession(engine) as session:
+        st = K8sClusterStatus(
+            k8s_cluster_id=p1["id"],
+            status="online",
+            cnpg_installed=True,
+            integrations_status={"cnpg": {"status": "online", "drifted": False}},
+            sync_state=build_initial_sync_state(),
+        )
+        session.add(st)
+        await session.commit()
+
+    mock_custom_api = MagicMock()
+    mock_custom_api.get_namespaced_custom_object.return_value = {
+        "spec": {
+            "source": {
+                "repoURL": "https://old.example.com/cnpg",
+                "chart": "cloudnative-pg",
+                "targetRevision": "0.1.0",
+            }
+        }
+    }
+
+    with (
+        patch("kubernetes.config.load_incluster_config"),
+        patch("kubernetes.client.ApiClient"),
+        patch("kubernetes.client.CustomObjectsApi", return_value=mock_custom_api),
+        patch(
+            "citadel.service.k8s_cluster.actions.InstallCNPGAction.run",
+            new_callable=AsyncMock,
+        ) as mock_cnpg_run,
+    ):
+        await _sync_core_integration_task(p1["id"], "cnpg")
+
+    mock_cnpg_run.assert_awaited_once()
+
 
 
 

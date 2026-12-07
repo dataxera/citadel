@@ -486,20 +486,20 @@ async def _sync_core_integrations_task(k8s_cluster_id: int):
                     if isinstance(sync_state, dict)
                     else None
                 )
-                argocd_already_done = argocd_task_status == "completed" or bool(
-                    status_model and status_model.argocd_installed
+                argo_action = InstallArgoCDAction(model, svc)
+                argo_action.session = session
+                argocd_needs_work = argocd_task_status != "completed" and (
+                    await argo_action.needs_upgrade(status_model)
                 )
 
-                if not argocd_already_done:
+                if argocd_needs_work:
                     await _update_sync_task_state(
                         session, k8s_cluster_id, "argocd", "running", logs=""
                     )
                     streamer = _SyncTaskLogStreamer(session, k8s_cluster_id, "argocd")
                     try:
-                        action = InstallArgoCDAction(model, svc)
-                        action.session = session
-                        action.log_callback = streamer.write
-                        await run_with_lock_heartbeat(orch_lock_key, action.run)
+                        argo_action.log_callback = streamer.write
+                        await run_with_lock_heartbeat(orch_lock_key, argo_action.run)
                         await streamer.flush()
                         await _update_sync_task_state(
                             session,
@@ -511,7 +511,7 @@ async def _sync_core_integrations_task(k8s_cluster_id: int):
                     except Exception as e:
                         await streamer.flush()
                         logger.error(
-                            f"Error installing ArgoCD during sync for cluster {k8s_cluster_id}: {e}"
+                            f"Error installing/upgrading ArgoCD during sync for cluster {k8s_cluster_id}: {e}"
                         )
                         await _update_sync_task_state(
                             session,
@@ -527,10 +527,8 @@ async def _sync_core_integrations_task(k8s_cluster_id: int):
                 elif argocd_task_status != "completed":
                     streamer = _SyncTaskLogStreamer(session, k8s_cluster_id, "argocd")
                     try:
-                        action = InstallArgoCDAction(model, svc)
-                        action.session = session
-                        action.log_callback = streamer.write
-                        await action.ensure_load_balancer()
+                        argo_action.log_callback = streamer.write
+                        await argo_action.ensure_load_balancer()
                         await streamer.flush()
                     except Exception as e:
                         await streamer.flush()
@@ -645,13 +643,18 @@ async def _sync_core_integration_task(k8s_cluster_id: int, integration_key: str)
                         )
                         return
 
+                model = await svc.get(k8s_cluster_id)
+                action = action_cls(model, svc)
+                action.session = session
+
                 if (
                     status_model
                     and installed_attr
                     and bool(getattr(status_model, installed_attr, False))
+                    and not await action.needs_upgrade(status_model)
                 ):
                     logger.info(
-                        f"Integration '{integration_key}' already installed for cluster {k8s_cluster_id}, skipping"
+                        f"Integration '{integration_key}' already installed and up to date for cluster {k8s_cluster_id}, skipping"
                     )
                     all_done = await _update_sync_task_state(
                         session,
@@ -664,14 +667,11 @@ async def _sync_core_integration_task(k8s_cluster_id: int, integration_key: str)
                         poll_k8s_cluster_status.delay(k8s_cluster_id)
                     return
 
-                model = await svc.get(k8s_cluster_id)
                 await _update_sync_task_state(
                     session, k8s_cluster_id, integration_key, "running", logs=""
                 )
                 streamer = _SyncTaskLogStreamer(session, k8s_cluster_id, integration_key)
                 try:
-                    action = action_cls(model, svc)
-                    action.session = session
                     action.log_callback = streamer.write
                     await run_with_lock_heartbeat(lock_key, action.run)
                     await streamer.flush()

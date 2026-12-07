@@ -13,9 +13,11 @@ from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from citadel.config import settings
+from citadel.fw.argocd_drift import extract_argo_app_sources, has_argo_source_drift
 from citadel.fw.auth.service import get_current_user
 from citadel.fw.auth.license_crypto import LicenseValidationError, verify_license_document
 from citadel.fw.permission import has_permission
+from citadel.service.project.k8s import render_project_integration_manifest
 from citadel.service.system_license.model import EnterpriseLicense
 from citadel.service.system_license.views import (
     compute_cluster_compliance,
@@ -159,6 +161,9 @@ def _evaluate_cluster_sync(status_model: Optional[K8sClusterStatus]) -> dict[str
     for key, label, installed_field in CORE_INTEGRATIONS:
         info = integrations_status.get(key) or {}
         st = info.get("status")
+        if info.get("drifted") or st == "outdated":
+            missing_or_errored.append(label)
+            continue
         if st in ("pending", "online"):
             continue
         installed = bool(getattr(status_model, installed_field, False))
@@ -346,6 +351,70 @@ async def _get_cluster_alerts_cached(
                 pass
 
     return alerts, available
+
+
+def fetch_cluster_argo_apps(cluster: K8sCluster) -> dict[str, dict[str, Any]]:
+    """Synchronously fetch ArgoCD Applications in namespace 'argocd' for a cluster."""
+    k8s_client = _build_k8s_client(cluster)
+    custom_api = client.CustomObjectsApi(k8s_client)
+    resp = custom_api.list_namespaced_custom_object(
+        group="argoproj.io",
+        version="v1alpha1",
+        namespace="argocd",
+        plural="applications",
+    )
+    apps: dict[str, dict[str, Any]] = {}
+    for item in (resp or {}).get("items", []):
+        name = (item.get("metadata") or {}).get("name")
+        if name:
+            apps[name] = item
+    return apps
+
+
+async def _get_cluster_argo_apps_cached(
+    cluster: K8sCluster, bypass_cache: bool = False
+) -> dict[str, dict[str, Any]]:
+    """Fetch ArgoCD Applications for a cluster with a short Redis cache."""
+    cache_key = f"mw:fleet:argo_apps:{cluster.id}"
+    redis_client = None
+    try:
+        redis_client = aioredis.from_url(
+            settings.celery_broker_url,
+            socket_connect_timeout=1.0,
+            socket_timeout=1.0,
+            decode_responses=True,
+        )
+        if not bypass_cache:
+            cached = await redis_client.get(cache_key)
+            if cached:
+                parsed = json.loads(cached)
+                if isinstance(parsed, dict):
+                    return parsed
+    except Exception:
+        redis_client = None
+
+    try:
+        apps = await asyncio.to_thread(fetch_cluster_argo_apps, cluster)
+    except Exception as e:
+        logger.debug(f"Failed fetching ArgoCD apps for cluster {cluster.id}: {e}")
+        apps = {}
+
+    if redis_client is not None:
+        try:
+            await redis_client.set(
+                cache_key,
+                json.dumps(apps),
+                ex=ALERT_CACHE_TTL_SECONDS,
+            )
+        except Exception:
+            pass
+        finally:
+            try:
+                await redis_client.aclose()
+            except Exception:
+                pass
+
+    return apps
 
 
 async def _get_accessible_projects(
@@ -560,7 +629,7 @@ async def collect_fleet_overview(
                 missing_list = ", ".join(sync_info["missing_or_errored"][:3])
                 more_count = max(0, len(sync_info["missing_or_errored"]) - 3)
                 detail = (
-                    f"Missing or errored integrations: {missing_list}"
+                    f"Outdated, missing, or errored integrations: {missing_list}"
                     + (f" (+{more_count} more)" if more_count else "")
                     if missing_list
                     else "Cluster integration sync completed with errors"
@@ -615,6 +684,29 @@ async def collect_fleet_overview(
                     )
 
     # Check project sync status
+    clusters_by_id = {c.id: c for c in clusters}
+    completed_cluster_ids = {
+        proj.k8s_cluster_id
+        for proj in scoped_projects
+        if (proj.sync_state or {}).get("status") == "completed"
+        and status_by_cluster.get(proj.k8s_cluster_id)
+        and status_by_cluster[proj.k8s_cluster_id].status == "online"
+        and proj.k8s_cluster_id in clusters_by_id
+    }
+    argo_apps_by_cluster: dict[int, dict[str, dict[str, Any]]] = {}
+    if completed_cluster_ids:
+        target_clusters = [clusters_by_id[cid] for cid in completed_cluster_ids]
+        argo_results = await asyncio.gather(
+            *(
+                _get_cluster_argo_apps_cached(c, bypass_cache=refresh)
+                for c in target_clusters
+            ),
+            return_exceptions=True,
+        )
+        for c, res in zip(target_clusters, argo_results):
+            if isinstance(res, dict):
+                argo_apps_by_cluster[c.id] = res
+
     projects_needing_sync = 0
     for proj in scoped_projects:
         p_sync = (proj.sync_state or {}).get("status")
@@ -650,6 +742,35 @@ async def collect_fleet_overview(
                     "project_name": proj.title,
                 }
             )
+        elif cluster_online and p_sync == "completed":
+            argo_apps = argo_apps_by_cluster.get(proj.k8s_cluster_id)
+            if argo_apps:
+                app_name = f"{proj.name}-citadel-project-integrations"
+                live_app = argo_apps.get(app_name)
+                if live_app is not None:
+                    try:
+                        manifest, _ = await render_project_integration_manifest(
+                            session, proj, "citadel_project_integrations"
+                        )
+                        expected_source = extract_argo_app_sources(manifest).get(app_name)
+                        if has_argo_source_drift(expected_source, live_app):
+                            projects_needing_sync += 1
+                            actions_required.append(
+                                {
+                                    "id": f"project-sync-{proj.id}",
+                                    "severity": "warning",
+                                    "category": "integration_sync",
+                                    "title": f"Project '{proj.title}' integrations require sync",
+                                    "detail": "Project integrations are out of date",
+                                    "target_route": f"/projects/{proj.id}",
+                                    "cluster_name": None,
+                                    "project_name": proj.title,
+                                }
+                            )
+                    except Exception as e:
+                        logger.debug(
+                            f"Could not check integration drift for project {proj.name}: {e}"
+                        )
 
     # Platform services health matrix
     platform_summaries: list[dict[str, Any]] = []

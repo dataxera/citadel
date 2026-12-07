@@ -14,6 +14,11 @@ from kubernetes import client, config
 from sqlmodel import select
 from sqlalchemy.orm.attributes import flag_modified
 from citadel.fw.action import BaseAction
+from citadel.fw.argocd_drift import (
+    extract_argo_app_sources,
+    extract_helm_chart_version,
+    has_argo_source_drift,
+)
 from citadel.fw.model import ts_now
 from .service import K8sClusterService
 from .model import K8sCluster, K8sClusterStatus, K8sClusterType
@@ -75,6 +80,8 @@ def get_integration_action_class(key: str):
 
 @K8sClusterService.register_action("install_argocd")
 class InstallArgoCDAction(BaseAction):
+    integration_key: str = "argocd"
+    installed_attr: str = "argocd_installed"
     log_callback: Callable[[str], Awaitable[None]] | None = None
 
     async def _emit_log(self, text: str) -> None:
@@ -243,6 +250,129 @@ class InstallArgoCDAction(BaseAction):
             default_version=default_version,
         )
         return version
+
+    def _get_live_argocd_versions_sync(self) -> tuple[str | None, str | None]:
+        """Synchronously inspect live ArgoCD pod image tag and Helm chart version on the cluster."""
+        try:
+            core_api, _ = self._get_kubernetes_clients()
+        except Exception:
+            return None, None
+
+        pod_version: str | None = None
+        chart_version: str | None = None
+        try:
+            pods = core_api.list_pod_for_all_namespaces(
+                label_selector="app.kubernetes.io/name=argocd-server"
+            )
+            pod_items = getattr(pods, "items", None) or []
+            if pod_items:
+                pod = pod_items[0]
+                labels = getattr(getattr(pod, "metadata", None), "labels", None) or {}
+                pod_version = labels.get("app.kubernetes.io/version")
+                if isinstance(pod_version, str) and pod_version:
+                    pass
+                else:
+                    pod_version = None
+                    containers = getattr(getattr(pod, "spec", None), "containers", None) or []
+                    if containers:
+                        image = getattr(containers[0], "image", "") or ""
+                        if isinstance(image, str) and ":" in image:
+                            pod_version = image.split(":")[-1]
+        except Exception:
+            pass
+
+        try:
+            secrets = core_api.list_secret_for_all_namespaces(label_selector="owner=helm")
+            chart_version = extract_helm_chart_version(
+                getattr(secrets, "items", None), "argocd"
+            )
+        except Exception:
+            pass
+
+        return (
+            pod_version if isinstance(pod_version, str) and pod_version else None,
+            chart_version if isinstance(chart_version, str) and chart_version else None,
+        )
+
+    def _get_live_argo_application_sync(
+        self, app_name: str
+    ) -> tuple[bool, dict[str, Any] | None]:
+        """Synchronously fetch a live ArgoCD Application; returns (reachable, app_obj_or_none)."""
+        try:
+            core_api, _ = self._get_kubernetes_clients()
+            custom_api = client.CustomObjectsApi(core_api.api_client)
+        except Exception:
+            return False, None
+
+        try:
+            app_obj = custom_api.get_namespaced_custom_object(
+                group="argoproj.io",
+                version="v1alpha1",
+                namespace="argocd",
+                plural="applications",
+                name=app_name,
+            )
+            if not isinstance(app_obj, dict):
+                return False, None
+            return True, app_obj
+        except Exception as exc:
+            if getattr(exc, "status", None) == 404:
+                return True, None
+            return False, None
+
+    async def needs_upgrade(self, status_model: K8sClusterStatus | None) -> bool:
+        """Return True when this integration is not installed or differs in version/source from the stack."""
+        if not (status_model and bool(getattr(status_model, self.installed_attr, False))):
+            return True
+
+        integrations_status = status_model.integrations_status or {}
+        info = (
+            integrations_status.get(self.integration_key)
+            if isinstance(integrations_status, dict)
+            else None
+        )
+        if isinstance(info, dict) and (
+            info.get("drifted") or info.get("status") == "outdated"
+        ):
+            return True
+
+        if self.integration_key == "argocd":
+            _, _, expected_chart_version = await self.resolve_integration_chart(
+                "argocd", "main", "https://argoproj.github.io/argo-helm", "argo/argo-cd", ""
+            )
+            _, expected_main_tag = await self.resolve_integration_image("argocd", "main")
+
+            if (
+                expected_main_tag
+                and status_model.argocd_version
+                and status_model.argocd_version != expected_main_tag
+            ):
+                return True
+
+            live_pod_version, live_chart_version = await asyncio.to_thread(
+                self._get_live_argocd_versions_sync
+            )
+            if expected_main_tag and live_pod_version and live_pod_version != expected_main_tag:
+                return True
+            if (
+                expected_chart_version
+                and live_chart_version
+                and live_chart_version != expected_chart_version
+            ):
+                return True
+            return False
+
+        manifest = await self.render_manifest()
+        expected_sources = extract_argo_app_sources(manifest or "")
+        for app_name, expected_source in expected_sources.items():
+            reachable, live_app = await asyncio.to_thread(
+                self._get_live_argo_application_sync, app_name
+            )
+            if reachable and (
+                live_app is None or has_argo_source_drift(expected_source, live_app)
+            ):
+                return True
+        return False
 
     async def run(self):
         """Install ArgoCD to the cluster using Helm chart"""
@@ -483,6 +613,8 @@ class InstallArgoCDAction(BaseAction):
 
 @K8sClusterService.register_action("install_cert_manager")
 class InstallCertManagerAction(InstallArgoCDAction):
+    integration_key: str = "cert_manager"
+    installed_attr: str = "cert_manager_installed"
 
     async def available(self) -> bool:
         # Only available if not already installed
@@ -551,6 +683,8 @@ class InstallCertManagerAction(InstallArgoCDAction):
 
 @K8sClusterService.register_action("install_cnpg_operator")
 class InstallCNPGAction(InstallArgoCDAction):
+    integration_key: str = "cnpg"
+    installed_attr: str = "cnpg_installed"
 
     async def available(self) -> bool:
         # Only available if not already installed
@@ -610,6 +744,8 @@ class InstallCNPGAction(InstallArgoCDAction):
 
 @K8sClusterService.register_action("install_envoy_gateway")
 class InstallEnvoyGatewayAction(InstallArgoCDAction):
+    integration_key: str = "envoy_gateway"
+    installed_attr: str = "envoy_gateway_installed"
 
     async def available(self) -> bool:
         stmt = select(K8sClusterStatus).where(
@@ -731,12 +867,15 @@ class SyncCoreIntegrationsAction(InstallArgoCDAction):
             return
 
         for key, label, installed_attr in CORE_INTEGRATIONS:
-            if key == "argocd" and getattr(status, installed_attr, False):
-                continue
-            logger.info(f"Sync: Deploying/updating {label}...")
             action_cls = get_integration_action_class(key)
             action = action_cls(self.model, self.svc)
             action.session = self.session
+            if not await action.needs_upgrade(status):
+                if key == "argocd":
+                    await action.ensure_load_balancer()
+                logger.info(f"Sync: {label} is already up to date, skipping.")
+                continue
+            logger.info(f"Sync: Deploying/updating {label}...")
             await action.run()
             setattr(status, installed_attr, True)
             await self.session.flush()
@@ -773,6 +912,8 @@ class ResumeSyncCoreIntegrationsAction(BaseAction):
 
 @K8sClusterService.register_action("install_kafka_operator")
 class InstallKafkaOperatorAction(InstallArgoCDAction):
+    integration_key: str = "kafka_operator"
+    installed_attr: str = "kafka_operator_installed"
 
     async def available(self) -> bool:
         """Check if Kafka Operator action is available (not installed yet)"""
@@ -846,6 +987,8 @@ class InstallKafkaOperatorAction(InstallArgoCDAction):
 
 @K8sClusterService.register_action("install_nifikop")
 class InstallNifikopAction(InstallArgoCDAction):
+    integration_key: str = "nifikop"
+    installed_attr: str = "nifikop_installed"
 
     async def available(self) -> bool:
         """Check if NiFiKop action is available (not installed yet)"""
@@ -905,6 +1048,9 @@ class InstallNifikopAction(InstallArgoCDAction):
 @K8sClusterService.register_action("install_doris_operator")
 class InstallDorisOperatorAction(InstallArgoCDAction):
     """Action to install Doris Operator on the cluster."""
+
+    integration_key: str = "doris_operator"
+    installed_attr: str = "doris_operator_installed"
 
     async def available(self) -> bool:
         """Check if Doris Operator action is available (not installed yet)"""
@@ -974,6 +1120,9 @@ def _split_registry_repository(image: str) -> tuple[str, str]:
 @K8sClusterService.register_action("install_kube_prometheus_stack")
 class InstallKubePrometheusStackAction(InstallArgoCDAction):
     """Action to install kube-prometheus-stack on the cluster if not already available."""
+
+    integration_key: str = "kube_prometheus_stack"
+    installed_attr: str = "kube_prometheus_stack_installed"
 
     async def available(self) -> bool:
         """Check if kube-prometheus-stack action is available (not installed yet)."""

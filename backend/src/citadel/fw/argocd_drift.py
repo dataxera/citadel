@@ -1,6 +1,9 @@
 # SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 # SPDX-License-Identifier: AGPLv3+
 
+import base64
+import gzip
+import json
 from typing import Any
 
 import yaml
@@ -59,3 +62,44 @@ def extract_argo_app_sources(manifest: str) -> dict[str, dict[str, Any]]:
         if app_name and isinstance(source, dict):
             sources[app_name] = source
     return sources
+
+
+def extract_helm_chart_version(secrets_items: list[Any] | None, release_name: str) -> str | None:
+    """Extract the deployed Helm chart version from sh.helm.release.v1.<release>.v* secrets."""
+    if not secrets_items:
+        return None
+
+    prefix = f"sh.helm.release.v1.{release_name}.v"
+    best_rev = -1
+    best_secret = None
+    for secret in secrets_items:
+        name = getattr(getattr(secret, "metadata", None), "name", "") or ""
+        if not name.startswith(prefix):
+            continue
+        try:
+            rev = int(name[len(prefix):])
+        except ValueError:
+            rev = 0
+        if rev >= best_rev:
+            best_rev = rev
+            best_secret = secret
+
+    if best_secret is None:
+        return None
+
+    data = getattr(best_secret, "data", None)
+    if not isinstance(data, dict):
+        return None
+    raw_release = data.get("release")
+    if not isinstance(raw_release, str) or not raw_release:
+        return None
+
+    try:
+        # Kubernetes secret data is base64-encoded, and Helm v3 wraps gzipped JSON in base64.
+        decoded_k8s = base64.b64decode(raw_release)
+        decoded_helm = base64.b64decode(decoded_k8s)
+        release_json = json.loads(gzip.decompress(decoded_helm).decode("utf-8"))
+        version = release_json.get("chart", {}).get("metadata", {}).get("version")
+        return str(version) if version else None
+    except Exception:
+        return None
