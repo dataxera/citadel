@@ -613,6 +613,18 @@ async def test_render_citadel_project_integrations_manifest(client: TestClient):
     assert "kind: Application" in manifest
     assert "chart: citadel-project-integrations" in manifest
     assert "citadel-probe" in manifest
+    assert "auth:" in manifest
+    assert "token:" in manifest
+
+    # Verify probe_token was persisted on Project and is redacted in API responses
+    async with AsyncSession(engine, expire_on_commit=False) as session:
+        refreshed = await session.get(Project, project_data["id"])
+        assert refreshed is not None
+        assert refreshed.probe_token
+
+    get_resp = client.get(f"/api/v1/projects/{project_data['id']}")
+    assert get_resp.status_code == 200
+    assert get_resp.json().get("probe_token") in (None, "__REDACTED__")
 
 
 def test_project_state_detects_citadel_project_integrations_drift(

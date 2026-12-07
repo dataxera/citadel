@@ -12,6 +12,8 @@ spec:
       {{- include "citadel-project-integrations.selectorLabels" . | nindent 6 }}
   template:
     metadata:
+      annotations:
+        checksum/auth-token: {{ include (print $.Template.BasePath "/probe-secret.yaml") . | sha256sum }}
       labels:
         {{- include "citadel-project-integrations.selectorLabels" . | nindent 8 }}
     spec:

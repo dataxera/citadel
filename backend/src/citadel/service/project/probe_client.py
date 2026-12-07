@@ -76,7 +76,7 @@ def _read_probe_token(core_v1: client.CoreV1Api, namespace: str) -> str | None:
         if raw:
             return base64.b64decode(raw).decode("utf-8").strip()
     except Exception as exc:
-        logger.debug(
+        logger.warning(
             f"Could not read probe token secret '{PROBE_TOKEN_SECRET_NAME}' in '{namespace}': {exc}"
         )
     return None
@@ -89,10 +89,11 @@ def _call_probe_sync(
     subpath: str,
     body: dict[str, Any] | None = None,
     timeout_secs: int = 15,
+    token: str | None = None,
 ) -> dict[str, Any]:
     """Synchronously invoke a citadel-probe endpoint via the K8s API Server service proxy."""
     api_client, core_v1 = _build_k8s_client(cluster)
-    token = _read_probe_token(core_v1, namespace)
+    resolved_token = token if token is not None else _read_probe_token(core_v1, namespace)
 
     clean_subpath = subpath.lstrip("/")
     proxy_path = (
@@ -103,9 +104,8 @@ def _call_probe_sync(
     headers: dict[str, str] = {"Accept": "application/json"}
     if body is not None:
         headers["Content-Type"] = "application/json"
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-        headers["X-Probe-Token"] = token
+    if resolved_token:
+        headers["X-Probe-Token"] = resolved_token
 
     try:
         resp = api_client.call_api(
@@ -114,6 +114,7 @@ def _call_probe_sync(
             header_params=headers,
             body=body,
             response_type="object",
+            auth_settings=["BearerToken"],
             _return_http_data_only=True,
             _request_timeout=timeout_secs,
         )
@@ -133,43 +134,59 @@ def _call_probe_sync(
 
 
 async def probe_smtp(
-    cluster: K8sCluster, namespace: str, payload: dict[str, Any]
+    cluster: K8sCluster,
+    namespace: str,
+    payload: dict[str, Any],
+    token: str | None = None,
 ) -> dict[str, Any]:
     """Run an SMTP connectivity probe via the project's in-cluster citadel-probe pod."""
     return await asyncio.to_thread(
-        _call_probe_sync, cluster, namespace, "POST", "/api/v1/probe/smtp", payload
+        _call_probe_sync, cluster, namespace, "POST", "/api/v1/probe/smtp", payload, 15, token
     )
 
 
 async def probe_ldap(
-    cluster: K8sCluster, namespace: str, payload: dict[str, Any]
+    cluster: K8sCluster,
+    namespace: str,
+    payload: dict[str, Any],
+    token: str | None = None,
 ) -> dict[str, Any]:
     """Run an LDAP connectivity probe via the project's in-cluster citadel-probe pod."""
     return await asyncio.to_thread(
-        _call_probe_sync, cluster, namespace, "POST", "/api/v1/probe/ldap", payload
+        _call_probe_sync, cluster, namespace, "POST", "/api/v1/probe/ldap", payload, 15, token
     )
 
 
 async def probe_tcp(
-    cluster: K8sCluster, namespace: str, payload: dict[str, Any]
+    cluster: K8sCluster,
+    namespace: str,
+    payload: dict[str, Any],
+    token: str | None = None,
 ) -> dict[str, Any]:
     """Run a TCP/TLS connectivity probe via the project's in-cluster citadel-probe pod."""
     return await asyncio.to_thread(
-        _call_probe_sync, cluster, namespace, "POST", "/api/v1/probe/tcp", payload
+        _call_probe_sync, cluster, namespace, "POST", "/api/v1/probe/tcp", payload, 15, token
     )
 
 
 async def probe_http(
-    cluster: K8sCluster, namespace: str, payload: dict[str, Any]
+    cluster: K8sCluster,
+    namespace: str,
+    payload: dict[str, Any],
+    token: str | None = None,
 ) -> dict[str, Any]:
     """Run an HTTP/HTTPS connectivity probe via the project's in-cluster citadel-probe pod."""
     return await asyncio.to_thread(
-        _call_probe_sync, cluster, namespace, "POST", "/api/v1/probe/http", payload
+        _call_probe_sync, cluster, namespace, "POST", "/api/v1/probe/http", payload, 15, token
     )
 
 
-async def get_probe_status(cluster: K8sCluster, namespace: str) -> dict[str, Any]:
+async def get_probe_status(
+    cluster: K8sCluster,
+    namespace: str,
+    token: str | None = None,
+) -> dict[str, Any]:
     """Fetch cached watched-target status from the project's in-cluster citadel-probe pod."""
     return await asyncio.to_thread(
-        _call_probe_sync, cluster, namespace, "GET", "/api/v1/status", None, 10
+        _call_probe_sync, cluster, namespace, "GET", "/api/v1/status", None, 10, token
     )

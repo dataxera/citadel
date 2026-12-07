@@ -31,6 +31,7 @@ class Project(NamedBase, table=True):
     trusted_cert_ids: list[int] = Field(
         default_factory=list, sa_type=JSONType()
     )
+    probe_token: Optional[str] = Field(default=None, nullable=True)
     sync_state: dict[str, Any] = Field(default_factory=dict, sa_type=JSONType())
 
     @field_validator("container_registry_ids", "trusted_cert_ids", mode="before")

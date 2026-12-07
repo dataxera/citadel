@@ -67,9 +67,36 @@ async def test_probe_smtp_proxies_through_k8s_api():
     call_args, call_kwargs = mock_api_client.call_api.call_args
     assert call_args[0] == "/api/v1/namespaces/proj-ns/services/citadel-probe:8080/proxy/api/v1/probe/smtp"
     assert call_args[1] == "POST"
-    assert call_kwargs["header_params"]["Authorization"] == "Bearer secret-token"
+    assert "Authorization" not in call_kwargs["header_params"]
     assert call_kwargs["header_params"]["X-Probe-Token"] == "secret-token"
+    assert call_kwargs["auth_settings"] == ["BearerToken"]
     assert call_kwargs["response_type"] == "object"
+
+
+@pytest.mark.asyncio
+async def test_probe_uses_explicit_token_without_reading_secret():
+    """Verify passing an explicit token skips reading citadel-probe-token Secret."""
+    cluster = _make_cluster()
+    expected = {"status": "success", "message": "HTTP ok", "latency_ms": 8}
+    mock_api_client, mock_core_v1 = _mock_k8s_client(expected)
+
+    with patch(
+        "citadel.service.project.probe_client._build_k8s_client",
+        return_value=(mock_api_client, mock_core_v1),
+    ):
+        result = await probe_http(
+            cluster,
+            "proj-ns",
+            {"url": "https://s3.internal"},
+            token="explicit-token",
+        )
+
+    assert result == expected
+    mock_core_v1.read_namespaced_secret.assert_not_called()
+    _, call_kwargs = mock_api_client.call_api.call_args
+    assert call_kwargs["header_params"]["X-Probe-Token"] == "explicit-token"
+    assert "Authorization" not in call_kwargs["header_params"]
+    assert call_kwargs["auth_settings"] == ["BearerToken"]
 
 
 @pytest.mark.asyncio

@@ -25,6 +25,10 @@ spec:
           trustedCertsSecretName: "trusted-certs"
         probeAgent:
           enabled: true
+          {% if probe_auth_token is defined and probe_auth_token %}
+          auth:
+            token: {{ probe_auth_token | tojson }}
+          {% endif %}
           image:
             repository: {{ probe_image_repo }}
             tag: "{{ probe_image_tag }}"

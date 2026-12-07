@@ -2,12 +2,14 @@
 # SPDX-License-Identifier: AGPLv3+
 
 import logging
+import secrets
 from typing import Any
 
 from pydantic import BaseModel, create_model
 import sqlalchemy as sa
 from sqlalchemy.orm.attributes import flag_modified
 from sqlmodel import Field, SQLModel, select
+from citadel.crypto import encrypt_password
 from citadel.fw.exc import FieldValidationError, ModelValidationError
 from citadel.fw.model import ts_now
 from citadel.service import Service, after_create, before_create, before_delete, before_update
@@ -52,13 +54,18 @@ class ProjectService(Service[Project]):
 
     @classmethod
     def internal_fields(cls) -> list[str]:
-        """Mark sync_state as internal so users cannot set it via CRUD payloads."""
-        return super().internal_fields() + ["sync_state"]
+        """Mark sync_state and probe_token as internal so users cannot set them via CRUD payloads."""
+        return super().internal_fields() + ["sync_state", "probe_token"]
 
     @classmethod
     def hidden_fields(cls) -> list[str]:
-        """Hide sync_state from dynamic form schemas."""
-        return super().hidden_fields() + ["sync_state"]
+        """Hide sync_state and probe_token from dynamic form schemas."""
+        return super().hidden_fields() + ["sync_state", "probe_token"]
+
+    @classmethod
+    def redacted_fields(cls) -> list[str]:
+        """Redact and encrypt probe_token on Project responses."""
+        return super().redacted_fields() + ["probe_token"]
 
     @classmethod
     def fieldsets(cls) -> list[dict[str, Any]]:
@@ -100,6 +107,12 @@ class ProjectService(Service[Project]):
         """Trigger a deduplicated background cluster poll when project state is viewed."""
         if model.k8s_cluster_id:
             await schedule_k8s_cluster_poll(model.k8s_cluster_id)
+
+    @before_create
+    async def _ensure_probe_token(self, model: Project) -> None:
+        """Auto-generate and encrypt an explicit probe_token for the project."""
+        if not model.probe_token:
+            model.probe_token = encrypt_password(secrets.token_urlsafe(24))
 
     @before_create
     async def _set_default_namespace(self, model: Project):

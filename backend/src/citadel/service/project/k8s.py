@@ -7,6 +7,7 @@ import functools
 import json
 import logging
 import os
+import secrets
 import tempfile
 from typing import Any
 
@@ -17,7 +18,7 @@ from kubernetes.client.exceptions import ApiException
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from citadel.crypto import decrypt_password
+from citadel.crypto import EncryptionError, decrypt_password, encrypt_password
 from citadel.fw.argocd_drift import extract_argo_app_sources, has_argo_source_drift
 from citadel.service.container_registry.model import ContainerRegistry
 from citadel.service.k8s_cluster.model import (
@@ -614,6 +615,15 @@ async def render_project_integration_manifest(
             cluster_status and cluster_status.kube_prometheus_stack_installed
         )
 
+        if not model.probe_token:
+            model.probe_token = encrypt_password(secrets.token_urlsafe(24))
+            session.add(model)
+
+        try:
+            probe_auth_token = decrypt_password(model.probe_token)
+        except EncryptionError:
+            probe_auth_token = model.probe_token
+
         return (
             env.get_template("40-citadel-project-integrations.yml.j2").render(
                 name=model.name,
@@ -623,6 +633,7 @@ async def render_project_integration_manifest(
                 chart_version=chart_version,
                 probe_image_repo=probe_image_repo,
                 probe_image_tag=probe_image_tag,
+                probe_auth_token=probe_auth_token,
                 service_monitor_enabled=service_monitor_enabled,
             ),
             None,
