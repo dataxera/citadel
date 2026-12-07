@@ -7,6 +7,11 @@ metadata:
   name: project-envoy-proxy-config
   namespace: {{ namespace }}
 spec:
+  backendTLS:
+    ecdhCurves:
+      - X25519
+      - P-256
+      - P-384
   provider:
     type: Kubernetes
     kubernetes:

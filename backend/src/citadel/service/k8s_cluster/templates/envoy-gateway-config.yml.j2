@@ -19,6 +19,11 @@ metadata:
   name: envoy-gateway-config
   namespace: envoy-gateway-system
 spec:
+  backendTLS:
+    ecdhCurves:
+      - X25519
+      - P-256
+      - P-384
   provider:
     type: Kubernetes
     kubernetes:

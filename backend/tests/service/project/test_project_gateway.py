@@ -162,6 +162,8 @@ async def test_project_deploy_gateway_with_nodeport(client):
             assert "infrastructure:" in manifest
             assert "parametersRef:" in manifest
             assert "backendTLS:" in manifest
+            assert "ecdhCurves:" in manifest
+            assert "P-384" in manifest
             assert "clientCertificateRef:" in manifest
             assert "name: envoy-test-proj-gw-np" in manifest
 
