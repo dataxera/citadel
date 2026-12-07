@@ -192,9 +192,88 @@ def e2e_cluster_and_project(
         )
 
 
+def _wait_for_pod_prefix_ready(namespace: str, prefix: str, timeout: int = 90) -> None:
+    """Wait until at least one pod with prefix in namespace is Running and Ready."""
+    poll_until(
+        lambda: check_pods_ready(namespace, [prefix])[0],
+        timeout=timeout,
+        interval=2,
+        desc=f"in-cluster dependency {namespace}/{prefix} ready",
+    )
+
+
+def _delete_k8s_dep(namespace: str, name: str) -> None:
+    """Best-effort deletion of a Deployment and Service in namespace."""
+    apps_v1 = k8s_client.AppsV1Api()
+    core_v1 = k8s_client.CoreV1Api()
+    for fn, args in (
+        (apps_v1.delete_namespaced_deployment, (name, namespace)),
+        (core_v1.delete_namespaced_service, (name, namespace)),
+    ):
+        try:
+            fn(*args)
+        except k8s_client.exceptions.ApiException:
+            pass
+
+
 @pytest.fixture(scope="module")
-def e2e_s3_storage(api_client: httpx.Client, e2e_run_id: str):
-    """Create an S3Storage record pointing to SeaweedFS (or E2E_S3_ENDPOINT) and clean up."""
+def e2e_s3_storage(
+    api_client: httpx.Client,
+    e2e_cluster_and_project: dict,
+    e2e_run_id: str,
+):
+    """Deploy an in-cluster SeaweedFS S3 service, register S3Storage, and delete both on teardown."""
+    namespace = e2e_cluster_and_project["project_name"]
+    dep_name = "e2e-s3"
+    endpoint_override = os.environ.get("E2E_S3_ENDPOINT")
+
+    if not endpoint_override:
+        apps_v1 = k8s_client.AppsV1Api()
+        core_v1 = k8s_client.CoreV1Api()
+        labels = {"app": dep_name}
+        apps_v1.create_namespaced_deployment(
+            namespace=namespace,
+            body=k8s_client.V1Deployment(
+                metadata=k8s_client.V1ObjectMeta(name=dep_name, labels=labels),
+                spec=k8s_client.V1DeploymentSpec(
+                    replicas=1,
+                    selector=k8s_client.V1LabelSelector(match_labels=labels),
+                    template=k8s_client.V1PodTemplateSpec(
+                        metadata=k8s_client.V1ObjectMeta(labels=labels),
+                        spec=k8s_client.V1PodSpec(
+                            containers=[
+                                k8s_client.V1Container(
+                                    name="seaweedfs",
+                                    image="chrislusf/seaweedfs:3.80",
+                                    args=["server", "-dir=/tmp", "-s3", "-s3.port=8333"],
+                                    ports=[k8s_client.V1ContainerPort(container_port=8333)],
+                                    readiness_probe=k8s_client.V1Probe(
+                                        tcp_socket=k8s_client.V1TCPSocketAction(port=8333),
+                                        initial_delay_seconds=2,
+                                        period_seconds=2,
+                                    ),
+                                )
+                            ]
+                        ),
+                    ),
+                ),
+            ),
+        )
+        core_v1.create_namespaced_service(
+            namespace=namespace,
+            body=k8s_client.V1Service(
+                metadata=k8s_client.V1ObjectMeta(name=dep_name, labels=labels),
+                spec=k8s_client.V1ServiceSpec(
+                    selector=labels,
+                    ports=[k8s_client.V1ServicePort(port=8333, target_port=8333)],
+                ),
+            ),
+        )
+        _wait_for_pod_prefix_ready(namespace, dep_name)
+        endpoint_url = f"http://{dep_name}.{namespace}.svc.cluster.local:8333"
+    else:
+        endpoint_url = endpoint_override
+
     s3_name = f"e2e-s3-{e2e_run_id}"
     resp = api_client.post(
         "/s3_storages",
@@ -204,7 +283,7 @@ def e2e_s3_storage(api_client: httpx.Client, e2e_run_id: str):
             "region": "us-east-1",
             "access_key": os.environ.get("E2E_S3_ACCESS_KEY", "e2e-access-key"),
             "secret_key": os.environ.get("E2E_S3_SECRET_KEY", "e2e-secret-key"),
-            "endpoint_url": os.environ.get("E2E_S3_ENDPOINT", "http://seaweedfs:8333"),
+            "endpoint_url": endpoint_url,
             "verify_ssl": False,
         },
     )
@@ -214,20 +293,99 @@ def e2e_s3_storage(api_client: httpx.Client, e2e_run_id: str):
         yield s3_id
     finally:
         api_client.delete(f"/s3_storages/{s3_id}")
+        if not endpoint_override:
+            _delete_k8s_dep(namespace, dep_name)
 
 
 @pytest.fixture(scope="module")
-def e2e_git_repo(api_client: httpx.Client, e2e_run_id: str):
-    """Create a GitRepo record pointing to a reachable public repo (or E2E_GIT_REPO_URL) and clean up."""
+def e2e_git_repo(
+    api_client: httpx.Client,
+    e2e_cluster_and_project: dict,
+    e2e_run_id: str,
+):
+    """Deploy an in-cluster Gitea Smart-HTTP Git server with e2e/dags.git and delete on teardown."""
+    namespace = e2e_cluster_and_project["project_name"]
+    dep_name = "e2e-git"
+    git_url_override = os.environ.get("E2E_GIT_REPO_URL")
+
+    if not git_url_override:
+        apps_v1 = k8s_client.AppsV1Api()
+        core_v1 = k8s_client.CoreV1Api()
+        labels = {"app": dep_name}
+        startup_script = (
+            "set -e; "
+            "/usr/local/bin/docker-entrypoint.sh & "
+            "GITEA_PID=$!; "
+            "until wget -qO- http://127.0.0.1:3000/api/v1/version >/dev/null 2>&1; do sleep 1; done; "
+            "gitea admin user create --admin --username e2e --password e2epassword123 --email e2e@example.com --must-change-password=false || true; "
+            "wget -qO- --header='Content-Type: application/json' "
+            "--post-data='{\"name\":\"dags\",\"auto_init\":true,\"default_branch\":\"main\",\"private\":false}' "
+            "http://e2e:e2epassword123@127.0.0.1:3000/api/v1/user/repos >/dev/null 2>&1 || true; "
+            "wait $GITEA_PID"
+        )
+        apps_v1.create_namespaced_deployment(
+            namespace=namespace,
+            body=k8s_client.V1Deployment(
+                metadata=k8s_client.V1ObjectMeta(name=dep_name, labels=labels),
+                spec=k8s_client.V1DeploymentSpec(
+                    replicas=1,
+                    selector=k8s_client.V1LabelSelector(match_labels=labels),
+                    template=k8s_client.V1PodTemplateSpec(
+                        metadata=k8s_client.V1ObjectMeta(labels=labels),
+                        spec=k8s_client.V1PodSpec(
+                            containers=[
+                                k8s_client.V1Container(
+                                    name="gitea",
+                                    image="gitea/gitea:1.22-rootless",
+                                    command=["sh", "-c", startup_script],
+                                    env=[
+                                        k8s_client.V1EnvVar(
+                                            name="GITEA__security__INSTALL_LOCK", value="true"
+                                        ),
+                                        k8s_client.V1EnvVar(
+                                            name="GITEA__database__DB_TYPE", value="sqlite3"
+                                        ),
+                                        k8s_client.V1EnvVar(
+                                            name="GITEA__server__HTTP_PORT", value="3000"
+                                        ),
+                                    ],
+                                    ports=[k8s_client.V1ContainerPort(container_port=3000)],
+                                    readiness_probe=k8s_client.V1Probe(
+                                        http_get=k8s_client.V1HTTPGetAction(
+                                            path="/api/v1/repos/e2e/dags", port=3000
+                                        ),
+                                        initial_delay_seconds=3,
+                                        period_seconds=2,
+                                    ),
+                                )
+                            ],
+                        ),
+                    ),
+                ),
+            ),
+        )
+        core_v1.create_namespaced_service(
+            namespace=namespace,
+            body=k8s_client.V1Service(
+                metadata=k8s_client.V1ObjectMeta(name=dep_name, labels=labels),
+                spec=k8s_client.V1ServiceSpec(
+                    selector=labels,
+                    ports=[k8s_client.V1ServicePort(port=3000, target_port=3000)],
+                ),
+            ),
+        )
+        _wait_for_pod_prefix_ready(namespace, dep_name, timeout=120)
+        git_url = f"http://{dep_name}.{namespace}.svc.cluster.local:3000/e2e/dags.git"
+    else:
+        git_url = git_url_override
+
     repo_name = f"e2e-git-{e2e_run_id}"
     resp = api_client.post(
         "/git_repos",
         json={
             "name": repo_name,
             "title": f"E2E Git {e2e_run_id}",
-            "url": os.environ.get(
-                "E2E_GIT_REPO_URL", "https://github.com/octocat/Hello-World.git"
-            ),
+            "url": git_url,
         },
     )
     assert resp.status_code == 200, resp.text
@@ -236,6 +394,8 @@ def e2e_git_repo(api_client: httpx.Client, e2e_run_id: str):
         yield repo_id
     finally:
         api_client.delete(f"/git_repos/{repo_id}")
+        if not git_url_override:
+            _delete_k8s_dep(namespace, dep_name)
 
 
 def unwrap_state(resp: httpx.Response) -> dict:

@@ -74,8 +74,6 @@ BLUEPRINT_SPECS = [
             "requires_doris": True,
             "requires_s3": True,
             "requires_git": True,
-            "dags_git_branch": "master",
-            "dags_git_subpath": "",
             "timeout": 720,
             "step_overrides": {"airflow": {"cpu_request": 0.1, "mem_request": 0.5}},
         },
@@ -171,8 +169,9 @@ def test_blueprint_real_k8s_lifecycle(
                 last_status.update(data)
                 deploy_state = data.get("deploy_state") or {}
                 if deploy_state.get("status") in ("failed", "error"):
+                    _, cur_pods = check_pods_ready(namespace, service_names)
                     raise AssertionError(
-                        f"Blueprint {blueprint_id} deployment failed: {deploy_state!r}"
+                        f"Blueprint {blueprint_id} deployment failed: {deploy_state!r}; pods={cur_pods!r}"
                     )
                 summary = data.get("summary", {})
                 if summary.get("online") == len(services):

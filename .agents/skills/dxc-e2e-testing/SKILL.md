@@ -40,8 +40,9 @@ Citadel's end-to-end tests are split into two tiers orchestrated by `run-e2e-tes
 1. **Background Poller**: `CITADEL_ENABLE_BACKGROUND_POLLER` defaults to `True` (disabled only in `docker-compose.yml` for local UI dev) so Celery Beat runs `poll_all_platforms` and `poll_all_k8s_clusters` every 30s without a browser open.
 2. **Project & Stack Readiness**:
    - Use `e2e_cluster_and_project` in `backend/e2e_k8s/conftest.py`. It attaches `stack_id` from `GET /api/v1/stacks` and polls `GET /projects/{id}/_state` until `sync_state.status == "completed"` before starting deployments so `AppProject` exists in ArgoCD.
-3. **External Reachability**:
-   - Pods on the external Kubernetes cluster cannot resolve Docker Compose service names like `http://gitea:3000`. Use publicly reachable or cluster-reachable URLs (e.g., `e2e_git_repo` defaults to `https://github.com/octocat/Hello-World.git`, overridable via `E2E_GIT_REPO_URL`).
+3. **In-Cluster Test Dependencies (No Public URLs)**:
+   - Any test dependency needed by Kubernetes pods (e.g., Git repo for Airflow `git-sync`, S3 object storage for Hive Metastore/Airflow) must be deployed inside the `citadel-e2e-*` namespace and deleted on teardown — never rely on external/public URLs or Docker Compose hostnames (`http://gitea:3000`, `http://seaweedfs:8333`).
+   - `e2e_git_repo` and `e2e_s3_storage` in `backend/e2e_k8s/conftest.py` deploy ephemeral in-cluster `e2e-git` (`gitea/gitea:1.22-rootless` for Smart HTTP `--depth=1` clones) and `e2e-s3` (`chrislusf/seaweedfs:3.80`) Services in the test namespace and clean them up in `finally`.
 4. **Name & FQDN Length Limits**:
    - `Project.k8s_namespace` is capped at 22 chars, `BlueprintProvisionRequest.name_prefix` at 12 chars (`^[a-z0-9][a-z0-9-]{0,11}$`), and `{{ name }}.{{ namespace }}.svc.cluster.local` at 64 bytes (X.509 `commonName` limit). Keep E2E prefixes short (e.g., `bp-{short_bp}-{run_id[:4]}`).
 5. **Dual-Signal Polling & Timeouts**:
