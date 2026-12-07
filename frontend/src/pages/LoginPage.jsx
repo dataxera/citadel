@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 // SPDX-License-Identifier: AGPLv3+
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../providers/AuthProvider';
 import { Layers, Rocket, LogIn, Loader2, WifiOff, RefreshCw, Info, UserCheck, Eye, EyeOff } from 'lucide-react';
@@ -21,10 +21,19 @@ const LoginPage = () => {
     const [showLocalLogin, setShowLocalLogin] = useState(false);
     const [hasUsers, setHasUsers] = useState(true);
     const [connectionError, setConnectionError] = useState(false);
+    const [retrying, setRetrying] = useState(false);
     const [edition, setEdition] = useState(null);
+    const isCheckingRef = useRef(false);
 
-    const fetchFeatureFlags = async () => {
-        setConnectionError(false);
+    const fetchFeatureFlags = useCallback(async () => {
+        /**
+         * Fetch backend feature flags and brand configuration, updating connection error state on failure.
+         */
+        if (isCheckingRef.current) {
+            return;
+        }
+        isCheckingRef.current = true;
+        setRetrying(true);
         try {
             const baseUrl = apiClient.defaults.baseURL;
             const rootUrl = baseUrl.replace(/\/api\/v1\/?$/, '');
@@ -40,6 +49,7 @@ const LoginPage = () => {
             if (data.edition) {
                 setEdition(data.edition);
             }
+            setConnectionError(false);
             // Immediately load/refresh the brand config on successful connection
             fetchBrand();
         } catch (err) {
@@ -47,8 +57,11 @@ const LoginPage = () => {
             setOidcEnabled(false);
             setShowLocalLogin(true);
             setConnectionError(true);
+        } finally {
+            isCheckingRef.current = false;
+            setRetrying(false);
         }
-    };
+    }, [fetchBrand]);
 
     useEffect(() => {
         /**
@@ -58,6 +71,33 @@ const LoginPage = () => {
         fetchBrand();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
+
+    useEffect(() => {
+        /**
+         * Periodically check backend availability while in a connection error state.
+         */
+        if (!connectionError) {
+            return undefined;
+        }
+
+        const intervalId = setInterval(() => {
+            if (document.visibilityState === 'visible') {
+                fetchFeatureFlags();
+            }
+        }, 5000);
+
+        const handleVisibilityChange = () => {
+            if (document.visibilityState === 'visible') {
+                fetchFeatureFlags();
+            }
+        };
+
+        document.addEventListener('visibilitychange', handleVisibilityChange);
+        return () => {
+            clearInterval(intervalId);
+            document.removeEventListener('visibilitychange', handleVisibilityChange);
+        };
+    }, [connectionError, fetchFeatureFlags]);
 
 
 
@@ -123,23 +163,23 @@ const LoginPage = () => {
 
             <div className="w-full max-w-md relative z-10">
                 {!connectionError && !showFirstUserSetup && (
-                    <div className="text-center mb-6 sm:mb-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
+                    <div className="text-center mb-6 animate-in fade-in slide-in-from-bottom-4 duration-700">
                         <div 
-                            className="w-20 h-20 sm:w-24 sm:h-24 bg-blue-600 rounded-[24px] flex items-center justify-center shadow-2xl shadow-blue-600/40 mx-auto mb-4 overflow-hidden"
+                            className="w-16 h-16 sm:w-[72px] sm:h-[72px] bg-blue-600 rounded-[20px] flex items-center justify-center shadow-2xl shadow-blue-600/40 mx-auto mb-3.5 overflow-hidden"
                             style={brandBgColor ? { backgroundColor: brandBgColor, boxShadow: `0 20px 40px -12px ${brandBgColor}66` } : {}}
                         >
                             {brandLogo ? (
                                 <div 
-                                    className="w-14 h-14 sm:w-16 sm:h-16 text-white flex items-center justify-center svg-container [&>svg]:w-full [&>svg]:h-full [&>svg]:stroke-current" 
+                                    className="w-11 h-11 sm:w-12 sm:h-12 text-white flex items-center justify-center svg-container [&>svg]:w-full [&>svg]:h-full [&>svg]:stroke-current" 
                                     dangerouslySetInnerHTML={{ __html: brandLogo }} 
                                 />
                             ) : (
-                                <Layers className="text-white" size={44} />
+                                <Layers className="text-white" size={34} />
                             )}
                         </div>
 
-                        <div className="flex items-center justify-center gap-2.5 mb-2">
-                            <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-white">{brandName}</h1>
+                        <div className="flex items-center justify-center gap-2 mb-1.5">
+                            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">{brandName}</h1>
                             {(edition || contextEdition) && (
                                 <span
                                     id="login-edition-badge"
@@ -154,7 +194,7 @@ const LoginPage = () => {
                                 </span>
                             )}
                         </div>
-                        <p className="text-slate-500 text-sm sm:text-base">Deployment and metadata layer for data platforms.</p>
+                        <p className="text-slate-400 text-xs sm:text-sm">Unified control plane for data & AI platforms.</p>
                     </div>
                 )}
 
@@ -162,7 +202,7 @@ const LoginPage = () => {
                 <div className="bg-slate-900/40 border border-slate-800/60 p-6 sm:p-8 rounded-[32px] shadow-2xl backdrop-blur-xl animate-in fade-in slide-in-from-bottom-8 duration-1000 delay-150">
                     {showFirstUserSetup ? (
                         <div id="first-user-registration-card">
-                            <h2 className="text-3xl font-bold text-white mb-2 text-center">Complete Registration</h2>
+                            <h2 className="text-xl sm:text-2xl font-bold text-white mb-2 text-center">Complete Registration</h2>
                             <p className="text-slate-400 text-sm text-center mb-6">
                                 Setting up account for <span className="text-slate-200 font-medium">{username.trim()}</span>
                             </p>
@@ -192,7 +232,7 @@ const LoginPage = () => {
                                         placeholder="admin@example.com"
                                         value={email}
                                         onChange={(e) => setEmail(e.target.value)}
-                                        className="w-full bg-slate-800/60 border border-slate-700/60 text-white placeholder-slate-500 px-4 py-3.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50 transition-all"
+                                        className="w-full bg-slate-800/60 border border-slate-700/60 text-white text-sm placeholder-slate-500 px-4 py-2.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50 transition-all"
                                         required
                                         disabled={submitting}
                                         autoFocus
@@ -207,7 +247,7 @@ const LoginPage = () => {
                                     id="first-user-register-submit"
                                     type="submit"
                                     disabled={submitting || !email.trim()}
-                                    className="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-4 rounded-2xl flex items-center justify-center gap-3 transition-all active:scale-[0.98] shadow-lg shadow-blue-600/20 disabled:opacity-60 disabled:cursor-not-allowed"
+                                    className="w-full bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold py-3 rounded-xl flex items-center justify-center gap-2.5 transition-all active:scale-[0.98] shadow-lg shadow-blue-600/20 disabled:opacity-60 disabled:cursor-not-allowed"
                                 >
                                     {submitting ? (
                                         <Loader2 size={18} className="animate-spin" />
@@ -238,22 +278,23 @@ const LoginPage = () => {
                             <div className="w-16 h-16 bg-red-500/10 border border-red-500/30 rounded-2xl flex items-center justify-center text-red-500 mb-6 animate-pulse">
                                 <WifiOff size={32} />
                             </div>
-                            <h2 className="text-2xl font-bold text-white mb-3">Unable to Connect</h2>
+                            <h2 className="text-lg sm:text-xl font-bold text-white mb-3">Unable to Connect</h2>
                             <p className="text-slate-400 text-sm max-w-sm mb-8 leading-relaxed">
-                                Could not establish a connection to the backend API. Please check if the server is running and try again.
+                                Could not establish a connection to the backend API. Please check if the server is running — retrying automatically.
                             </p>
                             <button
                                 id="retry-connection-button"
                                 onClick={fetchFeatureFlags}
-                                className="w-full bg-slate-800 hover:bg-slate-700 border border-slate-700/60 text-white font-bold py-4 rounded-2xl flex items-center justify-center gap-3 transition-all active:scale-[0.98] group"
+                                disabled={retrying}
+                                className="w-full bg-slate-800 hover:bg-slate-700 border border-slate-700/60 text-white text-sm font-semibold py-3 rounded-xl flex items-center justify-center gap-2.5 transition-all active:scale-[0.98] group disabled:opacity-70"
                             >
-                                <RefreshCw size={18} className="group-hover:rotate-180 transition-transform duration-500" />
-                                RETRY CONNECTION
+                                <RefreshCw size={18} className={retrying ? 'animate-spin' : 'group-hover:rotate-180 transition-transform duration-500'} />
+                                {retrying ? 'CHECKING CONNECTION...' : 'RETRY CONNECTION'}
                             </button>
                         </div>
                     ) : (
                         <>
-                            <h2 className="text-2xl sm:text-3xl font-bold text-white mb-6 text-center">Welcome back</h2>
+                            <h2 className="text-lg sm:text-xl font-bold text-white mb-5 text-center">Welcome back</h2>
 
                             {!hasUsers && (
                                 <div
@@ -286,7 +327,7 @@ const LoginPage = () => {
                                                 placeholder="Enter your username"
                                                 value={username}
                                                 onChange={(e) => setUsername(e.target.value)}
-                                                className="w-full bg-slate-800/60 border border-slate-700/60 text-white placeholder-slate-400 px-4 py-3.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50 transition-all"
+                                                className="w-full bg-slate-800/60 border border-slate-700/60 text-white text-sm placeholder-slate-400 px-4 py-2.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50 transition-all"
                                                 required
                                                 disabled={submitting}
                                             />
@@ -302,7 +343,7 @@ const LoginPage = () => {
                                                     placeholder="Enter your password"
                                                     value={password}
                                                     onChange={(e) => setPassword(e.target.value)}
-                                                    className="w-full bg-slate-800/60 border border-slate-700/60 text-white placeholder-slate-400 pl-4 pr-12 py-3.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50 transition-all"
+                                                    className="w-full bg-slate-800/60 border border-slate-700/60 text-white text-sm placeholder-slate-400 pl-4 pr-12 py-2.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50 transition-all"
                                                     required
                                                     disabled={submitting}
                                                 />
@@ -325,7 +366,7 @@ const LoginPage = () => {
                                             id="login-submit"
                                             type="submit"
                                             disabled={submitting}
-                                            className="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-4 rounded-2xl flex items-center justify-center gap-3 transition-all active:scale-[0.98] shadow-lg shadow-blue-600/20 group disabled:opacity-60 disabled:cursor-not-allowed"
+                                            className="w-full bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold py-3 rounded-xl flex items-center justify-center gap-2.5 transition-all active:scale-[0.98] shadow-lg shadow-blue-600/20 group disabled:opacity-60 disabled:cursor-not-allowed"
                                         >
                                             {submitting ? (
                                                 <Loader2 size={18} className="animate-spin" />
@@ -355,7 +396,7 @@ const LoginPage = () => {
                                         <button
                                             id="oidc-login-button"
                                             onClick={() => login()}
-                                            className="w-full bg-slate-800/60 hover:bg-slate-700/60 border border-slate-700/60 text-white font-bold py-4 rounded-2xl flex items-center justify-center gap-3 transition-all active:scale-[0.98] group mb-4"
+                                            className="w-full bg-slate-800/60 hover:bg-slate-700/60 border border-slate-700/60 text-white text-sm font-semibold py-3 rounded-xl flex items-center justify-center gap-2.5 transition-all active:scale-[0.98] group mb-3"
                                         >
                                             <Rocket size={18} className="group-hover:translate-x-1 group-hover:-translate-y-1 transition-transform" />
                                             CONTINUE WITH SSO
@@ -381,7 +422,7 @@ const LoginPage = () => {
                                 <div className="h-px flex-1 bg-slate-800" />
                             </div>
 
-                            <p className="mt-4 text-xs sm:text-sm text-slate-500 text-center leading-relaxed">
+                            <p className="mt-4 text-xs text-slate-500 text-center leading-relaxed">
                                 By continuing, you agree to our Terms of Service<br />and Privacy Policy.
                             </p>
                         </>
