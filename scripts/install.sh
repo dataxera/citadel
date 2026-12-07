@@ -449,6 +449,13 @@ configure_k3s_firewall() {
         changed=1
       fi
     done
+    local iface=""
+    for iface in cilium_host cilium_net cilium_vxlan lxc+; do
+      if ! $SUDO firewall-cmd --permanent --zone=trusted --query-interface="$iface" >/dev/null 2>&1; then
+        $SUDO firewall-cmd --permanent --zone=trusted --add-interface="$iface" >/dev/null
+        changed=1
+      fi
+    done
     local port=""
     for port in 6443/tcp 10250/tcp 8472/udp 4240/tcp 30000-32767/tcp; do
       if ! $SUDO firewall-cmd --permanent --query-port="$port" >/dev/null 2>&1; then
@@ -456,6 +463,22 @@ configure_k3s_firewall() {
         changed=1
       fi
     done
+    if $SUDO firewall-cmd --get-policies >/dev/null 2>&1; then
+      if ! $SUDO firewall-cmd --permanent --get-policies 2>/dev/null | tr ' ' '\n' | grep -qx "citadel-cilium-in"; then
+        $SUDO firewall-cmd --permanent --new-policy=citadel-cilium-in >/dev/null
+        $SUDO firewall-cmd --permanent --policy=citadel-cilium-in --add-ingress-zone=ANY >/dev/null
+        $SUDO firewall-cmd --permanent --policy=citadel-cilium-in --add-egress-zone=trusted >/dev/null
+        $SUDO firewall-cmd --permanent --policy=citadel-cilium-in --set-target=ACCEPT >/dev/null
+        changed=1
+      fi
+      if ! $SUDO firewall-cmd --permanent --get-policies 2>/dev/null | tr ' ' '\n' | grep -qx "citadel-cilium-out"; then
+        $SUDO firewall-cmd --permanent --new-policy=citadel-cilium-out >/dev/null
+        $SUDO firewall-cmd --permanent --policy=citadel-cilium-out --add-ingress-zone=trusted >/dev/null
+        $SUDO firewall-cmd --permanent --policy=citadel-cilium-out --add-egress-zone=ANY >/dev/null
+        $SUDO firewall-cmd --permanent --policy=citadel-cilium-out --set-target=ACCEPT >/dev/null
+        changed=1
+      fi
+    fi
     if [[ "$changed" -eq 1 ]]; then
       log "Updating firewalld rules for K3s + Cilium..."
       $SUDO firewall-cmd --reload >/dev/null
