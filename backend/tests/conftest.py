@@ -19,7 +19,9 @@ from fastapi.testclient import TestClient
 from citadel.fw.service import Service
 from citadel.fw.model import NamedBase, clear_engine
 from citadel.service.base import ProjectScopedNamedBase, ProjectScopedService
-from sqlmodel import SQLModel, create_engine, Field
+from pathlib import Path
+import yaml
+from sqlmodel import SQLModel, Session, create_engine, Field
 from citadel.config import settings
 
 
@@ -69,6 +71,20 @@ def client(postgresql_proc: PostgreSQLExecutor, postgresql: Connection):
     settings.fernet_key = "EFw4cCjDgHhGuZAGlwXmQhXg134ZdHjb9SeqcszWeSU="
     engine = create_engine(settings.db_uri)
     SQLModel.metadata.create_all(engine)
+    from citadel.service.stack.model import Stack
+
+    stack_path = Path(__file__).resolve().parent / "resources" / "test-stack.yml"
+    stack_data = yaml.safe_load(stack_path.read_text())
+    with Session(engine) as s:
+        s.add(
+            Stack(
+                name=stack_data.get("name", "test-stack"),
+                title=stack_data.get("title", "Test Stack"),
+                version=str(stack_data.get("version", "0.1.0")),
+                configuration=stack_data.get("configuration", stack_data),
+            )
+        )
+        s.commit()
     yield TestClient(app=app)
     SQLModel.metadata.drop_all(engine)
 
@@ -117,6 +133,20 @@ def crud_client(postgresql_proc: PostgreSQLExecutor, postgresql: Connection):
 
     engine = create_engine(settings.db_uri)
     SQLModel.metadata.create_all(engine)
+    from citadel.service.stack.model import Stack
+
+    stack_path = Path(__file__).resolve().parent / "resources" / "test-stack.yml"
+    stack_data = yaml.safe_load(stack_path.read_text())
+    with Session(engine) as s:
+        s.add(
+            Stack(
+                name=stack_data.get("name", "test-stack"),
+                title=stack_data.get("title", "Test Stack"),
+                version=str(stack_data.get("version", "0.1.0")),
+                configuration=stack_data.get("configuration", stack_data),
+            )
+        )
+        s.commit()
     yield TestClient(app=app)
     SQLModel.metadata.drop_all(engine)
 
@@ -139,6 +169,20 @@ def project_scoped_crud_client(
 
     engine = create_engine(settings.db_uri)
     SQLModel.metadata.create_all(engine)
+    from citadel.service.stack.model import Stack
+
+    stack_path = Path(__file__).resolve().parent / "resources" / "test-stack.yml"
+    stack_data = yaml.safe_load(stack_path.read_text())
+    with Session(engine) as s:
+        s.add(
+            Stack(
+                name=stack_data.get("name", "test-stack"),
+                title=stack_data.get("title", "Test Stack"),
+                version=str(stack_data.get("version", "0.1.0")),
+                configuration=stack_data.get("configuration", stack_data),
+            )
+        )
+        s.commit()
     yield TestClient(app=app)
     SQLModel.metadata.drop_all(engine)
 

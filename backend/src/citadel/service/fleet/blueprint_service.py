@@ -43,7 +43,7 @@ PLATFORM_SERVICE_MAP: dict[str, type[PlatformService[Any]]] = {
     "airflow": AirflowPlatformService,
 }
 
-NAME_PREFIX_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{0,20}$")
+NAME_PREFIX_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{0,11}$")
 
 ALLOWED_OVERRIDE_FIELDS: set[str] = {
     "instances",
@@ -89,7 +89,7 @@ class BlueprintProvisionRequest(BaseModel):
         cleaned = v.strip().lower()
         if not NAME_PREFIX_PATTERN.match(cleaned):
             raise ValueError(
-                "name_prefix must be 1-21 lowercase alphanumeric characters or hyphens, starting with a letter or digit"
+                "name_prefix must be 1-12 lowercase alphanumeric characters or hyphens, starting with a letter or digit"
             )
         return cleaned
 
@@ -193,8 +193,25 @@ async def provision_blueprint(
     created_ids: dict[str, int] = {}
     provisioned_services: list[dict[str, Any]] = []
 
-    # Pre-check NameTracker for all generated service names before creating any records
+    # Pre-check NameTracker and X.509 64-byte CN FQDN length for all generated service names
+    namespace = (project.k8s_namespace or project.name).strip()
     candidate_names = [f"{payload.name_prefix}{step.name_suffix}" for step in blueprint.steps]
+    for candidate_name in candidate_names:
+        fqdn = f"{candidate_name}.{namespace}.svc.cluster.local"
+        if len(candidate_name) > 32 or len(fqdn) > 64:
+            max_prefix_len = max(
+                1,
+                min(32, 64 - len(f".{namespace}.svc.cluster.local"))
+                - max(len(s.name_suffix) for s in blueprint.steps),
+            )
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"Generated service name '{candidate_name}' is too long for namespace "
+                    f"'{namespace}' (FQDN exceeds 64 characters; max name_prefix length is "
+                    f"{max_prefix_len} for this project)."
+                ),
+            )
     existing_name = (
         await session.exec(
             select(NameTracker).where(NameTracker.name.in_(candidate_names))

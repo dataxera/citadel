@@ -13,6 +13,7 @@ from citadel.fw.model import ts_now
 from citadel.service import Service, after_create, before_create, before_delete, before_update
 from citadel.service.container_registry.model import ContainerRegistry
 from citadel.service.k8s_cluster.model import K8sCluster, K8sClusterStatus
+from citadel.service.stack.model import Stack
 from citadel.service.trusted_certs.model import TrustedCert
 from citadel.tasks.poll_coordinator import schedule_k8s_cluster_poll
 
@@ -26,6 +27,11 @@ from .model import Project
 from . import permission
 
 logger = logging.getLogger(__name__)
+
+
+MAX_PROJECT_NAMESPACE_LEN = 22
+MAX_CERT_COMMON_NAME_LEN = 64
+SVC_CLUSTER_LOCAL_SUFFIX = ".svc.cluster.local"
 
 
 class ProjectService(Service[Project]):
@@ -99,9 +105,22 @@ class ProjectService(Service[Project]):
 
     @before_create
     async def _set_default_namespace(self, model: Project):
-        """Set default k8s_namespace to project name if not provided"""
+        """Set default k8s_namespace to project name if not provided and enforce length limit."""
         if not model.k8s_namespace:
             model.k8s_namespace = model.name
+        if len(model.k8s_namespace) > MAX_PROJECT_NAMESPACE_LEN:
+            field_loc = (
+                ["k8s_namespace"]
+                if "k8s_namespace" in getattr(model, "model_fields_set", set())
+                else ["name"]
+            )
+            raise FieldValidationError(
+                field_location=field_loc,
+                message=(
+                    f"Namespace '{model.k8s_namespace}' cannot exceed "
+                    f"{MAX_PROJECT_NAMESPACE_LEN} characters"
+                ),
+            )
 
     @before_create
     async def _validate_ingress_domain_on_create(self, model: Project):
@@ -112,6 +131,26 @@ class ProjectService(Service[Project]):
                 message="Ingress domain is required",
             )
         model.ingress_domain = model.ingress_domain.strip()
+
+    @before_create
+    async def _ensure_stack_id_on_create(self, model: Project):
+        """Ensure stack_id is always populated (defaulting to latest stack) and valid."""
+        if model.stack_id is None:
+            res = await self.session.exec(select(Stack).order_by(Stack.id.desc()))
+            default_stack = res.first()
+            if not default_stack:
+                raise FieldValidationError(
+                    field_location=["stack_id"],
+                    message="Stack is required (no stacks available)",
+                )
+            model.stack_id = default_stack.id
+        else:
+            existing = await self.session.get(Stack, model.stack_id)
+            if not existing:
+                raise FieldValidationError(
+                    field_location=["stack_id"],
+                    message=f"Stack ID {model.stack_id} not found",
+                )
 
     @after_create()
     async def _sync_integrations_on_create(self, model: Project):
@@ -124,9 +163,17 @@ class ProjectService(Service[Project]):
 
     @before_update
     async def _handle_namespace_update(self, model: Project, data: Project):
-        """Handle k8s_namespace update, ensuring it defaults to name if cleared"""
+        """Handle k8s_namespace update, ensuring it defaults to name if cleared and respects max length."""
         if hasattr(data, "k8s_namespace") and not data.k8s_namespace:
             data.k8s_namespace = model.name
+        if getattr(data, "k8s_namespace", None) and len(data.k8s_namespace) > MAX_PROJECT_NAMESPACE_LEN:
+            raise FieldValidationError(
+                field_location=["k8s_namespace"],
+                message=(
+                    f"Namespace '{data.k8s_namespace}' cannot exceed "
+                    f"{MAX_PROJECT_NAMESPACE_LEN} characters"
+                ),
+            )
 
     @before_update
     async def _validate_ingress_domain_on_update(self, model: Project, data: Project):
@@ -138,6 +185,22 @@ class ProjectService(Service[Project]):
                     message="Ingress domain is required",
                 )
             data.ingress_domain = data.ingress_domain.strip()
+
+    @before_update
+    async def _validate_stack_id_on_update(self, model: Project, data: Project):
+        """Ensure stack_id cannot be cleared and references an existing Stack."""
+        if "stack_id" in getattr(data, "model_fields_set", set()):
+            if data.stack_id is None:
+                raise FieldValidationError(
+                    field_location=["stack_id"],
+                    message="Stack cannot be cleared",
+                )
+            existing = await self.session.get(Stack, data.stack_id)
+            if not existing:
+                raise FieldValidationError(
+                    field_location=["stack_id"],
+                    message=f"Stack ID {data.stack_id} not found",
+                )
 
     async def _validate_id_list(
         self, model_cls: type[Any], ids: list[int] | None, field_name: str, label: str

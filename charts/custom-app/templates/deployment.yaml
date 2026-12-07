@@ -37,6 +37,7 @@ spec:
           envFrom:
             - configMapRef:
                 name: {{ include "custom-app.fullname" . }}-env
+                optional: true
             {{- if .Values.secretRef }}
             - secretRef:
                 name: {{ .Values.secretRef }}

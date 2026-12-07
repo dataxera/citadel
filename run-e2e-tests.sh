@@ -6,16 +6,39 @@ set -euo pipefail
 
 MODE="tier2"
 KEEP_STACK="false"
+FILTER=""
+EXTRA_ARGS=()
 
-for arg in "$@"; do
-  case "$arg" in
-    --tier2) MODE="tier2" ;;
-    --tier3) MODE="tier3" ;;
-    --all) MODE="all" ;;
-    --keep) KEEP_STACK="true" ;;
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --tier2) MODE="tier2"; shift ;;
+    --tier3) MODE="tier3"; shift ;;
+    --all) MODE="all"; shift ;;
+    --keep) KEEP_STACK="true"; shift ;;
+    -k|--filter)
+      if [ "$#" -lt 2 ]; then
+        echo "Missing argument for $1"
+        exit 1
+      fi
+      FILTER="$2"
+      shift 2
+      ;;
+    --filter=*)
+      FILTER="${1#*=}"
+      shift
+      ;;
+    --)
+      shift
+      EXTRA_ARGS=("$@")
+      break
+      ;;
+    -h|--help)
+      echo "Usage: $0 [--tier2 | --tier3 | --all] [--keep] [-k|--filter <pattern>] [-- <runner args...>]"
+      exit 0
+      ;;
     *)
-      echo "Unknown option: $arg"
-      echo "Usage: $0 [--tier2 | --tier3 | --all] [--keep]"
+      echo "Unknown option: $1"
+      echo "Usage: $0 [--tier2 | --tier3 | --all] [--keep] [-k|--filter <pattern>] [-- <runner args...>]"
       exit 1
       ;;
   esac
@@ -70,6 +93,14 @@ run_playwright() {
     fi
   fi
 
+  local pw_args=()
+  if [ -n "$FILTER" ]; then
+    pw_args+=("-g" "$FILTER")
+  fi
+  if [ "${#EXTRA_ARGS[@]}" -gt 0 ]; then
+    pw_args+=("${EXTRA_ARGS[@]}")
+  fi
+
   if [ "$use_docker" = "true" ]; then
     local pw_version
     pw_version=$(node -p "require('./frontend/node_modules/@playwright/test/package.json').version")
@@ -79,9 +110,9 @@ run_playwright() {
       -v "$PWD/frontend:/work" \
       -w /work \
       "mcr.microsoft.com/playwright:v${pw_version}-noble" \
-      npx playwright test
+      npx playwright test "${pw_args[@]}"
   else
-    (cd frontend && npx playwright test)
+    (cd frontend && npx playwright test "${pw_args[@]}")
   fi
 }
 
@@ -92,7 +123,14 @@ fi
 
 if [ "$MODE" = "tier3" ] || [ "$MODE" = "all" ]; then
   echo "Running Tier 3 real Kubernetes E2E suite..."
-  uv run --package citadel --no-sync pytest backend/e2e_k8s -v
+  pytest_args=(backend/e2e_k8s -v)
+  if [ -n "$FILTER" ]; then
+    pytest_args+=(-k "$FILTER")
+  fi
+  if [ "${#EXTRA_ARGS[@]}" -gt 0 ]; then
+    pytest_args+=("${EXTRA_ARGS[@]}")
+  fi
+  uv run --package citadel --no-sync pytest "${pytest_args[@]}"
 fi
 
 echo "All requested E2E checks passed."

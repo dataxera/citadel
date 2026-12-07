@@ -19,16 +19,9 @@ app = Celery(
     ],
 )
 
-app.conf.update(
-    task_serializer="json",
-    accept_content=["json"],
-    result_serializer="json",
-    timezone=settings.timezone,
-    enable_utc=True,
-    task_acks_late=True,
-    task_reject_on_worker_lost=True,
-    worker_prefetch_multiplier=1,
-    beat_schedule={
+def build_beat_schedule(app_settings) -> dict:
+    """Build the Celery Beat schedule, optionally including background status polling."""
+    schedule = {
         "scan-and-clean-names-daily": {
             "task": "citadel.tasks.name_tracker.scan_and_clean_names_task",
             "schedule": 86400.0,
@@ -53,7 +46,33 @@ app.conf.update(
             "task": "citadel.tasks.system_update.check_for_updates_task",
             "schedule": 21600.0,
         },
-    },
+    }
+    if app_settings.enable_background_poller:
+        interval = float(app_settings.background_poller_interval)
+        poller_options = {"expires": 60, "retry": False}
+        schedule["background-poll-all-platforms"] = {
+            "task": "citadel.tasks.platform_status.poll_all_platforms",
+            "schedule": interval,
+            "options": poller_options,
+        }
+        schedule["background-poll-all-k8s-clusters"] = {
+            "task": "citadel.tasks.k8s_cluster_status.poll_all_k8s_clusters",
+            "schedule": interval,
+            "options": poller_options,
+        }
+    return schedule
+
+
+app.conf.update(
+    task_serializer="json",
+    accept_content=["json"],
+    result_serializer="json",
+    timezone=settings.timezone,
+    enable_utc=True,
+    task_acks_late=True,
+    task_reject_on_worker_lost=True,
+    worker_prefetch_multiplier=1,
+    beat_schedule=build_beat_schedule(settings),
 )
 
 from celery.signals import celeryd_init, beat_init, worker_process_init, worker_ready

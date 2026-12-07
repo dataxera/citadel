@@ -612,3 +612,46 @@ def test_blueprint_presets_explicit_resources_and_sizing_baselines(client: TestC
                         assert preset["mem_limit"] >= 8.0
                     elif step["service_key"] == "pgsql":
                         assert _parse_gi(preset["storage_size"]) >= 20
+
+
+def test_provision_blueprint_rejects_oversized_name_prefix_or_fqdn(
+    client: TestClient, test_cluster: dict
+):
+    """name_prefix > 12 chars or generated service FQDN > 64 chars must be rejected."""
+    proj_resp = client.post(
+        "/api/v1/projects",
+        json={
+            "name": "n" * 22,
+            "title": "Max NS",
+            "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "bpmax.example.com",
+        },
+    )
+    assert proj_resp.status_code == 200, proj_resp.text
+    proj_id = proj_resp.json()["data"]["id"]
+
+    # >12 char name_prefix rejected by schema
+    resp_prefix = client.post(
+        "/api/v1/fleet/_provision-blueprint",
+        json={
+            "blueprint_id": "managed-postgresql",
+            "project_id": proj_id,
+            "name_prefix": "a" * 13,
+            "deploy_immediately": False,
+        },
+    )
+    assert resp_prefix.status_code == 422, resp_prefix.text
+
+    # 12 char prefix + "-superset-pg" (12) = 24; 24 + 22 + 19 = 65 > 64 -> rejected
+    s3_id = _create_s3_storage()
+    resp_fqdn = client.post(
+        "/api/v1/fleet/_provision-blueprint",
+        json={
+            "blueprint_id": "sql-lakehouse",
+            "project_id": proj_id,
+            "name_prefix": "b" * 12,
+            "deploy_immediately": False,
+            "s3_storage_id": s3_id,
+        },
+    )
+    assert resp_fqdn.status_code == 422, resp_fqdn.text

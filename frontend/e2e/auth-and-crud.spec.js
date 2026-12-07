@@ -2,45 +2,7 @@
 // SPDX-License-Identifier: AGPLv3+
 
 import { test, expect } from '@playwright/test';
-
-const ADMIN_USER = process.env.E2E_ADMIN_USER || 'e2eadmin';
-const ADMIN_PASS = process.env.E2E_ADMIN_PASS || 'E2eSuperSecret!123';
-const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL || 'e2eadmin@example.com';
-
-/**
- * Ensure the initial superadmin exists and return a valid JWT token via UI or API.
- */
-async function loginAsAdmin(page) {
-  await page.goto('/login');
-
-  const toggleLocalBtn = page.getByRole('button', { name: /sign in with username\/password/i });
-  const usernameInput = page.locator('#login-username');
-  await expect(usernameInput.or(toggleLocalBtn)).toBeVisible();
-
-  if (await toggleLocalBtn.isVisible().catch(() => false)) {
-    await toggleLocalBtn.click();
-  }
-
-  const isFirstUser = await page.locator('#first-user-setup-alert').isVisible().catch(() => false);
-  await usernameInput.fill(ADMIN_USER);
-  await page.locator('#login-password').fill(ADMIN_PASS);
-  await page.locator('#local-login-form button[type="submit"]').click();
-
-  if (isFirstUser) {
-    await expect(page.locator('#first-user-register-form')).toBeVisible();
-    await page.locator('#first-user-email').fill(ADMIN_EMAIL);
-    await page.locator('#first-user-register-submit').click();
-  }
-
-  await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 20_000 });
-
-  const licenseDialog = page.getByRole('dialog', { name: /software license agreement/i });
-  if (await licenseDialog.isVisible({ timeout: 3000 }).catch(() => false)) {
-    await licenseDialog.getByRole('checkbox').check();
-    await licenseDialog.getByRole('button', { name: /accept & continue/i }).click();
-    await expect(licenseDialog).toBeHidden();
-  }
-}
+import { loginAsAdmin } from './helpers.js';
 
 test.describe('Citadel Real-System E2E', () => {
   test('bootstraps first admin user, persists session, and navigates core pages', async ({ page }) => {

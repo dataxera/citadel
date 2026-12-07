@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     embedded_worker: bool = True
     status_polling_expiry: int = 60
     status_polling_interval: int = 3
+    enable_background_poller: bool = True
+    background_poller_interval: int = 30
     platform_version_retention_days: int = 365
 
     oidc_issuer: str | None = None

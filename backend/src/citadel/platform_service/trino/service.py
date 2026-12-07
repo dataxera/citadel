@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPLv3+
 
 import os
+import hashlib
 import httpx
 import bcrypt
 import secrets
@@ -40,6 +41,19 @@ from citadel.fw.util import generate_password
 from .model import TrinoPlatform, TrinoPlatformState
 
 logger = logging.getLogger(__name__)
+
+_BCRYPT_ALPHABET = "./ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+
+
+def _deterministic_bcrypt_hash(seed: str, password: str) -> str:
+    """Return a deterministic $2y$10$ bcrypt hash so manifest renders remain stable across polls."""
+    digest = hashlib.sha256(f"{seed}:{password}".encode("utf-8")).digest()
+    salt_chars = "".join(_BCRYPT_ALPHABET[digest[i] & 0x3F] for i in range(21)) + "."
+    salt = f"$2b$10${salt_chars}".encode("utf-8")
+    hashed = bcrypt.hashpw(password.encode("utf-8"), salt).decode("utf-8")
+    if hashed.startswith("$2b$"):
+        hashed = "$2y$" + hashed[4:]
+    return hashed
 
 
 class TrinoPlatformService(PlatformService[TrinoPlatform]):
@@ -424,11 +438,9 @@ class TrinoPlatformService(PlatformService[TrinoPlatform]):
         if not admin_pass:
             admin_pass = "admin"
             
-        hashed_admin = bcrypt.hashpw(admin_pass.encode("utf-8"), bcrypt.gensalt(10))
-        hashed_admin_str = hashed_admin.decode("utf-8")
-        if hashed_admin_str.startswith("$2b$"):
-            hashed_admin_str = "$2y$" + hashed_admin_str[4:]
-        vars["admin_trino_password_hash"] = hashed_admin_str
+        vars["admin_trino_password_hash"] = _deterministic_bcrypt_hash(
+            model.name or "trino", admin_pass
+        )
 
 
 

@@ -1206,6 +1206,59 @@ async def test_superset_without_smtp_config(mock_service_dependencies):
     assert "smtp" not in helm_values["configOverrides"]
 
 
+@pytest.mark.asyncio
+async def test_superset_poller_pending_while_postsync_operation_running(mock_service_dependencies):
+    """Superset must stay pending while ArgoCD PostSync hook (init-db) is still running."""
+    from citadel.platform_service.superset.model import SupersetPlatformState
+    from citadel.platform_service.superset.poller import SupersetPoller
+
+    request, session = mock_service_dependencies
+    session.flush = AsyncMock()
+    svc = SupersetPlatformService(request, session)
+    model = SupersetPlatform(
+        id=31,
+        name="superset-init",
+        title="Superset Init",
+        project_id=1,
+        platform_pgsql_id=10,
+        admin_password="",
+    )
+    state = SupersetPlatformState(platform_id=31, active=True)
+    svc.platform_state = AsyncMock(return_value=state)
+    svc.kubeconfig = AsyncMock(return_value=None)
+    svc._resolve_namespace = AsyncMock(return_value="ns")
+
+    ready_pod = MagicMock()
+    ready_pod.status.phase = "Running"
+    ready_pod.status.container_statuses = [MagicMock(ready=True)]
+
+    mock_custom_api = MagicMock()
+    mock_custom_api.get_namespaced_custom_object.return_value = {
+        "status": {
+            "sync": {"status": "Synced"},
+            "health": {"status": "Healthy"},
+            "operationState": {"phase": "Running", "message": "waiting for completion of hook batch/Job/superset-init-init-db"},
+        }
+    }
+    mock_core_v1 = MagicMock()
+    mock_core_v1.list_namespaced_pod.return_value = MagicMock(items=[ready_pod])
+    mock_core_v1.list_namespaced_service.return_value = MagicMock(items=[])
+    mock_core_v1.list_node.return_value = MagicMock(items=[])
+
+    with (
+        patch("citadel.platform_service.superset.poller.config.load_incluster_config"),
+        patch("citadel.platform_service.superset.poller.client.ApiClient"),
+        patch("citadel.platform_service.superset.poller.client.CustomObjectsApi", return_value=mock_custom_api),
+        patch("citadel.platform_service.superset.poller.client.AppsV1Api"),
+        patch("citadel.platform_service.superset.poller.client.CoreV1Api", return_value=mock_core_v1),
+    ):
+        poller = SupersetPoller(svc, model)
+        await poller.poll()
+
+    assert state.status == "pending"
+    assert "Initializing" in state.message
+
+
 
 
 

@@ -67,6 +67,7 @@ services:
       CITADEL_CELERY_BROKER_URL: redis://redis:6379/0
       CITADEL_CELERY_RESULT_BACKEND: redis://redis:6379/0
       CITADEL_EMBEDDED_WORKER: "false"
+      CITADEL_ENABLE_BACKGROUND_POLLER: "false"
       CITADEL_BRAND_NAME: "Citadel"
       CITADEL_BRAND_LOGO: "dataxera-icon.svg"
       CITADEL_BRAND_BGCOLOR: "#fff"
@@ -106,6 +107,7 @@ services:
       CITADEL_CELERY_BROKER_URL: redis://redis:6379/0
       CITADEL_CELERY_RESULT_BACKEND: redis://redis:6379/0
       CITADEL_EMBEDDED_WORKER: "false"
+      CITADEL_ENABLE_BACKGROUND_POLLER: "false"
     volumes:
       - ./backend/src:/app/src
       - ./backend/migration:/app/migration
@@ -135,6 +137,7 @@ services:
       CITADEL_CELERY_BROKER_URL: redis://redis:6379/0
       CITADEL_CELERY_RESULT_BACKEND: redis://redis:6379/0
       CITADEL_EMBEDDED_WORKER: "false"
+      CITADEL_ENABLE_BACKGROUND_POLLER: "false"
     volumes:
       - ./backend/src:/app/src
       - ./backend/migration:/app/migration

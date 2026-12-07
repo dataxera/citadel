@@ -16,7 +16,7 @@ from citadel.config import settings
 from citadel.fw.argocd_drift import extract_argo_app_sources, has_argo_source_drift
 from citadel.fw.util import format_k8s_resource, sanitize_label_value
 from citadel.fw.model import Base, ts_now
-from citadel.fw.exc import ModelValidationError, NotFoundError
+from citadel.fw.exc import FieldValidationError, ModelValidationError, NotFoundError
 from citadel.platform_service.overview import (
     ServiceOverviewSpec,
     collect_platform_overview,
@@ -952,7 +952,19 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
 
     @before_create()
     async def _validate_name_availability(self, data: T):
-        """Ensure the name is not already in use in the NameTracker"""
+        """Ensure the name is unused in NameTracker and its service FQDN fits X.509 64-byte CN."""
+        if not hasattr(self.session, "_mock_name") and getattr(data, "project_id", None):
+            namespace = await self._resolve_namespace(data)
+            fqdn = f"{data.name}.{namespace}.svc.cluster.local"
+            if len(fqdn) > 64:
+                max_name_len = max(1, 64 - len(f".{namespace}.svc.cluster.local"))
+                raise FieldValidationError(
+                    field_location=["name"],
+                    message=(
+                        f"Service name '{data.name}' is too long for namespace '{namespace}' "
+                        f"(FQDN exceeds 64 characters; max {max_name_len} characters)"
+                    ),
+                )
         stmt = select(NameTracker).where(NameTracker.name == data.name)
         result = await self.session.exec(stmt)
         if result.first():
@@ -1226,6 +1238,18 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
                     target_namespace = namespace
                     if resource.namespaced and not target_namespace:
                         target_namespace = default_namespace
+
+                    if kind == "Application" and str(api_version).startswith("argoproj.io/"):
+                        # Clear any active sync/PostSync operation so ArgoCD finalizer can proceed immediately
+                        try:
+                            resource.patch(
+                                name=name,
+                                namespace=target_namespace,
+                                body={"operation": None},
+                                content_type="application/merge-patch+json",
+                            )
+                        except kubernetes.client.exceptions.ApiException:
+                            pass
 
                     resource.delete(name=name, namespace=target_namespace)
                     logger.info(

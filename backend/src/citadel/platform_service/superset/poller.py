@@ -60,14 +60,24 @@ class SupersetPoller:
                     .get("status", "Unknown")
                 )
 
-                if health_status == "Healthy":
+                operation_phase = (
+                    argo_app.get("status", {})
+                    .get("operationState", {})
+                    .get("phase")
+                )
+
+                if operation_phase in ("Running", "Terminating"):
+                    status = "pending"
+                    message = f"Sync: {sync_status}, Health: {health_status} (Initializing)"
+                elif health_status == "Healthy":
                     status = "online"
+                    message = f"Sync: {sync_status}, Health: {health_status}"
                 elif health_status in ["Progressing", "Pending"]:
                     status = "pending"
+                    message = f"Sync: {sync_status}, Health: {health_status}"
                 else:
                     status = "error"
-
-                message = f"Sync: {sync_status}, Health: {health_status}"
+                    message = f"Sync: {sync_status}, Health: {health_status}"
             except Exception as e:
                 if not active:
                     status = "offline"

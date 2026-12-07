@@ -60,14 +60,25 @@ class HiveMetastorePoller:
                     .get("status", "Unknown")
                 )
 
-                if health_status == "Healthy":
+                conditions = argo_app.get("status", {}).get("conditions") or []
+                error_conditions = [
+                    c for c in conditions
+                    if str(c.get("type", "")).endswith("Error")
+                ]
+
+                if error_conditions:
+                    status = "error"
+                    err_cond = error_conditions[0]
+                    message = f"Sync: {sync_status}, {err_cond.get('type')}: {err_cond.get('message', '')}"
+                elif health_status == "Healthy":
                     status = "online"
+                    message = f"Sync: {sync_status}, Health: {health_status}"
                 elif health_status in ["Progressing", "Pending", "Missing", "Unknown"]:
                     status = "pending"
+                    message = f"Sync: {sync_status}, Health: {health_status}"
                 else:
                     status = "error"
-
-                message = f"Sync: {sync_status}, Health: {health_status}"
+                    message = f"Sync: {sync_status}, Health: {health_status}"
             except Exception as e:
                 if not active:
                     status = "offline"

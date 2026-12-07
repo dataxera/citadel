@@ -1339,6 +1339,37 @@ async def test_trino_poller_load_balancer_ips(mock_service_dependencies):
     )
 
 
+@pytest.mark.asyncio
+async def test_trino_template_vars_password_hash_is_deterministic(mock_service_dependencies):
+    """Repeated template_vars() calls must emit the same bcrypt hash so ArgoCD drift is not triggered."""
+    request, session = mock_service_dependencies
+    svc = TrinoPlatformService(request, session)
+    svc.project = AsyncMock(
+        return_value=MagicMock(name="proj", ingress_domain="example.com", stack_id=None, ldap_config_id=None)
+    )
+    svc._resolve_namespace = AsyncMock(return_value="proj")
+    svc.resolve_image = AsyncMock(return_value=("trinodb/trino", "468"))
+    svc.resolve_chart = AsyncMock(return_value=("https://trinodb.github.io/charts", "trino", "1.41.0"))
+    svc.get_preferred_catalog = AsyncMock(return_value="memory")
+
+    model = TrinoPlatform(
+        id=1,
+        name="trino-det",
+        title="Trino Det",
+        project_id=1,
+        admin_password="my-secret-password",
+    )
+
+    vars1 = await svc.template_vars(model)
+    vars2 = await svc.template_vars(model)
+    assert vars1["admin_trino_password_hash"] == vars2["admin_trino_password_hash"]
+    assert vars1["admin_trino_password_hash"].startswith("$2y$10$")
+
+    model.admin_password = "different-password"
+    vars3 = await svc.template_vars(model)
+    assert vars3["admin_trino_password_hash"] != vars1["admin_trino_password_hash"]
+
+
 
 
 

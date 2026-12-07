@@ -508,4 +508,81 @@ def test_update_project_clear_ingress_domain_fails(client: TestClient, test_clus
     assert resp_clear.status_code == 422, resp_clear.text
 
 
+def test_project_stack_id_auto_defaults_and_cannot_be_cleared(
+    client: TestClient, test_cluster: dict
+):
+    """Creating a project without stack_id auto-assigns a stack, and clearing it fails."""
+    create_resp = client.post(
+        "/api/v1/projects",
+        json={
+            "name": "stack-check",
+            "title": "Stack Check",
+            "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "stack.example.com",
+        },
+    )
+    assert create_resp.status_code == 200, create_resp.text
+    project = create_resp.json()["data"]
+    assert project["stack_id"] is not None
+
+    clear_resp = client.put(
+        f"/api/v1/projects/{project['id']}",
+        json={"stack_id": None},
+    )
+    assert clear_resp.status_code == 422, clear_resp.text
+
+    invalid_resp = client.post(
+        "/api/v1/projects",
+        json={
+            "name": "bad-stack",
+            "title": "Bad Stack",
+            "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "badstack.example.com",
+            "stack_id": 999999,
+        },
+    )
+    assert invalid_resp.status_code == 422, invalid_resp.text
+
+
+def test_project_namespace_and_service_fqdn_length_limits(
+    client: TestClient, test_cluster: dict
+):
+    """Project namespace (>22 chars) and platform service FQDN (>64 chars) are rejected."""
+    too_long_ns_resp = client.post(
+        "/api/v1/projects",
+        json={
+            "name": "a" * 23,
+            "title": "Too Long Namespace",
+            "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "longns.example.com",
+        },
+    )
+    assert too_long_ns_resp.status_code == 422, too_long_ns_resp.text
+
+    proj_resp = client.post(
+        "/api/v1/projects",
+        json={
+            "name": "p" * 22,
+            "title": "Max Namespace Project",
+            "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "maxns.example.com",
+        },
+    )
+    assert proj_resp.status_code == 200, proj_resp.text
+    proj_id = proj_resp.json()["data"]["id"]
+
+    # 24 + 1 + 22 + 18 = 65 > 64 -> rejected
+    too_long_svc = client.post(
+        "/api/v1/platform/pgsql",
+        json={
+            "project_id": proj_id,
+            "name": "s" * 24,
+            "title": "Too Long Service",
+            "instances": 1,
+            "storage_size": "1Gi",
+        },
+    )
+    assert too_long_svc.status_code == 422, too_long_svc.text
+
+
 

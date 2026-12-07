@@ -375,4 +375,59 @@ async def test_hms_poller_instance_counts(
         assert f"Pods: {ready_count}/{replica_count}" in state.message
 
 
+@pytest.mark.asyncio
+async def test_hms_poller_reports_argocd_comparison_error(mock_service_dependencies):
+    """ArgoCD ComparisonError with Healthy/Unknown must report error, not online/pending."""
+    from citadel.platform_service.hive_metastore.model import HiveMetastorePlatformState
+    from citadel.platform_service.hive_metastore.poller import HiveMetastorePoller
+
+    request, session = mock_service_dependencies
+    session.flush = AsyncMock()
+    svc = HiveMetastorePlatformService(request, session)
+    model = HiveMetastorePlatform(
+        id=22,
+        name="hms-err",
+        title="HMS Err",
+        project_id=1,
+        database_id=10,
+        replica_count=1,
+    )
+    state = HiveMetastorePlatformState(platform_id=22, active=True)
+    svc.platform_state = AsyncMock(return_value=state)
+    svc.kubeconfig = AsyncMock(return_value=None)
+    svc._resolve_namespace = AsyncMock(return_value="ns")
+
+    mock_custom_api = MagicMock()
+    mock_custom_api.get_namespaced_custom_object.return_value = {
+        "status": {
+            "sync": {"status": "Unknown"},
+            "health": {"status": "Healthy"},
+            "conditions": [
+                {
+                    "type": "ComparisonError",
+                    "message": "Failed to load target state: failed to fetch chart",
+                }
+            ],
+        }
+    }
+    mock_core_v1 = MagicMock()
+    mock_core_v1.list_namespaced_pod.return_value = MagicMock(items=[])
+    mock_core_v1.list_namespaced_service.return_value = MagicMock(items=[])
+    mock_core_v1.list_node.return_value = MagicMock(items=[])
+
+    with (
+        patch("citadel.platform_service.hive_metastore.poller.config.load_incluster_config"),
+        patch("citadel.platform_service.hive_metastore.poller.client.ApiClient"),
+        patch("citadel.platform_service.hive_metastore.poller.client.CustomObjectsApi", return_value=mock_custom_api),
+        patch("citadel.platform_service.hive_metastore.poller.client.AppsV1Api"),
+        patch("citadel.platform_service.hive_metastore.poller.client.CoreV1Api", return_value=mock_core_v1),
+    ):
+        poller = HiveMetastorePoller(svc, model)
+        await poller.poll()
+
+    assert state.status == "error"
+    assert "ComparisonError" in state.message
+
+
+
 

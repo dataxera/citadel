@@ -20,7 +20,7 @@ from .base import run_async
 from .poll_coordinator import acquire_poll_lock, release_poll_lock
 
 
-@app.task
+@app.task(acks_late=False, reject_on_worker_lost=False, max_retries=0, ignore_result=True)
 def poll_all_platforms():
     """Discovers all platform services and triggers polling tasks."""
     logger.info("Starting polling of all platforms")
@@ -64,10 +64,14 @@ async def _trigger_service_polling(svc_cls: Type[PlatformService]):
                     should_poll = False
 
             if should_poll:
-                poll_platform_status.apply_async(args=[svc_cls.__name__, platform.id], expires=settings.status_polling_expiry)
+                poll_platform_status.apply_async(
+                    args=[svc_cls.__name__, platform.id],
+                    expires=min(settings.status_polling_expiry, 60),
+                    retry=False,
+                )
 
 
-@app.task
+@app.task(acks_late=False, reject_on_worker_lost=False, max_retries=0, ignore_result=True)
 def poll_platform_status(service_class_name: str, platform_id: int):
     """Poll status for a specific platform instance."""
     logger.info(f"Polling status for {service_class_name} instance {platform_id}")

@@ -134,11 +134,11 @@ class HiveMetastorePlatformService(PlatformService[HiveMetastorePlatform]):
     async def template_vars(self, model: HiveMetastorePlatform) -> dict:
         vars = model.model_dump()
         resolved_img, resolved_tag = await self.resolve_image(
-            model, "hive_metastore", "ghcr.io/kagesenshi/citadel/hive-metastore:4.2.0-rev.6"
+            model, "hive_metastore", "ghcr.io/dataxera/citadel/hive-metastore:4.2.0-rev.7"
         )
         vars["image"] = f"{resolved_img}:{resolved_tag}"
         chart_repo, chart_name, chart_version = await self.resolve_chart(
-            model, "hive_metastore", "main", "oci://ghcr.io/kagesenshi/citadel/charts/hive-metastore", "hive-metastore", "0.1.11"
+            model, "hive_metastore", "main", "ghcr.io/dataxera/citadel/charts", "hive-metastore", "0.1.12"
         )
         vars["chart_repo"] = chart_repo
         vars["chart_name"] = chart_name

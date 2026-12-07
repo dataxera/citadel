@@ -24,7 +24,7 @@ from .resiliency import (
 )
 
 
-@app.task
+@app.task(acks_late=False, reject_on_worker_lost=False, max_retries=0, ignore_result=True)
 def poll_all_k8s_clusters():
     """Poll all clusters for status"""
     logger.info("Starting polling of all k8s clusters")
@@ -42,10 +42,14 @@ async def _poll_all_k8s_clusters():
         clusters = await svc.all()
 
         for cluster in clusters:
-            poll_k8s_cluster_status.apply_async(args=[cluster.id], expires=settings.status_polling_expiry)
+            poll_k8s_cluster_status.apply_async(
+                args=[cluster.id],
+                expires=min(settings.status_polling_expiry, 60),
+                retry=False,
+            )
 
 
-@app.task
+@app.task(acks_late=False, reject_on_worker_lost=False, max_retries=0, ignore_result=True)
 def poll_k8s_cluster_status(k8s_cluster_id: int):
     """Poll status for a specific cluster instance."""
     logger.info(f"Polling status for k8s cluster {k8s_cluster_id}")
