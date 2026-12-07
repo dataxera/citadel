@@ -5,6 +5,10 @@ import pytest
 from fastapi.testclient import TestClient
 from unittest.mock import patch
 
+from citadel.fw.model import get_engine
+from citadel.service.k8s_cluster.model import K8sClusterStatus
+from sqlmodel.ext.asyncio.session import AsyncSession
+
 
 def test_create_project(client: TestClient, test_cluster: dict):
     response = client.post(
@@ -328,8 +332,20 @@ def test_project_excludes_envoy_nodeport_and_service_type(client: TestClient, te
         assert "envoy_gateway_service_type" not in widgets
 
 
-def test_create_project_triggers_sync_integrations(client: TestClient, test_cluster: dict):
-    """Creating a project automatically triggers sync_project_integrations_task."""
+@pytest.mark.asyncio
+async def test_create_project_triggers_sync_integrations(client: TestClient, test_cluster: dict):
+    """Creating a project automatically triggers sync_project_integrations_task when cluster sync is ok."""
+    engine = get_engine()
+    async with AsyncSession(engine) as session:
+        session.add(
+            K8sClusterStatus(
+                k8s_cluster_id=test_cluster["id"],
+                status="online",
+                sync_state={"status": "completed"},
+            )
+        )
+        await session.commit()
+
     with patch(
         "citadel.tasks.project_tasks.sync_project_integrations_task.delay"
     ) as mock_delay:
@@ -345,6 +361,26 @@ def test_create_project_triggers_sync_integrations(client: TestClient, test_clus
         assert resp.status_code == 200
         project_id = resp.json()["data"]["id"]
         mock_delay.assert_called_once_with(project_id)
+
+
+def test_create_project_does_not_trigger_sync_when_cluster_not_synced(
+    client: TestClient, test_cluster: dict
+):
+    """Creating a project must not trigger sync_project_integrations_task if cluster is not synced."""
+    with patch(
+        "citadel.tasks.project_tasks.sync_project_integrations_task.delay"
+    ) as mock_delay:
+        resp = client.post(
+            "/api/v1/projects",
+            json={
+                "name": "unsynced-cluster-proj",
+                "title": "Unsynced Cluster Project",
+                "k8s_cluster_id": test_cluster["id"],
+                "ingress_domain": "unsynced.example.com",
+            },
+        )
+        assert resp.status_code == 200
+        mock_delay.assert_not_called()
 
 
 def test_create_project_validation_failure_does_not_trigger_sync(client: TestClient):

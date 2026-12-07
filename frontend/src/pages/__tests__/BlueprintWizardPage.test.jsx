@@ -814,5 +814,103 @@ describe('BlueprintWizardPage', () => {
             expect(document.getElementById('wizard-target-cluster-offline-alert')).toBeInTheDocument();
         });
         expect(document.getElementById('wizard-next-step2')).toBeDisabled();
+        expect(mockExecuteClusterAction).not.toHaveBeenCalled();
+        expect(mockExecuteProjectAction).not.toHaveBeenCalled();
+    });
+
+    it('auto-triggers cluster sync first and only triggers project sync once cluster sync is ok', async () => {
+        mockClusters = [{ id: 1, title: 'Prod Cluster', type: 'remote' }];
+        mockHookProjects = [{ id: 3, title: 'Analytics', name: 'analytics', k8s_cluster_id: 1, ingress_domain: 'apps.example.com' }];
+        mockGetClusterState.mockResolvedValue({
+            status: 'online',
+            argocd_installed: false,
+            integrations_status: {
+                argocd: { status: 'offline' },
+            },
+        });
+        mockGetProjectState.mockResolvedValue({
+            cluster: { status: 'online' },
+            integrations_status: {
+                namespace: { status: 'offline' },
+                argocd_project: { status: 'offline' },
+                self_signed_issuer: { status: 'offline' },
+                trusted_certs: { status: 'offline' },
+                container_registries: { status: 'offline' },
+                envoy_gateway: { status: 'offline' },
+                wildcard_certificate: { status: 'offline' },
+                citadel_project_integrations: { status: 'offline' },
+            },
+            ingress_ports: [],
+        });
+
+        render(
+            <MemoryRouter>
+                <BlueprintWizardPage />
+            </MemoryRouter>
+        );
+
+        await waitFor(() => {
+            expect(screen.getByText('Managed PostgreSQL')).toBeInTheDocument();
+        });
+
+        // Cluster sync should be triggered first; project sync must NOT be triggered yet
+        mockGetClusterState.mockResolvedValueOnce({
+            status: 'online',
+            argocd_installed: false,
+            integrations_status: {
+                argocd: { status: 'offline' },
+            },
+        });
+        fireEvent.click(screen.getByRole('button', { name: /Next: Target Project/i }));
+
+        await waitFor(() => {
+            expect(mockExecuteClusterAction).toHaveBeenCalledWith('1', 'sync_core_integrations');
+        });
+        expect(mockExecuteProjectAction).not.toHaveBeenCalled();
+
+        // Once cluster sync completes ok, project integration sync should auto-trigger
+        mockGetClusterState.mockResolvedValue(SYNCED_CLUSTER_STATE);
+        fireEvent.click(document.getElementById('wizard-target-cluster-sync-btn'));
+
+        await waitFor(() => {
+            expect(mockExecuteProjectAction).toHaveBeenCalledWith('3', 'sync_project_integrations');
+        });
+    });
+
+    it('does not auto-trigger project sync when cluster sync has errors', async () => {
+        mockClusters = [{ id: 1, title: 'Prod Cluster', type: 'remote' }];
+        mockHookProjects = [{ id: 3, title: 'Analytics', name: 'analytics', k8s_cluster_id: 1, ingress_domain: 'apps.example.com' }];
+        mockGetClusterState.mockResolvedValue({
+            status: 'online',
+            sync_state: { status: 'error', total: 1, completed: 0, tasks: {} },
+            integrations_status: {
+                argocd: { status: 'error' },
+            },
+        });
+        mockGetProjectState.mockResolvedValue({
+            cluster: { status: 'online' },
+            integrations_status: {
+                namespace: { status: 'offline' },
+            },
+            ingress_ports: [],
+        });
+
+        render(
+            <MemoryRouter>
+                <BlueprintWizardPage />
+            </MemoryRouter>
+        );
+
+        await waitFor(() => {
+            expect(screen.getByText('Managed PostgreSQL')).toBeInTheDocument();
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: /Next: Target Project/i }));
+
+        await waitFor(() => {
+            expect(screen.getByText('Cluster Core Integrations Need Sync')).toBeInTheDocument();
+        });
+        expect(mockExecuteClusterAction).not.toHaveBeenCalled();
+        expect(mockExecuteProjectAction).not.toHaveBeenCalled();
     });
 });

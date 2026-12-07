@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 SPDX-License-Identifier: AGPLv3+
 */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
 import {
     AlertCircle,
@@ -29,6 +29,8 @@ import { useGitRepos, useK8sClusters, useLdapConfigs, useProjects, useS3Storages
 import { useVisibilityPolling } from '../../hooks/useStatePolling';
 import { useNotification } from '../../providers/NotificationProvider';
 import { cn } from '../../utils/cn';
+import { clusterNeedsIntegrationSync } from '../k8s_clusters/coreIntegrations';
+import { projectNeedsIntegrationSync } from '../projects/projectIntegrations';
 import GitRepoSetupStep from './GitRepoSetupStep';
 import ProjectSetupStep from './ProjectSetupStep';
 import ResourceAllocationTable from './ResourceAllocationTable';
@@ -237,6 +239,16 @@ const BlueprintWizardPage = () => {
     const selectedGitRepo = gitRepos.find((r) => String(r.id) === String(selectedGitRepoId)) || null;
     const targetProject = projects.find((p) => String(p.id) === String(targetProjectId)) || null;
     const targetClusterId = targetProject?.k8s_cluster_id ? String(targetProject.k8s_cluster_id) : '';
+    const targetClusterState = targetClusterId ? (clusterStatesById[targetClusterId] || null) : null;
+    const isTargetClusterReady = Boolean(
+        targetClusterState &&
+        targetClusterState.status === 'online' &&
+        targetClusterState.sync_state?.status !== 'in_progress' &&
+        !syncingCluster &&
+        !clusterNeedsIntegrationSync(targetClusterState)
+    );
+    const autoTriggeredClusterSyncRef = useRef(new Set());
+    const autoTriggeredProjectSyncRef = useRef(new Set());
     const isNameValid = /^[a-z0-9][a-z0-9-]{0,20}$/.test(namePrefix.trim().toLowerCase());
 
     const updateStepOverride = useCallback((stepKey, field, value) => {
@@ -344,12 +356,12 @@ const BlueprintWizardPage = () => {
         Boolean(activeStep.key === 'project' && targetProjectId && getProjectState)
     );
 
-    const handleSyncCluster = async (clusterIdOverride) => {
+    const handleSyncCluster = useCallback(async (clusterIdOverride) => {
         const clusterId =
             typeof clusterIdOverride === 'string' || typeof clusterIdOverride === 'number'
                 ? String(clusterIdOverride)
                 : selectedClusterId;
-        if (!clusterId) return;
+        if (!clusterId || !executeClusterAction) return;
         setSyncingCluster(true);
         try {
             await executeClusterAction(clusterId, 'sync_core_integrations');
@@ -361,7 +373,7 @@ const BlueprintWizardPage = () => {
         } finally {
             setSyncingCluster(false);
         }
-    };
+    }, [selectedClusterId, executeClusterAction, showSuccess, showError, pollClusterState]);
 
     const handleResumeClusterSync = async (clusterIdOverride) => {
         const clusterId =
@@ -382,8 +394,8 @@ const BlueprintWizardPage = () => {
         }
     };
 
-    const handleSyncProject = async () => {
-        if (!targetProjectId) return;
+    const handleSyncProject = useCallback(async () => {
+        if (!targetProjectId || !executeProjectAction) return;
         setSyncingProject(true);
         try {
             await executeProjectAction(targetProjectId, 'sync_project_integrations');
@@ -395,7 +407,71 @@ const BlueprintWizardPage = () => {
         } finally {
             setSyncingProject(false);
         }
-    };
+    }, [targetProjectId, executeProjectAction, showSuccess, showError, pollSelectedProjectState]);
+
+    useEffect(() => {
+        if (activeStep.key !== 'project') return;
+
+        const candidateClusterId = createStage === 'cluster' ? selectedClusterId : targetClusterId;
+        if (!candidateClusterId) return;
+
+        const candidateState = clusterStatesById[String(candidateClusterId)] || null;
+        if (!candidateState || candidateState.status !== 'online') return;
+
+        const syncStatus = candidateState.sync_state?.status;
+        if (
+            syncingCluster ||
+            syncStatus === 'in_progress' ||
+            syncStatus === 'error' ||
+            syncStatus === 'completed_with_errors'
+        ) {
+            return;
+        }
+
+        if (
+            clusterNeedsIntegrationSync(candidateState) &&
+            !autoTriggeredClusterSyncRef.current.has(String(candidateClusterId))
+        ) {
+            autoTriggeredClusterSyncRef.current.add(String(candidateClusterId));
+            handleSyncCluster(candidateClusterId);
+        }
+    }, [
+        activeStep.key,
+        createStage,
+        selectedClusterId,
+        targetClusterId,
+        clusterStatesById,
+        syncingCluster,
+        handleSyncCluster,
+    ]);
+
+    useEffect(() => {
+        if (activeStep.key !== 'project' || !targetProject || !targetProjectId) return;
+        if (!isTargetClusterReady) return;
+        if (!targetProject.ingress_domain?.trim()) return;
+        if (!projectState) return;
+
+        const syncStatus = projectState.sync_state?.status;
+        if (syncingProject || syncStatus === 'in_progress' || syncStatus === 'error') {
+            return;
+        }
+
+        if (
+            projectNeedsIntegrationSync(targetProject, projectState) &&
+            !autoTriggeredProjectSyncRef.current.has(String(targetProjectId))
+        ) {
+            autoTriggeredProjectSyncRef.current.add(String(targetProjectId));
+            handleSyncProject();
+        }
+    }, [
+        activeStep.key,
+        targetProject,
+        targetProjectId,
+        isTargetClusterReady,
+        projectState,
+        syncingProject,
+        handleSyncProject,
+    ]);
 
     const handleResumeProjectSync = async () => {
         if (!targetProjectId) return;
@@ -417,9 +493,14 @@ const BlueprintWizardPage = () => {
         setSavingIngressDomain(true);
         try {
             await updateProject(targetProjectId, { ingress_domain: ingressDomain });
-            await executeProjectAction(targetProjectId, 'sync_project_integrations');
+            if (isTargetClusterReady) {
+                await executeProjectAction(targetProjectId, 'sync_project_integrations');
+                autoTriggeredProjectSyncRef.current.add(String(targetProjectId));
+                showSuccess('Ingress domain saved and project sync triggered');
+            } else {
+                showSuccess('Ingress domain saved. Sync cluster core integrations first.');
+            }
             await refreshAllProjects();
-            showSuccess('Ingress domain saved and project sync triggered');
             pollSelectedProjectState();
         } catch (err) {
             console.error(err);

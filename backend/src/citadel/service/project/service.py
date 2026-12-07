@@ -12,6 +12,7 @@ from citadel.fw.exc import FieldValidationError, ModelValidationError
 from citadel.fw.model import ts_now
 from citadel.service import Service, after_create, before_create, before_delete, before_update
 from citadel.service.container_registry.model import ContainerRegistry
+from citadel.service.k8s_cluster.actions import CORE_INTEGRATIONS
 from citadel.service.k8s_cluster.model import K8sCluster, K8sClusterStatus
 from citadel.service.stack.model import Stack
 from citadel.service.trusted_certs.model import TrustedCert
@@ -153,12 +154,34 @@ class ProjectService(Service[Project]):
 
     @after_create()
     async def _sync_integrations_on_create(self, model: Project):
-        """Trigger project integrations sync automatically when a project is created."""
-        if model.k8s_cluster_id:
-            # Import inside hook to avoid circular import with citadel.tasks.project_tasks
-            from citadel.tasks.project_tasks import sync_project_integrations_task
+        """Trigger project integrations sync on create only when the bound cluster is online and synced."""
+        if not model.k8s_cluster_id:
+            return
+        cluster_status = (
+            await self.session.exec(
+                select(K8sClusterStatus).where(
+                    K8sClusterStatus.k8s_cluster_id == model.k8s_cluster_id
+                )
+            )
+        ).first()
+        if not cluster_status or cluster_status.status != "online":
+            return
+        sync_status = (
+            cluster_status.sync_state.get("status")
+            if isinstance(cluster_status.sync_state, dict)
+            else None
+        )
+        if sync_status in ("in_progress", "error", "completed_with_errors"):
+            return
+        if sync_status != "completed" and not all(
+            getattr(cluster_status, installed_attr, False)
+            for _, _, installed_attr in CORE_INTEGRATIONS
+        ):
+            return
+        # Import inside hook to avoid circular import with citadel.tasks.project_tasks
+        from citadel.tasks.project_tasks import sync_project_integrations_task
 
-            sync_project_integrations_task.delay(model.id)
+        sync_project_integrations_task.delay(model.id)
 
     @before_update
     async def _handle_namespace_update(self, model: Project, data: Project):
