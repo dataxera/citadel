@@ -40,15 +40,18 @@ const NAV_ITEMS = [
     { name: 'Quickstart Wizard', to: '/getting-started', icon: Rocket },
 ];
 
-const ADMIN_ITEMS = [
-    { name: 'LDAP Configs', to: '/ldap-configs', icon: ShieldCheck },
-    { name: 'SMTP Configs', to: '/smtp-configs', icon: Mail },
-    { name: 'Stacks', to: '/stacks', icon: Layers },
+const INTEGRATION_ITEMS = [
     { name: 'S3 Storages', to: '/s3-storages', icon: HardDrive },
-    { name: 'SSH Keys', to: '/ssh-keys', icon: Key },
     { name: 'Git Repositories', to: '/git-repos', icon: GitBranch },
     { name: 'Container Registry', to: '/container-registries', icon: Layers },
+    { name: 'LDAP Configs', to: '/ldap-configs', icon: ShieldCheck },
+    { name: 'SMTP Configs', to: '/smtp-configs', icon: Mail },
+    { name: 'SSH Keys', to: '/ssh-keys', icon: Key },
     { name: 'Trusted Certificates', to: '/trusted-certs', icon: ShieldCheck },
+];
+
+const ADMIN_ITEMS = [
+    { name: 'Stacks', to: '/stacks', icon: Layers },
 ];
 
 const SUPERADMIN_ITEMS = [
@@ -118,6 +121,7 @@ const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, isMobileOpen = false, o
         { title: 'Environment', items: ENVIRONMENT_ITEMS },
         { title: 'Data Sources', items: DATA_SOURCE_ITEMS },
         { title: 'Infrastructure', items: INFRA_ITEMS },
+        { title: 'Integrations', items: INTEGRATION_ITEMS },
         { title: 'Administration', items: adminAndSuperadminItems },
     ]), [adminAndSuperadminItems]);
 
