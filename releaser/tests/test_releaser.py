@@ -128,7 +128,7 @@ class TestCLISeparateAndFullSteps:
                     "1.2.3",
                     "--chart-version",
                     "1.2.3",
-                    "--next-version",
+                    "--next-image-version",
                     "1.2.4-alpha",
                 ],
             )
@@ -216,7 +216,7 @@ class TestCitadelChartPackagingAndPush:
             yes=True,
             force=True,
             chart_version="0.2.0",
-            next_version="0.2.3-alpha",
+            next_image_version="0.2.3-alpha",
             next_chart_version="0.2.1-alpha",
         )
         monkeypatch.setattr(releaser, "git_ops", lambda **kw: None)
@@ -298,7 +298,7 @@ class TestCitadelPyprojectUpdate:
                     "1.2.3",
                     "--chart-version",
                     "1.2.3",
-                    "--next-version",
+                    "--next-image-version",
                     "1.2.4-alpha",
                 ],
             )
@@ -323,7 +323,7 @@ class TestCitadelPyprojectUpdate:
                     "citadel",
                     "post",
                     "1.2.3",
-                    "--next-version",
+                    "--next-image-version",
                     "1.3.0-rc1",
                 ],
             )
@@ -338,3 +338,67 @@ class TestCitadelPyprojectUpdate:
                 ],
                 message="bump version to 1.3.0-rc1",
             )
+
+
+class TestImageVersionAndNextImageVersion:
+    """Tests for --image-version with --release-image and --next-image-version."""
+
+    def test_project_integrations_release_image_with_image_version(self):
+        runner = CliRunner()
+        with patch(
+            "dxc_releaser.base.subprocess.run",
+            return_value=_completed(0, stdout=""),
+        ):
+            result = runner.invoke(
+                cli,
+                [
+                    "--dry-run",
+                    "-y",
+                    "project-integrations",
+                    "full",
+                    "--release-image",
+                    "--image-version",
+                    "0.1.9",
+                    "--chart-version",
+                    "0.1.10",
+                    "--next-image-version",
+                    "0.1.10-alpha",
+                    "--next-chart-version",
+                    "0.1.11-alpha",
+                ],
+            )
+            assert result.exit_code == 0, result.output
+            assert "Preparing citadel-project-integrations release 0.1.10 (probe image: 0.1.9)" in result.output
+            assert "Pushing citadel-probe container images for version 0.1.9" in result.output
+            assert "Starting next citadel-probe development cycle 0.1.10-alpha" in result.output
+
+    def test_image_version_without_release_image_errors(self):
+        runner = CliRunner()
+        res_unset = runner.invoke(
+            cli,
+            [
+                "--dry-run",
+                "-y",
+                "project-integrations",
+                "prep",
+                "--image-version",
+                "0.1.9",
+            ],
+        )
+        assert res_unset.exit_code != 0
+        assert "--image-version requires --release-image" in res_unset.output
+
+        res_disabled = runner.invoke(
+            cli,
+            [
+                "--dry-run",
+                "-y",
+                "project-integrations",
+                "prep",
+                "--no-release-image",
+                "--image-version",
+                "0.1.9",
+            ],
+        )
+        assert res_disabled.exit_code != 0
+        assert "--image-version requires --release-image" in res_disabled.output

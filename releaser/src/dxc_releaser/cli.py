@@ -99,8 +99,9 @@ def _common_release_options(func):
     """Attach common automation options to release subcommands."""
     options = [
         click.argument("version", required=False),
+        click.option("--image-version", default=None, help="Container image version to release (requires --release-image)"),
         click.option("--chart-version", default=None, help="Chart version to release"),
-        click.option("--next-version", default=None, help="Next app development version"),
+        click.option("--next-image-version", default=None, help="Next image development version"),
         click.option("--next-chart-version", default=None, help="Next chart development version"),
         click.option(
             "--release-image/--no-release-image",
@@ -121,13 +122,21 @@ def _common_release_options(func):
 def _build_releaser(
     ctx,
     releaser_class,
+    image_version=None,
     chart_version=None,
-    next_version=None,
+    next_image_version=None,
     next_chart_version=None,
     release_image=None,
     skip_next_dev=False,
 ):
     """Instantiate a releaser class with context and command-level options."""
+    if image_version is not None:
+        if releaser_class is CitadelReleaser:
+            if release_image is False:
+                raise click.UsageError("--image-version cannot be used with --no-release-image")
+        elif release_image is not True:
+            raise click.UsageError("--image-version requires --release-image")
+
     return releaser_class(
         dry_run=ctx.obj["dry_run"],
         registry=ctx.obj["registry"],
@@ -135,8 +144,9 @@ def _build_releaser(
         yes=ctx.obj.get("yes", False),
         auto_tag_and_push=ctx.obj.get("auto_tag_and_push", False),
         force=ctx.obj.get("force", False),
+        image_version=image_version,
         chart_version=chart_version,
-        next_version=next_version,
+        next_image_version=next_image_version,
         next_chart_version=next_chart_version,
         release_image=release_image,
         skip_next_dev=skip_next_dev,
@@ -149,13 +159,14 @@ def create_command(group, releaser_class):
     @group.command()
     @_common_release_options
     @click.pass_context
-    def prep(ctx, version, chart_version, next_version, next_chart_version, release_image, skip_next_dev):
+    def prep(ctx, version, image_version, chart_version, next_image_version, next_chart_version, release_image, skip_next_dev):
         """Prepare release (update versions, build, package)"""
         releaser = _build_releaser(
             ctx,
             releaser_class,
+            image_version=image_version,
             chart_version=chart_version,
-            next_version=next_version,
+            next_image_version=next_image_version,
             next_chart_version=next_chart_version,
             release_image=release_image,
             skip_next_dev=skip_next_dev,
@@ -165,13 +176,14 @@ def create_command(group, releaser_class):
     @group.command()
     @_common_release_options
     @click.pass_context
-    def push(ctx, version, chart_version, next_version, next_chart_version, release_image, skip_next_dev):
+    def push(ctx, version, image_version, chart_version, next_image_version, next_chart_version, release_image, skip_next_dev):
         """Push release (docker images, helm package)"""
         releaser = _build_releaser(
             ctx,
             releaser_class,
+            image_version=image_version,
             chart_version=chart_version,
-            next_version=next_version,
+            next_image_version=next_image_version,
             next_chart_version=next_chart_version,
             release_image=release_image,
             skip_next_dev=skip_next_dev,
@@ -181,13 +193,14 @@ def create_command(group, releaser_class):
     @group.command()
     @_common_release_options
     @click.pass_context
-    def post(ctx, version, chart_version, next_version, next_chart_version, release_image, skip_next_dev):
+    def post(ctx, version, image_version, chart_version, next_image_version, next_chart_version, release_image, skip_next_dev):
         """Post-release actions (version bump, git ops)"""
         releaser = _build_releaser(
             ctx,
             releaser_class,
+            image_version=image_version,
             chart_version=chart_version,
-            next_version=next_version,
+            next_image_version=next_image_version,
             next_chart_version=next_chart_version,
             release_image=release_image,
             skip_next_dev=skip_next_dev,
@@ -197,13 +210,14 @@ def create_command(group, releaser_class):
     @group.command()
     @_common_release_options
     @click.pass_context
-    def full(ctx, version, chart_version, next_version, next_chart_version, release_image, skip_next_dev):
+    def full(ctx, version, image_version, chart_version, next_image_version, next_chart_version, release_image, skip_next_dev):
         """Full release cycle (prep -> push -> post)"""
         releaser = _build_releaser(
             ctx,
             releaser_class,
+            image_version=image_version,
             chart_version=chart_version,
-            next_version=next_version,
+            next_image_version=next_image_version,
             next_chart_version=next_chart_version,
             release_image=release_image,
             skip_next_dev=skip_next_dev,

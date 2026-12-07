@@ -87,7 +87,7 @@ class CustomAppReleaser(BaseReleaser):
         next_chart_version = self.prompt(
             f"Enter next chart development version [{recommended_next_chart}]: ",
             default=recommended_next_chart,
-            override=self.next_chart_version or self.next_version,
+            override=self.next_chart_version or self.next_image_version,
         )
         print(f"Starting next chart development cycle {next_chart_version} ...")
         self.update_chart(CHART_FILE, version=next_chart_version)

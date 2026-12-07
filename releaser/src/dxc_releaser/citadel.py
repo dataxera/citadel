@@ -26,7 +26,8 @@ class CitadelReleaser(BaseReleaser):
         if not version:
             version = self.prompt(
                 f"Enter app version to release [{recommended_app_version}]: ",
-                default=recommended_app_version
+                default=recommended_app_version,
+                override=self.image_version,
             )
 
         current_chart_version = self.get_chart_version(CHART_FILE)
@@ -73,7 +74,7 @@ class CitadelReleaser(BaseReleaser):
     def push(self, version=None):
         """Push release: push docker images, push helm package."""
         if not version:
-            version = self.get_version(VERSION_FILE)
+            version = self.image_version or self.get_version(VERSION_FILE)
 
         print(f"Pushing Citadel container images for version {version} ...")
         self.run_command(["docker", "push", f"{self.registry}/{IMAGE_NAME}:{version}"])
@@ -95,7 +96,7 @@ class CitadelReleaser(BaseReleaser):
             allowed_files=[VERSION_FILE, CHART_FILE, CHANGELOG_FILE, BACKEND_PYPROJECT_FILE]
         )
         if not version:
-            version = self.get_version(VERSION_FILE)
+            version = self.image_version or self.get_version(VERSION_FILE)
 
         # 1. Commit and tag the release first
         # These files should have been updated in 'prep' to the release version
@@ -118,7 +119,7 @@ class CitadelReleaser(BaseReleaser):
         next_version = self.prompt(
             f"Enter next development version [{recommended_next}]: ",
             default=recommended_next,
-            override=self.next_version,
+            override=self.next_image_version,
         )
 
         current_chart_version = self.get_chart_version(CHART_FILE)

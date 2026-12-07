@@ -20,7 +20,8 @@ class BaseReleaser:
         auto_tag_and_push=False,
         force=False,
         chart_version=None,
-        next_version=None,
+        image_version=None,
+        next_image_version=None,
         next_chart_version=None,
         release_image=None,
         skip_next_dev=False,
@@ -33,7 +34,8 @@ class BaseReleaser:
         self.auto_tag_and_push = auto_tag_and_push
         self.force = force
         self.chart_version = chart_version
-        self.next_version = next_version
+        self.image_version = image_version
+        self.next_image_version = next_image_version
         self.next_chart_version = next_chart_version
         self.release_image = release_image
         self.skip_next_dev = skip_next_dev

@@ -37,6 +37,7 @@ class ProjectIntegrationsReleaser(BaseReleaser):
                 version = self.prompt(
                     f"Enter citadel-probe version to release [{recommended_app_version}]: ",
                     default=recommended_app_version,
+                    override=self.image_version,
                 )
             self.set_version(VERSION_FILE, version)
         else:
@@ -93,7 +94,7 @@ class ProjectIntegrationsReleaser(BaseReleaser):
     def push(self, version=None):
         """Push release: push citadel-probe docker images and citadel-project-integrations helm package."""
         if not version:
-            version = self.get_version(VERSION_FILE)
+            version = self.image_version or self.get_version(VERSION_FILE)
 
         if self.skip_next_dev:
             print("Skipping next development cycle bump (--skip-next-dev).")
@@ -128,7 +129,7 @@ class ProjectIntegrationsReleaser(BaseReleaser):
             allowed_files=[VERSION_FILE, CHART_FILE, RELEASED_VERSION_FILE, VALUES_FILE]
         )
         if not version:
-            version = self.get_version(VERSION_FILE)
+            version = self.image_version or self.get_version(VERSION_FILE)
 
         current_chart_version = self.release_chart_version or self.get_chart_version(
             CHART_FILE
@@ -161,7 +162,7 @@ class ProjectIntegrationsReleaser(BaseReleaser):
             next_app_version = self.prompt(
                 f"Enter next citadel-probe development version [{recommended_next_image}]: ",
                 default=recommended_next_image,
-                override=self.next_version,
+                override=self.next_image_version,
             )
 
             print(f"Starting next citadel-probe development cycle {next_app_version} ...")

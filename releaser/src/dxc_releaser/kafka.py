@@ -34,7 +34,8 @@ class KafkaReleaser(BaseReleaser):
             if not version:
                 version = self.prompt(
                     f"Enter app version to release [{recommended_app_version}]: ",
-                    default=recommended_app_version
+                    default=recommended_app_version,
+                    override=self.image_version,
                 )
             self.set_version(VERSION_FILE, version)
         else:
@@ -95,7 +96,7 @@ class KafkaReleaser(BaseReleaser):
     def push(self, version=None):
         """Push release: push docker images, push helm package."""
         if not version:
-            version = self.get_version(VERSION_FILE)
+            version = self.image_version or self.get_version(VERSION_FILE)
 
         new_image_released = self.new_image_released
         if new_image_released is None:
@@ -126,7 +127,7 @@ class KafkaReleaser(BaseReleaser):
             allowed_files=[VERSION_FILE, CHART_FILE, RELEASED_VERSION_FILE, "charts/kafka/values.yaml"]
         )
         if not version:
-            version = self.get_version(VERSION_FILE)
+            version = self.image_version or self.get_version(VERSION_FILE)
 
         # 1. Commit and tag the release first
         # Tag follows chart version
@@ -163,7 +164,7 @@ class KafkaReleaser(BaseReleaser):
             next_app_version = self.prompt(
                 f"Enter next app development version [{recommended_next_image}]: ",
                 default=recommended_next_image,
-                override=self.next_version,
+                override=self.next_image_version,
             )
 
             print(f"Starting next app development cycle {next_app_version} ...")
