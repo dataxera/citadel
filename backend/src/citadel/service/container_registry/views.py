@@ -8,6 +8,10 @@ from fastapi import Depends
 from citadel.fw.exc import FieldValidationError
 from citadel.fw.permission import require
 from citadel.crypto import decrypt_password
+from citadel.service.project.probe_client import (
+    probe_http,
+    resolve_project_cluster_namespace,
+)
 from .service import ContainerRegistryService
 from .permission import TestConnection
 
@@ -17,6 +21,7 @@ class TestConnectionRequest(BaseModel):
     username: Optional[str] = None
     password: Optional[str] = None
     registry_id: Optional[int] = None
+    probe_project_id: Optional[int] = None
 
 
 async def run_oci_login_check(
@@ -147,6 +152,23 @@ async def test_connection(
             field_location=["password"],
             message="Password/Token is required"
         )
+
+    if data.probe_project_id is not None:
+        target_url = url if url.startswith(("http://", "https://")) else f"https://{url}"
+        v2_url = target_url.rstrip("/") + "/v2/"
+        cluster, namespace = await resolve_project_cluster_namespace(
+            svc.session, data.probe_project_id
+        )
+        probe_resp = await probe_http(
+            cluster,
+            namespace,
+            {"url": v2_url, "verify_ssl": True},
+        )
+        if probe_resp.get("status") != "success":
+            raise FieldValidationError(
+                message=probe_resp.get("message") or "In-cluster registry probe failed"
+            )
+        return probe_resp
 
     try:
         success, msg = await run_oci_login_check(

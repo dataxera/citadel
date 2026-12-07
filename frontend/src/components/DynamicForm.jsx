@@ -726,29 +726,30 @@ const DynamicForm = ({
                 </div>
             )}
 
-            <div className={cn(
-                "flex items-center gap-4 pt-4 mt-5 border-t border-slate-200 dark:border-slate-800",
-                mode === 'create'
-                    ? "sticky bottom-0 z-10 pb-3 bg-white dark:bg-[#0c0e12]"
-                    : "pb-1 bg-transparent"
-            )}>
-                <button
-                    type="submit"
-                    disabled={saving}
-                    className="dxc-btn-primary flex-1 py-3"
-                >
-                    {saving ? <RefreshCcw size={16} className="animate-spin" /> : <Save size={16} />}
-                    {saving ? 'Saving Changes...' : (mode === 'create' ? 'Create Resource' : 'Save Changes')}
-                </button>
-                {renderExtraActions && renderExtraActions(formData)}
-                {onCancel && (
+            <div className="pt-4 mt-5 border-t border-slate-200 dark:border-slate-800 space-y-3 pb-1 bg-transparent">
+                <div className="flex items-center gap-4">
                     <button
-                        type="button"
-                        onClick={onCancel}
-                        className="dxc-btn-secondary px-6 py-3"
+                        type="submit"
+                        disabled={saving}
+                        className="dxc-btn-primary flex-1 py-3"
                     >
-                        <X size={16} /> Cancel
+                        {saving ? <RefreshCcw size={16} className="animate-spin" /> : <Save size={16} />}
+                        {saving ? 'Saving Changes...' : (mode === 'create' ? 'Create Resource' : 'Save Changes')}
                     </button>
+                    {onCancel && (
+                        <button
+                            type="button"
+                            onClick={onCancel}
+                            className="dxc-btn-secondary px-6 py-3"
+                        >
+                            <X size={16} /> Cancel
+                        </button>
+                    )}
+                </div>
+                {renderExtraActions && (
+                    <div className="dxc-form-extra-actions flex flex-wrap items-center justify-end gap-3">
+                        {renderExtraActions(formData)}
+                    </div>
                 )}
             </div>
         </form >

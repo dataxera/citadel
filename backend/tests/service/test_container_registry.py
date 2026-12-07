@@ -88,3 +88,60 @@ async def test_container_registry_test_connection_failure(mock_get, client: Test
     )
     assert resp.status_code == 422, resp.text
     assert resp.json()["type"] == "validation_error"
+
+
+@pytest.mark.asyncio
+async def test_container_registry_test_connection_routes_through_project_probe(
+    client: TestClient, test_project
+):
+    """Test ContainerRegistry _test-connection delegates to citadel-probe when probe_project_id is provided."""
+    mock_resp = {
+        "status": "success",
+        "message": "HTTP probe to 'https://registry.internal/v2/' returned 401",
+        "latency_ms": 11,
+    }
+    with patch(
+        "citadel.service.container_registry.views.probe_http",
+        new_callable=AsyncMock,
+        return_value=mock_resp,
+    ) as mock_probe:
+        resp = client.post(
+            "/api/v1/container_registries/_test-connection",
+            json={
+                "url": "registry.internal",
+                "username": "user",
+                "password": "pass",
+                "probe_project_id": test_project["id"],
+            },
+            headers={"X-Project-ID": str(test_project["id"])},
+        )
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["status"] == "success"
+    mock_probe.assert_awaited_once()
+    assert mock_probe.call_args[0][2]["url"] == "https://registry.internal/v2/"
+
+
+@pytest.mark.asyncio
+async def test_container_registry_test_connection_probe_failure(
+    client: TestClient, test_project
+):
+    """Test ContainerRegistry _test-connection returns 422 when in-cluster probe fails."""
+    with patch(
+        "citadel.service.container_registry.views.probe_http",
+        new_callable=AsyncMock,
+        return_value={"status": "error", "message": "DNS lookup failed", "latency_ms": 4},
+    ):
+        resp = client.post(
+            "/api/v1/container_registries/_test-connection",
+            json={
+                "url": "https://registry.internal",
+                "username": "user",
+                "password": "pass",
+                "probe_project_id": test_project["id"],
+            },
+            headers={"X-Project-ID": str(test_project["id"])},
+        )
+
+    assert resp.status_code == 422, resp.text
+    assert "DNS lookup failed" in resp.text

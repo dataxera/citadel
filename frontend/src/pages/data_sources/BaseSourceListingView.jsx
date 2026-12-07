@@ -17,6 +17,7 @@ import { cn } from '../../utils/cn';
 import Modal from '../../components/Modal';
 import DynamicForm from '../../components/DynamicForm';
 import GenericListingView from '../../components/GenericListingView';
+import ProbeTestControls from '../../components/ProbeTestControls';
 
 const BaseSourceListingView = ({ 
     darkMode, 
@@ -34,6 +35,33 @@ const BaseSourceListingView = ({
     const [editItem, setEditItem] = useState(null);
     const [testingId, setTestingId] = useState(null);
     const [testResult, setTestResult] = useState(null);
+    const [modalTestResult, setModalTestResult] = useState(null);
+    const [testingConnection, setTestingConnection] = useState(false);
+
+    const runModalTestConnection = async (formData, probeProjectId = null) => {
+        setTestingConnection(true);
+        setModalTestResult(null);
+        try {
+            const payload = { ...formData };
+            if (probeProjectId) {
+                payload.probe_project_id = probeProjectId;
+            }
+            const result = editItem?.id
+                ? await testConnection(editItem.id, payload)
+                : await testConnection(payload);
+            setModalTestResult({
+                success: true,
+                message: result.message || 'Connection successful!',
+            });
+        } catch (err) {
+            setModalTestResult({
+                success: false,
+                message: err.response?.data?.detail?.msg || err.response?.data?.detail || err.message || 'Connection failed',
+            });
+        } finally {
+            setTestingConnection(false);
+        }
+    };
 
     const handleTest = async (e, id) => {
         e.stopPropagation();
@@ -115,6 +143,26 @@ const BaseSourceListingView = ({
                 createConfig={{
                     title: createTitle,
                     buttonText: createButtonText,
+                    onClose: () => setModalTestResult(null),
+                    renderExtraActions: (formData) => (
+                        <ProbeTestControls
+                            darkMode={darkMode}
+                            testingConnection={testingConnection}
+                            onTest={runModalTestConnection}
+                            formData={formData}
+                        />
+                    ),
+                    extraContent: modalTestResult && (
+                        <div className={cn(
+                            "p-4 rounded-xl border flex items-center gap-3 text-sm font-bold",
+                            modalTestResult.success
+                                ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-600"
+                                : "bg-rose-500/10 border-rose-500/20 text-rose-600"
+                        )}>
+                            {modalTestResult.success ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
+                            {modalTestResult.message}
+                        </div>
+                    ),
                 }}
                 searchPlaceholder={searchPlaceholder}
                 emptyState={{
@@ -132,23 +180,51 @@ const BaseSourceListingView = ({
 
             <Modal
                 isOpen={!!editItem}
-                onClose={() => setEditItem(null)}
+                onClose={() => {
+                    setEditItem(null);
+                    setModalTestResult(null);
+                }}
                 title={`Edit ${title}`}
                 darkMode={darkMode}
             >
-                {editItem && (
-                    <DynamicForm
-                        entityPath={entityPath}
-                        mode="edit"
-                        initialData={editItem}
-                        darkMode={darkMode}
-                        onSuccess={() => {
-                            setEditItem(null);
-                            fetchItems();
-                        }}
-                        onCancel={() => setEditItem(null)}
-                    />
-                )}
+                <div className="space-y-4">
+                    {modalTestResult && (
+                        <div className={cn(
+                            "p-4 rounded-xl border flex items-center gap-3 text-sm font-bold",
+                            modalTestResult.success
+                                ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-600"
+                                : "bg-rose-500/10 border-rose-500/20 text-rose-600"
+                        )}>
+                            {modalTestResult.success ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
+                            {modalTestResult.message}
+                        </div>
+                    )}
+                    {editItem && (
+                        <DynamicForm
+                            entityPath={entityPath}
+                            mode="edit"
+                            initialData={editItem}
+                            darkMode={darkMode}
+                            onSuccess={() => {
+                                setEditItem(null);
+                                setModalTestResult(null);
+                                fetchItems();
+                            }}
+                            onCancel={() => {
+                                setEditItem(null);
+                                setModalTestResult(null);
+                            }}
+                            renderExtraActions={(formData) => (
+                                <ProbeTestControls
+                                    darkMode={darkMode}
+                                    testingConnection={testingConnection}
+                                    onTest={runModalTestConnection}
+                                    formData={formData}
+                                />
+                            )}
+                        />
+                    )}
+                </div>
             </Modal>
         </>
     );

@@ -9,6 +9,11 @@ from sqlmodel import Field
 from fastapi import Depends
 from citadel.service import NamedBase
 from citadel.crypto import decrypt_password, EncryptionError
+from citadel.fw.exc import FieldValidationError
+from citadel.service.project.probe_client import (
+    probe_tcp,
+    resolve_project_cluster_namespace,
+)
 
 
 class DataSourceBase(NamedBase):
@@ -70,6 +75,50 @@ class TestConnectionRequest(BaseModel):
     auth_type: Optional[str] = None
     broker_type: Optional[str] = None
     bootstrap_servers: Optional[str] = None
+    probe_project_id: Optional[int] = None
+
+
+_DEFAULT_ENGINE_PORTS: dict[str, int] = {
+    "postgresql": 5432,
+    "mysql": 3306,
+    "mariadb": 3306,
+    "mssql": 1433,
+    "oracle": 1521,
+    "trino": 8080,
+    "mongodb": 27017,
+}
+
+
+async def _run_in_cluster_tcp_probe(
+    svc, config: dict[str, Any], probe_project_id: int
+) -> dict[str, Any]:
+    """Run an in-cluster TCP/TLS probe for a data source configuration."""
+    host = config.get("host")
+    if not host:
+        raise FieldValidationError(field_location=["host"], message="Host is required")
+    engine_name = (config.get("engine") or "").lower()
+    port = config.get("port") or _DEFAULT_ENGINE_PORTS.get(engine_name)
+    if not port:
+        raise FieldValidationError(field_location=["port"], message="Port is required")
+
+    cluster, namespace = await resolve_project_cluster_namespace(
+        svc.session, probe_project_id
+    )
+    probe_resp = await probe_tcp(
+        cluster,
+        namespace,
+        {
+            "host": host,
+            "port": int(port),
+            "tls": bool(config.get("enable_ssl", False)),
+            "verify_ssl": bool(config.get("verify_ssl", True)),
+        },
+    )
+    if probe_resp.get("status") != "success":
+        raise FieldValidationError(
+            message=probe_resp.get("message") or "In-cluster data source probe failed"
+        )
+    return probe_resp
 
 
 async def handle_test_connection(svc, model, data: Optional[TestConnectionRequest]):
@@ -81,6 +130,9 @@ async def handle_test_connection(svc, model, data: Optional[TestConnectionReques
         for k, v in overrides.items():
             if v is not None:
                 config[k] = v
+
+    if data and data.probe_project_id is not None:
+        return await _run_in_cluster_tcp_probe(svc, config, data.probe_project_id)
 
     # Decrypt password if it's from DB and hasn't been overridden
     is_using_stored_password = not data or data.password is None
@@ -95,4 +147,7 @@ async def handle_test_connection(svc, model, data: Optional[TestConnectionReques
 
 async def handle_test_connection_no_id(svc, data: TestConnectionRequest):
     """Helper for connection test without a saved record."""
-    return await svc.perform_test_connection(data.model_dump(exclude_unset=True))
+    config = data.model_dump(exclude_unset=True)
+    if data.probe_project_id is not None:
+        return await _run_in_cluster_tcp_probe(svc, config, data.probe_project_id)
+    return await svc.perform_test_connection(config)

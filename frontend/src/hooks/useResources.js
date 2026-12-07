@@ -147,8 +147,15 @@ const createGenericSourceHook = (endpoint) => {
             await fetchItems();
         }, [fetchItems]);
 
-        const testConnection = useCallback(async (id) => {
-            const response = await apiClient.post(`${endpoint}/${id}/_test-connection`);
+        const testConnection = useCallback(async (idOrPayload, payload = undefined) => {
+            if (typeof idOrPayload === 'object' && idOrPayload !== null) {
+                const response = await apiClient.post(`${endpoint}/_test-connection`, idOrPayload);
+                return response.data;
+            }
+            const response = await apiClient.post(
+                `${endpoint}/${idOrPayload}/_test-connection`,
+                payload ?? {},
+            );
             return response.data;
         }, []);
 

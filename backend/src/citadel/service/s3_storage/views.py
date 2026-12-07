@@ -13,6 +13,10 @@ from citadel.config import settings
 from citadel.crypto import decrypt_password, EncryptionError
 from citadel.fw.exc import FieldValidationError, CitadelError
 from citadel.fw.permission import require
+from citadel.service.project.probe_client import (
+    probe_http,
+    resolve_project_cluster_namespace,
+)
 from .service import S3StorageService, S3Storage
 from .permission import TestConnection, FsRead, FsWrite
 
@@ -73,6 +77,7 @@ class TestConnectionRequest(BaseModel):
     endpoint_url: Optional[str] = None
     verify_ssl: Optional[bool] = None
     storage_id: Optional[int] = None
+    probe_project_id: Optional[int] = None
 
 
 if settings.enable_test_views:
@@ -334,6 +339,22 @@ async def test_connection(
 
         if verify_ssl is None:
             verify_ssl = True
+
+        if data.probe_project_id is not None:
+            target_url = endpoint_url or f"https://s3.{region}.amazonaws.com"
+            cluster, namespace = await resolve_project_cluster_namespace(
+                svc.session, data.probe_project_id
+            )
+            probe_resp = await probe_http(
+                cluster,
+                namespace,
+                {"url": target_url, "verify_ssl": verify_ssl},
+            )
+            if probe_resp.get("status") != "success":
+                raise FieldValidationError(
+                    message=probe_resp.get("message") or "In-cluster S3 probe failed"
+                )
+            return probe_resp
 
         # Try to connect to S3 using boto3
         try:

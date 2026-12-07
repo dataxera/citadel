@@ -95,3 +95,82 @@ def test_git_repo_test_connection_failure(mock_subprocess, client: TestClient, t
     assert resp.status_code == 422, resp.text
     err = resp.json()
     assert err["type"] == "validation_error"
+
+
+def test_git_repo_test_connection_routes_through_project_probe_http(
+    client: TestClient, test_project
+):
+    """Test Git _test-connection delegates HTTP URLs to citadel-probe probe_http."""
+    mock_resp = {
+        "status": "success",
+        "message": "HTTP probe succeeded",
+        "latency_ms": 14,
+    }
+    with patch(
+        "citadel.service.git_repo.views.probe_http",
+        new_callable=AsyncMock,
+        return_value=mock_resp,
+    ) as mock_probe:
+        resp = client.post(
+            "/api/v1/git_repos/_test-connection",
+            json={
+                "url": "https://git.internal/org/repo.git",
+                "probe_project_id": test_project["id"],
+            },
+            headers={"X-Project-ID": str(test_project["id"])},
+        )
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["status"] == "success"
+    mock_probe.assert_awaited_once()
+    assert mock_probe.call_args[0][2]["url"] == "https://git.internal/org/repo.git"
+
+
+def test_git_repo_test_connection_routes_through_project_probe_ssh(
+    client: TestClient, test_project
+):
+    """Test Git _test-connection delegates SSH URLs to citadel-probe probe_tcp."""
+    mock_resp = {
+        "status": "success",
+        "message": "TCP connection to git.internal:22 succeeded",
+        "latency_ms": 9,
+    }
+    with patch(
+        "citadel.service.git_repo.views.probe_tcp",
+        new_callable=AsyncMock,
+        return_value=mock_resp,
+    ) as mock_probe:
+        resp = client.post(
+            "/api/v1/git_repos/_test-connection",
+            json={
+                "url": "git@git.internal:org/repo.git",
+                "probe_project_id": test_project["id"],
+            },
+            headers={"X-Project-ID": str(test_project["id"])},
+        )
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["status"] == "success"
+    mock_probe.assert_awaited_once()
+    assert mock_probe.call_args[0][2]["host"] == "git.internal"
+    assert mock_probe.call_args[0][2]["port"] == 22
+
+
+def test_git_repo_test_connection_probe_failure(client: TestClient, test_project):
+    """Test Git _test-connection returns 422 when in-cluster probe fails."""
+    with patch(
+        "citadel.service.git_repo.views.probe_http",
+        new_callable=AsyncMock,
+        return_value={"status": "error", "message": "Timeout", "latency_ms": 5000},
+    ):
+        resp = client.post(
+            "/api/v1/git_repos/_test-connection",
+            json={
+                "url": "https://git.internal/org/repo.git",
+                "probe_project_id": test_project["id"],
+            },
+            headers={"X-Project-ID": str(test_project["id"])},
+        )
+
+    assert resp.status_code == 422, resp.text
+    assert "Timeout" in resp.text

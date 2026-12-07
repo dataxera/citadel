@@ -5,11 +5,17 @@ import os
 import tempfile
 import asyncio
 from typing import Optional
+from urllib.parse import urlparse
 from pydantic import BaseModel
 from fastapi import Depends
 from citadel.fw.exc import FieldValidationError
 from citadel.fw.permission import require
 from citadel.crypto import decrypt_password
+from citadel.service.project.probe_client import (
+    probe_http,
+    probe_tcp,
+    resolve_project_cluster_namespace,
+)
 from .service import GitRepoService
 from .permission import TestConnection
 
@@ -20,6 +26,18 @@ class TestConnectionRequest(BaseModel):
     password: Optional[str] = None
     ssh_key_id: Optional[int] = None
     repo_id: Optional[int] = None
+    probe_project_id: Optional[int] = None
+
+
+def _parse_ssh_host_port(url: str) -> tuple[str, int]:
+    """Extract host and TCP port from an SSH Git repository URL."""
+    if url.lower().startswith(("ssh://", "git+ssh://")):
+        parsed = urlparse(url)
+        return (parsed.hostname or "", parsed.port or 22)
+    # SCP-like syntax: git@host:org/repo.git
+    after_at = url.split("@", 1)[1] if "@" in url else url
+    host = after_at.split(":", 1)[0]
+    return (host, 22)
 
 
 async def run_git_ls_remote(
@@ -139,6 +157,29 @@ async def test_connection(
     # Dynamically infer authentication type from URL & fields
     url_lower = url.lower()
     is_ssh = url_lower.startswith("git@") or url_lower.startswith("ssh://") or url_lower.startswith("git+ssh://")
+
+    if data.probe_project_id is not None:
+        cluster, namespace = await resolve_project_cluster_namespace(
+            svc.session, data.probe_project_id
+        )
+        if is_ssh:
+            host, port = _parse_ssh_host_port(url)
+            probe_resp = await probe_tcp(
+                cluster,
+                namespace,
+                {"host": host, "port": port, "tls": False},
+            )
+        else:
+            probe_resp = await probe_http(
+                cluster,
+                namespace,
+                {"url": url, "verify_ssl": True},
+            )
+        if probe_resp.get("status") != "success":
+            raise FieldValidationError(
+                message=probe_resp.get("message") or "In-cluster Git probe failed"
+            )
+        return probe_resp
 
     if is_ssh:
         auth_type = "ssh"

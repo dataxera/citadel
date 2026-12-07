@@ -190,4 +190,35 @@ describe('DynamicForm fieldsets & tabs', () => {
         expect(screen.getByText('Backup')).toBeInTheDocument();
         expect(screen.getByText('Networking & Pooling')).toBeInTheDocument();
     });
+
+    it('renders extra actions below the primary submit and cancel buttons', async () => {
+        apiClient.get.mockResolvedValueOnce({ data: { data: buildPgSqlSchema() } });
+
+        render(
+            <DynamicForm
+                entityPath="/platform/pgsql"
+                mode="create"
+                onCancel={vi.fn()}
+                renderExtraActions={() => <button type="button">TEST CONNECTION</button>}
+            />,
+        );
+
+        await waitFor(() => {
+            expect(screen.getByRole('button', { name: /Create Resource/i })).toBeInTheDocument();
+        });
+
+        const createBtn = screen.getByRole('button', { name: /Create Resource/i });
+        const cancelBtn = screen.getByRole('button', { name: /Cancel/i });
+        const testBtn = screen.getByRole('button', { name: /TEST CONNECTION/i });
+
+        // Primary row contains Create and Cancel, while extra actions are in a separate container below
+        expect(createBtn.parentElement).toBe(cancelBtn.parentElement);
+        expect(testBtn.closest('.dxc-form-extra-actions')).toBeInTheDocument();
+        expect(
+            createBtn.compareDocumentPosition(testBtn) & Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
+        expect(
+            cancelBtn.compareDocumentPosition(testBtn) & Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
+    });
 });

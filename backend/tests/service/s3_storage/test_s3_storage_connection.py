@@ -275,3 +275,77 @@ def test_s3_storage_test_connection_with_redacted_secret(
     mock_boto3.client.assert_called_once()
     call_kwargs = mock_boto3.client.call_args[1]
     assert call_kwargs["aws_secret_access_key"] == "redacted_stored_secret"
+
+
+def test_s3_storage_test_connection_routes_through_project_probe(
+    client: TestClient, test_project
+):
+    """Test S3 _test-connection delegates to citadel-probe when probe_project_id is provided."""
+    from unittest.mock import AsyncMock, patch
+
+    mock_resp = {
+        "status": "success",
+        "message": "HTTP probe to 'https://minio.internal:9000' returned 200",
+        "latency_ms": 12,
+    }
+    with patch(
+        "citadel.service.s3_storage.views.probe_http",
+        new_callable=AsyncMock,
+        return_value=mock_resp,
+    ) as mock_probe:
+        resp = client.post(
+            "/api/v1/s3_storages/_test-connection",
+            headers={"X-Project-Id": str(test_project["id"])},
+            json={
+                "region": "us-east-1",
+                "access_key": "AKIAIOSFODNN7EXAMPLE",
+                "endpoint_url": "https://minio.internal:9000",
+                "verify_ssl": False,
+                "probe_project_id": test_project["id"],
+            },
+        )
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["status"] == "success"
+    mock_probe.assert_awaited_once()
+    assert mock_probe.call_args[0][2]["url"] == "https://minio.internal:9000"
+    assert mock_probe.call_args[0][2]["verify_ssl"] is False
+
+
+def test_s3_storage_test_connection_probe_failure(client: TestClient, test_project):
+    """Test S3 _test-connection returns 422 when in-cluster probe fails."""
+    from unittest.mock import AsyncMock, patch
+
+    with patch(
+        "citadel.service.s3_storage.views.probe_http",
+        new_callable=AsyncMock,
+        return_value={"status": "error", "message": "Connection refused", "latency_ms": 5},
+    ):
+        resp = client.post(
+            "/api/v1/s3_storages/_test-connection",
+            headers={"X-Project-Id": str(test_project["id"])},
+            json={
+                "region": "us-east-1",
+                "access_key": "AKIAIOSFODNN7EXAMPLE",
+                "probe_project_id": test_project["id"],
+            },
+        )
+
+    assert resp.status_code == 422, resp.text
+    assert "Connection refused" in resp.text
+
+
+def test_s3_storage_test_connection_invalid_probe_project_id(
+    client: TestClient, test_project
+):
+    """Test S3 _test-connection returns 422 when probe_project_id does not exist."""
+    resp = client.post(
+        "/api/v1/s3_storages/_test-connection",
+        headers={"X-Project-Id": str(test_project["id"])},
+        json={
+            "region": "us-east-1",
+            "access_key": "AKIAIOSFODNN7EXAMPLE",
+            "probe_project_id": 999999,
+        },
+    )
+    assert resp.status_code == 422, resp.text
