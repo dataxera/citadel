@@ -4,8 +4,25 @@
 from typing import Any
 from citadel.fw.exc import FieldValidationError
 from citadel.service import Service, before_create, before_update
+from citadel.service.system_update.semver import parse_semver
 from . import permission
 from .model import Stack, parse_k8s_version
+
+
+def _stack_sort_key(stack: Stack) -> tuple:
+    """Return a sort key for ordering stacks from oldest to newest."""
+    created_ts = stack.created.timestamp() if stack.created else 0.0
+    stack_id = stack.id or 0
+    try:
+        sv = parse_semver(stack.version)
+        return (1, sv, created_ts, stack_id)
+    except (ValueError, AttributeError):
+        return (0, created_ts, stack_id, stack.version or "")
+
+
+def sort_stacks_newest_first(stacks: list[Stack]) -> list[Stack]:
+    """Sort stacks from newest to oldest by SemVer version, then creation time and ID."""
+    return sorted(stacks, key=_stack_sort_key, reverse=True)
 
 
 class StackService(Service[Stack]):
@@ -16,6 +33,11 @@ class StackService(Service[Stack]):
     @classmethod
     def model_class(cls) -> type[Stack]:
         return Stack
+
+    async def all(self) -> list[Stack]:
+        """Return all stacks sorted from newest to oldest."""
+        stacks = await super().all()
+        return sort_stacks_newest_first(stacks)
 
     def _validate_k8s_versions(self, versions: Any):
         """Validate that supported_k8s_versions is a list of valid major.minor(.patch) strings."""

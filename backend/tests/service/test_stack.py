@@ -390,4 +390,39 @@ def test_stack_service_supported_k8s_versions_validation(client):
         assert resp_bad.status_code == 422, f"Expected 422 for {bad_versions}, got {resp_bad.text}"
 
 
+def test_stack_listing_sorted_new_to_old(client):
+    """Verify GET /api/v1/stacks returns stacks sorted from newest to oldest."""
+    stacks_to_create = [
+        {"name": "stack-0-1-0", "title": "Stack 0.1.0", "version": "0.1.0"},
+        {"name": "stack-0-10-0", "title": "Stack 0.10.0", "version": "0.10.0"},
+        {"name": "stack-0-2-0", "title": "Stack 0.2.0", "version": "0.2.0"},
+        {"name": "stack-0-1-1", "title": "Stack 0.1.1", "version": "0.1.1"},
+        {"name": "stack-1-0-0-rc1", "title": "Stack 1.0.0 RC1", "version": "1.0.0-rc.1"},
+        {"name": "stack-1-0-0", "title": "Stack 1.0.0", "version": "1.0.0"},
+    ]
+    for payload in stacks_to_create:
+        resp = client.post(
+            "/api/v1/stacks",
+            json={**payload, "supported_k8s_versions": [], "configuration": {}},
+        )
+        assert resp.status_code == 200, resp.text
+
+    list_resp = client.get("/api/v1/stacks")
+    assert list_resp.status_code == 200, list_resp.text
+    returned_versions = [
+        item["version"]
+        for item in list_resp.json()["data"]
+        if item["name"].startswith("stack-")
+    ]
+    assert returned_versions == [
+        "1.0.0",
+        "1.0.0-rc.1",
+        "0.10.0",
+        "0.2.0",
+        "0.1.1",
+        "0.1.0",
+    ]
+
+
+
 
