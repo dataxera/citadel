@@ -218,14 +218,16 @@ def e2e_s3_storage(api_client: httpx.Client, e2e_run_id: str):
 
 @pytest.fixture(scope="module")
 def e2e_git_repo(api_client: httpx.Client, e2e_run_id: str):
-    """Create a GitRepo record pointing to Gitea (or E2E_GIT_REPO_URL) and clean up."""
+    """Create a GitRepo record pointing to a reachable public repo (or E2E_GIT_REPO_URL) and clean up."""
     repo_name = f"e2e-git-{e2e_run_id}"
     resp = api_client.post(
         "/git_repos",
         json={
             "name": repo_name,
             "title": f"E2E Git {e2e_run_id}",
-            "url": os.environ.get("E2E_GIT_REPO_URL", "http://gitea:3000/e2e/dags.git"),
+            "url": os.environ.get(
+                "E2E_GIT_REPO_URL", "https://github.com/octocat/Hello-World.git"
+            ),
         },
     )
     assert resp.status_code == 200, resp.text

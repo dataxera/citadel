@@ -74,7 +74,10 @@ BLUEPRINT_SPECS = [
             "requires_doris": True,
             "requires_s3": True,
             "requires_git": True,
+            "dags_git_branch": "master",
+            "dags_git_subpath": "",
             "timeout": 720,
+            "step_overrides": {"airflow": {"cpu_request": 0.1, "mem_request": 0.5}},
         },
         id="data-engineering",
     ),
@@ -136,6 +139,10 @@ def test_blueprint_real_k8s_lifecycle(
         payload["s3_storage_id"] = e2e_s3_storage
     if spec["requires_git"]:
         payload["git_repo_id"] = e2e_git_repo
+        if "dags_git_branch" in spec:
+            payload["dags_git_branch"] = spec["dags_git_branch"]
+        if "dags_git_subpath" in spec:
+            payload["dags_git_subpath"] = spec["dags_git_subpath"]
     if spec.get("step_overrides"):
         payload["step_overrides"] = spec["step_overrides"]
 
@@ -204,24 +211,32 @@ def test_blueprint_real_k8s_lifecycle(
 
         for svc in reversed(services):
             route = svc["route"]
+            last_decomm_state: dict = {}
 
-            def _is_offline(svc_route=route):
+            def _is_offline(svc_route=route, state_box=last_decomm_state):
                 r = api_client.get(f"{svc_route}/_state")
                 if r.status_code == 404:
                     return True
                 state = unwrap_state(r)
+                state_box.clear()
+                state_box.update(state)
                 return (
                     not state
                     or state.get("active") is False
                     or state.get("status") in ("offline", None)
                 )
 
-            poll_until(
-                _is_offline,
-                timeout=E2E_DECOMMISSION_TIMEOUT,
-                interval=5,
-                desc=f"blueprint {blueprint_id} service {route} decommission",
-            )
+            try:
+                poll_until(
+                    _is_offline,
+                    timeout=E2E_DECOMMISSION_TIMEOUT,
+                    interval=5,
+                    desc=f"blueprint {blueprint_id} service {route} decommission",
+                )
+            except TimeoutError as exc:
+                raise TimeoutError(
+                    f"{exc}; last_state={last_decomm_state!r}"
+                ) from exc
             api_client.delete(route)
 
         api_client.delete(f"/data-platforms/{dp_id}")

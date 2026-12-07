@@ -878,10 +878,13 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
             await self._clear_dependencies_on_decommission(model)
             return
 
+        preview = ", ".join(remaining[:3])
+        if len(remaining) > 3:
+            preview += ", ..."
         state.status = "decommissioning"
         state.active = True
         state.message = (
-            f"Decommissioning: waiting for {len(remaining)} resource(s) to terminate"
+            f"Decommissioning: waiting for {len(remaining)} resource(s) to terminate ({preview})"
         )
         state.last_heartbeat = ts_now()
         await self.session.flush()
