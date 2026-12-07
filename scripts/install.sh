@@ -643,6 +643,21 @@ command -v kubectl >/dev/null 2>&1 || err "kubectl is required. Pass --bootstrap
 command -v helm >/dev/null 2>&1 || err "helm (v3.14+) is required. Install it from https://helm.sh/docs/intro/install/"
 check_helm_version
 
+if ! kubectl cluster-info >/dev/null 2>&1; then
+  err "Cannot connect to a Kubernetes cluster. Configure KUBECONFIG or re-run with --bootstrap-k3s on a Linux VM."
+fi
+
+# Ensure Cilium LoadBalancer IP pool is configured if Cilium LB CRDs are present
+if [[ "$LB_POOL_CHECKED" != "true" ]] && kubectl get crd ciliumloadbalancerippools.cilium.io >/dev/null 2>&1; then
+  if [[ "$CITADEL_DRY_RUN" == "true" ]]; then
+    if [[ -n "$CITADEL_LB_IP_RANGE" ]] || ! kubectl get ciliumloadbalancerippool -o name 2>/dev/null | grep -q .; then
+      log "[dry-run] Would configure Cilium LoadBalancer IP pool."
+    fi
+  else
+    configure_cilium_lb_pool "$(detect_primary_ipv4)"
+  fi
+fi
+
 if [[ -z "$CITADEL_VERSION" ]]; then
   log "CITADEL_VERSION is not set. Checking latest chart version from ${CITADEL_CHART_OCI}..."
   CITADEL_VERSION="$(resolve_latest_version)"
@@ -661,21 +676,6 @@ if [[ -z "$CITADEL_VERSION" ]]; then
         log "Installation cancelled."
         exit 0 ;;
     esac
-  fi
-fi
-
-if ! kubectl cluster-info >/dev/null 2>&1; then
-  err "Cannot connect to a Kubernetes cluster. Configure KUBECONFIG or re-run with --bootstrap-k3s on a Linux VM."
-fi
-
-# Ensure Cilium LoadBalancer IP pool is configured if Cilium LB CRDs are present
-if [[ "$LB_POOL_CHECKED" != "true" ]] && kubectl get crd ciliumloadbalancerippools.cilium.io >/dev/null 2>&1; then
-  if [[ "$CITADEL_DRY_RUN" == "true" ]]; then
-    if [[ -n "$CITADEL_LB_IP_RANGE" ]] || ! kubectl get ciliumloadbalancerippool -o name 2>/dev/null | grep -q .; then
-      log "[dry-run] Would configure Cilium LoadBalancer IP pool."
-    fi
-  else
-    configure_cilium_lb_pool "$(detect_primary_ipv4)"
   fi
 fi
 
