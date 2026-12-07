@@ -25,6 +25,8 @@ CITADEL_TLS_ENABLED="${CITADEL_TLS_ENABLED:-true}"
 CITADEL_TLS_SANS="${CITADEL_TLS_SANS:-}"
 CITADEL_BOOTSTRAP_K3S="${CITADEL_BOOTSTRAP_K3S:-auto}"
 CITADEL_K3S_NODE_IP="${CITADEL_K3S_NODE_IP:-}"
+CITADEL_LB_IP_RANGE="${CITADEL_LB_IP_RANGE:-}"
+CITADEL_LB_INTERFACE="${CITADEL_LB_INTERFACE:-}"
 CITADEL_OPENEBS_LVM_VG="${CITADEL_OPENEBS_LVM_VG:-}"
 CITADEL_VALUES_FILE="${CITADEL_VALUES_FILE:-}"
 CITADEL_CLUSTER="${CITADEL_CLUSTER:-false}"
@@ -78,6 +80,8 @@ Options:
       --bootstrap-k3s              Install single-node K3s (with Cilium CNI & OS tuning) + Helm
       --no-bootstrap-k3s           Never install K3s; require an existing Kubernetes cluster
       --k3s-node-ip <ip>           Primary node IPv4 for K3s + Cilium API endpoint (auto-detected if omitted)
+      --lb-ip-range <range>        LoadBalancer IP range for Cilium L2 (e.g. 10.0.0.230-10.0.0.240 or 10.0.0.224/28)
+      --lb-interface <iface>       Network interface for Cilium L2 announcements (auto-detected if omitted)
       --openebs-lvm-vg <vg>        Install OpenEBS lvm-localpv during K3s bootstrap using existing LVM VG <vg>
       --skip-cnpg                  Skip installing CloudNativePG operator
       --skip-cert-manager          Skip installing cert-manager
@@ -122,6 +126,12 @@ while [[ $# -gt 0 ]]; do
     --k3s-node-ip)
       require_arg "$1" "${2:-}"
       CITADEL_K3S_NODE_IP="$2"; shift 2 ;;
+    --lb-ip-range)
+      require_arg "$1" "${2:-}"
+      CITADEL_LB_IP_RANGE="$2"; shift 2 ;;
+    --lb-interface)
+      require_arg "$1" "${2:-}"
+      CITADEL_LB_INTERFACE="$2"; shift 2 ;;
     --openebs-lvm-vg)
       require_arg "$1" "${2:-}"
       CITADEL_OPENEBS_LVM_VG="$2"; shift 2 ;;
@@ -214,6 +224,126 @@ detect_primary_ipv4() {
     ip=$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | head -n1 || true)
   fi
   echo "$ip"
+}
+
+# Detect the primary network interface used for the default IPv4 route.
+detect_primary_iface() {
+  if [[ -n "$CITADEL_LB_INTERFACE" ]]; then
+    echo "$CITADEL_LB_INTERFACE"
+    return 0
+  fi
+  local iface=""
+  if command -v ip >/dev/null 2>&1; then
+    iface=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev") {print $(i+1); exit}}' || true)
+  fi
+  echo "$iface"
+}
+
+# Validate an IPv4 address (4 octets 0..255).
+is_valid_ipv4() {
+  local ip="$1"
+  [[ "$ip" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]] || return 1
+  local o1="${BASH_REMATCH[1]}" o2="${BASH_REMATCH[2]}" o3="${BASH_REMATCH[3]}" o4="${BASH_REMATCH[4]}"
+  (( 10#$o1 <= 255 && 10#$o2 <= 255 && 10#$o3 <= 255 && 10#$o4 <= 255 ))
+}
+
+# Validate a Cilium LoadBalancer IP range (start-stop, CIDR, or single IP).
+validate_lb_ip_range() {
+  local range="$1"
+  if [[ "$range" == *:* ]]; then
+    return 0
+  elif [[ "$range" == */* ]]; then
+    local ip="${range%%/*}"
+    local prefix="${range#*/}"
+    is_valid_ipv4 "$ip" || return 1
+    [[ "$prefix" =~ ^[0-9]+$ ]] && (( 10#$prefix >= 0 && 10#$prefix <= 32 ))
+  elif [[ "$range" == *-* ]]; then
+    local start="${range%%-*}"
+    local stop="${range#*-}"
+    is_valid_ipv4 "$start" && is_valid_ipv4 "$stop"
+  else
+    is_valid_ipv4 "$range"
+  fi
+}
+
+# Prompt for (if needed) and configure CiliumLoadBalancerIPPool and CiliumL2AnnouncementPolicy.
+configure_cilium_lb_pool() {
+  local k3s_node_ip="$1"
+
+  if [[ -z "$CITADEL_LB_IP_RANGE" ]] && kubectl get ciliumloadbalancerippool citadel-pool >/dev/null 2>&1; then
+    log "Cilium LoadBalancer IP pool 'citadel-pool' already present."
+    return 0
+  fi
+
+  if [[ -z "$CITADEL_LB_IP_RANGE" ]]; then
+    if [[ "$CITADEL_ASSUME_YES" != "true" ]] && [[ -r /dev/tty || -t 0 ]]; then
+      log "Node primary IPv4 is ${k3s_node_ip}. Choose an unused IP range on the same L2 subnet for LoadBalancer services."
+      while true; do
+        local input_range=""
+        if [[ -r /dev/tty ]]; then
+          read -r -p "[citadel-install] Enter LoadBalancer IP range (e.g. 10.210.14.230-10.210.14.240 or 10.210.14.224/28, leave blank to skip): " input_range </dev/tty
+        else
+          read -r -p "[citadel-install] Enter LoadBalancer IP range (e.g. 10.210.14.230-10.210.14.240 or 10.210.14.224/28, leave blank to skip): " input_range
+        fi
+        input_range="${input_range//[[:space:]]/}"
+        if [[ -z "$input_range" ]]; then
+          break
+        fi
+        if validate_lb_ip_range "$input_range"; then
+          CITADEL_LB_IP_RANGE="$input_range"
+          break
+        fi
+        warn "Invalid IP range '${input_range}'. Expected 'start-stop' (e.g. 10.0.0.230-10.0.0.240) or CIDR (e.g. 10.0.0.224/28)."
+      done
+    fi
+  else
+    CITADEL_LB_IP_RANGE="${CITADEL_LB_IP_RANGE//[[:space:]]/}"
+    validate_lb_ip_range "$CITADEL_LB_IP_RANGE" || err "Invalid --lb-ip-range '${CITADEL_LB_IP_RANGE}'. Expected 'start-stop' (e.g. 10.0.0.230-10.0.0.240) or CIDR (e.g. 10.0.0.224/28)."
+  fi
+
+  if [[ -z "$CITADEL_LB_IP_RANGE" ]]; then
+    log "Skipping Cilium LoadBalancer IP pool configuration (no IP range provided)."
+    return 0
+  fi
+
+  local block_yaml=""
+  if [[ "$CITADEL_LB_IP_RANGE" == */* ]]; then
+    block_yaml="    - cidr: $(yaml_quote "$CITADEL_LB_IP_RANGE")"
+  elif [[ "$CITADEL_LB_IP_RANGE" == *-* ]]; then
+    local lb_start="${CITADEL_LB_IP_RANGE%%-*}"
+    local lb_stop="${CITADEL_LB_IP_RANGE#*-}"
+    block_yaml=$(printf '    - start: %s\n      stop: %s' "$(yaml_quote "$lb_start")" "$(yaml_quote "$lb_stop")")
+  else
+    block_yaml=$(printf '    - start: %s\n      stop: %s' "$(yaml_quote "$CITADEL_LB_IP_RANGE")" "$(yaml_quote "$CITADEL_LB_IP_RANGE")")
+  fi
+
+  local lb_iface=""
+  lb_iface="$(detect_primary_iface)"
+
+  log "Configuring Cilium L2 LoadBalancer IP pool 'citadel-pool' (${CITADEL_LB_IP_RANGE})..."
+  {
+    cat <<EOF
+apiVersion: cilium.io/v2alpha1
+kind: CiliumLoadBalancerIPPool
+metadata:
+  name: citadel-pool
+spec:
+  blocks:
+${block_yaml}
+---
+apiVersion: cilium.io/v2alpha1
+kind: CiliumL2AnnouncementPolicy
+metadata:
+  name: citadel-l2-policy
+spec:
+  externalIPs: true
+  loadBalancerIPs: true
+EOF
+    if [[ -n "$lb_iface" ]]; then
+      echo "  interfaces:"
+      echo "    - $(yaml_quote "^${lb_iface}\$")"
+    fi
+  } | kubectl apply -f -
 }
 
 apply_k3s_os_tuning() {
@@ -388,6 +518,8 @@ bootstrap_k3s_and_helm() {
   log "Waiting for K3s node to become Ready..."
   kubectl wait --for=condition=Ready node --all --timeout=120s
 
+  configure_cilium_lb_pool "$k3s_node_ip"
+
   if [[ -n "$CITADEL_OPENEBS_LVM_VG" ]]; then
     if ! kubectl -n openebs get daemonset openebs-lvm-node >/dev/null 2>&1; then
       log "Installing OpenEBS lvm-localpv (VolumeGroup: ${CITADEL_OPENEBS_LVM_VG})..."
@@ -462,6 +594,9 @@ needs_k3s_bootstrap_resume() {
     return 0
   fi
   if [[ -n "$CITADEL_OPENEBS_LVM_VG" ]] && ! KUBECONFIG="$kubeconfig_arg" kubectl -n openebs get daemonset openebs-lvm-node >/dev/null 2>&1; then
+    return 0
+  fi
+  if [[ -n "$CITADEL_LB_IP_RANGE" ]] && ! KUBECONFIG="$kubeconfig_arg" kubectl get ciliumloadbalancerippool citadel-pool >/dev/null 2>&1; then
     return 0
   fi
   return 1
