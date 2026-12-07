@@ -440,6 +440,33 @@ has_kubeconfig_or_cluster() {
   return 1
 }
 
+# Return 0 if a previous Citadel K3s bootstrap on this host was interrupted and needs resuming.
+needs_k3s_bootstrap_resume() {
+  [[ -f /etc/sysctl.d/99-citadel-k8s.conf ]] || return 1
+  if ! command -v k3s >/dev/null 2>&1 || [[ ! -f /etc/rancher/k3s/k3s.yaml ]]; then
+    return 0
+  fi
+  if ! command -v helm >/dev/null 2>&1; then
+    return 0
+  fi
+  if [[ -z "${KUBECONFIG:-}" && ! -f "${HOME}/.kube/config" ]]; then
+    return 0
+  fi
+  local kubeconfig_arg=""
+  if [[ -n "${KUBECONFIG:-}" && -r "${KUBECONFIG}" ]]; then
+    kubeconfig_arg="$KUBECONFIG"
+  elif [[ -r "${HOME}/.kube/config" ]]; then
+    kubeconfig_arg="${HOME}/.kube/config"
+  fi
+  if [[ -z "$kubeconfig_arg" ]] || ! KUBECONFIG="$kubeconfig_arg" kubectl -n kube-system get daemonset cilium >/dev/null 2>&1; then
+    return 0
+  fi
+  if [[ -n "$CITADEL_OPENEBS_LVM_VG" ]] && ! KUBECONFIG="$kubeconfig_arg" kubectl -n openebs get daemonset openebs-lvm-node >/dev/null 2>&1; then
+    return 0
+  fi
+  return 1
+}
+
 # 0. Bootstrap K3s + Cilium + Helm on fresh Linux VMs if requested or if no cluster/kubeconfig exists
 if [[ "$CITADEL_BOOTSTRAP_K3S" == "true" ]]; then
   if [[ "$CITADEL_DRY_RUN" == "true" ]]; then
@@ -452,13 +479,22 @@ if [[ "$CITADEL_BOOTSTRAP_K3S" == "true" ]]; then
     bootstrap_k3s_and_helm
   fi
 elif [[ "$CITADEL_BOOTSTRAP_K3S" == "auto" ]]; then
-  if ! has_kubeconfig_or_cluster && [[ "$(uname -s)" == "Linux" ]]; then
-    if [[ "$CITADEL_DRY_RUN" == "true" ]]; then
-      log "[dry-run] No Kubernetes cluster detected on this Linux host. Would bootstrap K3s + Cilium CNI + Helm."
-      exit 0
+  if [[ "$(uname -s)" == "Linux" ]]; then
+    if ! has_kubeconfig_or_cluster; then
+      if [[ "$CITADEL_DRY_RUN" == "true" ]]; then
+        log "[dry-run] No Kubernetes cluster detected on this Linux host. Would bootstrap K3s + Cilium CNI + Helm."
+        exit 0
+      fi
+      log "No Kubernetes cluster detected on this Linux host. Bootstrapping single-node K3s + Cilium CNI + Helm..."
+      bootstrap_k3s_and_helm
+    elif needs_k3s_bootstrap_resume; then
+      if [[ "$CITADEL_DRY_RUN" == "true" ]]; then
+        log "[dry-run] Incomplete K3s bootstrap detected on this Linux host. Would resume K3s + Cilium CNI + Helm setup."
+        exit 0
+      fi
+      log "Incomplete K3s bootstrap detected on this Linux host. Resuming K3s + Cilium CNI + Helm setup..."
+      bootstrap_k3s_and_helm
     fi
-    log "No Kubernetes cluster detected on this Linux host. Bootstrapping single-node K3s + Cilium CNI + Helm..."
-    bootstrap_k3s_and_helm
   fi
 fi
 
