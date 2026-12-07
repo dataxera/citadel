@@ -17,7 +17,9 @@ from citadel.platform_service.nifi.service import NifiPlatformService
 from citadel.platform_service.pgsql.service import PgSqlPlatformService
 from citadel.platform_service.superset.service import SupersetPlatformService
 from citadel.platform_service.trino.service import TrinoPlatformService
+from citadel.service.fleet.blueprints import BLUEPRINT_CATALOG
 from citadel.service.fleet.service import PLATFORM_REGISTRY
+from citadel.service.git_repo.model import GitRepo
 from . import permission
 from .model import DataPlatform, build_initial_deploy_state
 
@@ -55,6 +57,14 @@ _EXTERNAL_URL_FIELDS = (
     "airflow_uri",
     "airflow_uri_ipv6",
     "app_uri",
+)
+
+_INTERNAL_ENDPOINT_FIELDS = (
+    "hms_uri",
+    "iceberg_uri",
+    "kafka_url",
+    "db_name",
+    "db_user",
 )
 
 _LB_PORT_BY_SERVICE = {
@@ -156,22 +166,80 @@ class DataPlatformService(Service[DataPlatform]):
         if not suite:
             raise HTTPException(status_code=404, detail="Data platform not found")
 
+        blueprint = BLUEPRINT_CATALOG.get(suite.blueprint_id)
+        step_deps_map: dict[str, list[str]] = {}
+        if blueprint:
+            for step in blueprint.steps:
+                deps: list[str] = []
+                for dep_val in (step.fk_wiring or {}).values():
+                    if isinstance(dep_val, list):
+                        deps.extend(str(d) for d in dep_val if d)
+                    elif dep_val:
+                        deps.append(str(dep_val))
+                step_deps_map[step.step_key] = list(dict.fromkeys(deps))
+
         services_status: list[dict[str, Any]] = []
         counts = {"online": 0, "pending": 0, "error": 0, "offline": 0}
 
         for entry in suite.services or []:
             svc_key = entry.get("service_key", "")
             svc_id = entry.get("id") or entry.get("service_id")
+            step_key = entry.get("step_key")
             reg = _REGISTRY_BY_KEY.get(svc_key)
 
             status = "offline"
             active = False
             message = None
             endpoints: dict[str, Any] = {}
+            internal_endpoints: dict[str, Any] = {}
+            resources: dict[str, Any] = {}
+            dags_config: dict[str, Any] | None = None
             external_url = None
             node_ports: list[Any] = []
 
             if reg and svc_id is not None:
+                platform_model_cls = reg["model"]
+                platform_model = await self.session.get(platform_model_cls, svc_id)
+                if platform_model:
+                    for res_field in (
+                        "instances",
+                        "replica_count",
+                        "cpu_request",
+                        "cpu_limit",
+                        "mem_request",
+                        "mem_limit",
+                        "storage_size",
+                        "fe_storage_size",
+                        "be_storage_size",
+                        "fe_cpu_request",
+                        "fe_cpu_limit",
+                        "fe_mem_request",
+                        "fe_mem_limit",
+                        "be_cpu_request",
+                        "be_cpu_limit",
+                        "be_mem_request",
+                        "be_mem_limit",
+                    ):
+                        val = getattr(platform_model, res_field, None)
+                        if val is not None:
+                            resources[res_field] = val
+
+                    if svc_key == "airflow":
+                        repo_url = None
+                        git_repo_id = getattr(platform_model, "git_repo_id", None)
+                        if git_repo_id:
+                            git_repo = await self.session.get(GitRepo, git_repo_id)
+                            if git_repo:
+                                repo_url = git_repo.url
+                        dags_config = {
+                            "enabled": bool(
+                                getattr(platform_model, "dags_git_sync_enabled", False)
+                            ),
+                            "repo_url": repo_url,
+                            "branch": getattr(platform_model, "dags_git_branch", "main"),
+                            "subpath": getattr(platform_model, "dags_git_subpath", "dags"),
+                        }
+
                 state_model = reg["state_model"]
                 stmt = (
                     select(state_model)
@@ -190,6 +258,11 @@ class DataPlatformService(Service[DataPlatform]):
                         if val:
                             endpoints[field] = val
 
+                    for field in _INTERNAL_ENDPOINT_FIELDS:
+                        val = getattr(state, field, None)
+                        if val:
+                            internal_endpoints[field] = val
+
                     extra_data = getattr(state, "extra_data", None) or {}
                     lb_ips = (
                         list(getattr(state, "load_balancer_ips", None) or [])
@@ -201,8 +274,6 @@ class DataPlatformService(Service[DataPlatform]):
                             endpoints["load_balancer"] = ", ".join(
                                 f"{ip}:{lb_port}" for ip in lb_ips
                             )
-                        else:
-                            endpoints["load_balancer"] = ", ".join(str(ip) for ip in lb_ips)
 
                     for url_field in _EXTERNAL_URL_FIELDS:
                         val = getattr(state, url_field, None)
@@ -217,7 +288,7 @@ class DataPlatformService(Service[DataPlatform]):
 
             services_status.append(
                 {
-                    "step_key": entry.get("step_key"),
+                    "step_key": step_key,
                     "service_key": svc_key,
                     "label": entry.get("label"),
                     "id": svc_id,
@@ -228,6 +299,10 @@ class DataPlatformService(Service[DataPlatform]):
                     "active": active,
                     "message": message,
                     "endpoints": endpoints,
+                    "internal_endpoints": internal_endpoints,
+                    "resources": resources,
+                    "depends_on": step_deps_map.get(step_key or "", []),
+                    "dags_config": dags_config,
                     "external_url": external_url,
                     "node_ports": node_ports,
                 }
@@ -243,12 +318,24 @@ class DataPlatformService(Service[DataPlatform]):
         else:
             health = "offline"
 
+        blueprint_info = (
+            {
+                "id": blueprint.id,
+                "title": blueprint.title,
+                "description": blueprint.description,
+                "category": blueprint.category,
+            }
+            if blueprint
+            else None
+        )
+
         return {
             "id": suite.id,
             "name": suite.name,
             "title": suite.title,
             "project_id": suite.project_id,
             "blueprint_id": suite.blueprint_id,
+            "blueprint": blueprint_info,
             "size_preset": suite.size_preset,
             "deploy_state": suite.deploy_state or {},
             "summary": {

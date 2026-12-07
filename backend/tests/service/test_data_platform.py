@@ -150,6 +150,22 @@ def test_data_platform_status_aggregates_services_and_uris(
     assert svc_map["superset"]["status"] == "pending"
     assert svc_map["superset"]["external_url"] == "https://superset.example.com"
 
+    assert status_data["blueprint"]["id"] == "sql-lakehouse"
+    assert status_data["blueprint"]["title"] == "SQL Lakehouse"
+    assert status_data["blueprint"]["category"] == "Lakehouse"
+
+    assert svc_map["pgsql_hms"]["internal_endpoints"]["db_name"] == "hms_db"
+    assert svc_map["pgsql_hms"]["internal_endpoints"]["db_user"] == "hms_user"
+    assert svc_map["hms"]["internal_endpoints"] == {
+        "hms_uri": "thrift://lhstatus-hms:9083",
+        "iceberg_uri": "http://lhstatus-hms:8181",
+    }
+    assert svc_map["hms"]["depends_on"] == ["pgsql_hms"]
+    assert svc_map["trino"]["depends_on"] == ["hms"]
+    assert svc_map["pgsql_hms"]["resources"]["instances"] == 1
+    assert svc_map["pgsql_hms"]["resources"]["storage_size"] == "10Gi"
+    assert svc_map["pgsql_hms"]["resources"]["cpu_limit"] == 1.0
+
 
 def test_data_platform_refresh_polls_all_linked_services(
     client: TestClient, test_project: dict
@@ -743,4 +759,61 @@ async def test_data_platform_task_reports_creating_provisioning_and_completed_ph
 
     _record_step_status()
     assert observed_statuses == ["creating", "provisioning", "completed"]
+
+
+def test_data_platform_status_includes_airflow_dags_config(
+    client: TestClient, test_project: dict
+):
+    """GET /api/v1/data-platforms/{id}/_status includes Airflow DAGs git-sync config."""
+    from citadel.platform_service.airflow.model import AirflowPlatform
+    from citadel.service.git_repo.model import GitRepo
+
+    s3_id = _create_s3_storage("afdags-s3")
+    engine = _get_sync_engine()
+    with Session(engine) as session:
+        repo = GitRepo(
+            name="airflow-dags-repo",
+            title="Airflow DAGs Repo",
+            url="https://git.example.com/team/dags.git",
+        )
+        session.add(repo)
+        session.commit()
+        session.refresh(repo)
+        repo_id = repo.id
+
+    resp = client.post(
+        "/api/v1/fleet/_provision-blueprint",
+        json={
+            "blueprint_id": "batch-orchestration",
+            "project_id": test_project["id"],
+            "name_prefix": "afdags",
+            "size_preset": "dev",
+            "deploy_immediately": False,
+            "s3_storage_id": s3_id,
+            "git_repo_id": repo_id,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    payload = resp.json()["data"]
+    dp_id = payload["data_platform_id"]
+    airflow_entry = next(s for s in payload["services"] if s["service_key"] == "airflow")
+
+    with Session(engine) as session:
+        af = session.get(AirflowPlatform, airflow_entry["id"])
+        af.dags_git_sync_enabled = True
+        af.git_repo_id = repo_id
+        af.dags_git_branch = "production"
+        af.dags_git_subpath = "pipelines/dags"
+        session.add(af)
+        session.commit()
+
+    status_resp = client.get(f"/api/v1/data-platforms/{dp_id}/_status")
+    assert status_resp.status_code == 200, status_resp.text
+    svc_map = {s["step_key"]: s for s in status_resp.json()["data"]["services"]}
+    assert svc_map["airflow"]["dags_config"] == {
+        "enabled": True,
+        "repo_url": "https://git.example.com/team/dags.git",
+        "branch": "production",
+        "subpath": "pipelines/dags",
+    }
 
