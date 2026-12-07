@@ -584,9 +584,14 @@ async def render_project_integration_manifest(
         probe_image_tag = "0.1.0"
 
         stack = None
-        if model.stack_id:
-            res_stack = await session.exec(select(Stack).where(Stack.id == model.stack_id))
-            stack = res_stack.first()
+        if model.k8s_cluster_id:
+            res_cluster = await session.exec(
+                select(K8sCluster).where(K8sCluster.id == model.k8s_cluster_id)
+            )
+            cluster = res_cluster.first()
+            if cluster and cluster.stack_id:
+                res_stack = await session.exec(select(Stack).where(Stack.id == cluster.stack_id))
+                stack = res_stack.first()
         if stack:
             s_repo, s_chart, s_ver = stack.get_chart_for_component(
                 "citadel_project_integrations", "main"

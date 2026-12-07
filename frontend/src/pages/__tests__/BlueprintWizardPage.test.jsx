@@ -390,11 +390,6 @@ describe('BlueprintWizardPage', () => {
             expect(mockShowSuccess).toHaveBeenCalledWith('SMTP configuration created');
         });
 
-        // Continue to Stack
-        fireEvent.click(screen.getByRole('button', { name: /Continue to Stack/i }));
-        expect(screen.getByText('Select Stack Version')).toBeInTheDocument();
-        expect(screen.getByText('Citadel Stack')).toBeInTheDocument();
-
         // Continue to Extra Fields (Project Create)
         fireEvent.click(screen.getByRole('button', { name: /Continue to Project Details/i }));
         expect(screen.getByTestId('dynamic-form-/projects')).toBeInTheDocument();
@@ -406,7 +401,7 @@ describe('BlueprintWizardPage', () => {
         expect(initialJson).toContain('"k8s_cluster_id":10');
         expect(initialJson).toContain('"ldap_config_id":20');
         expect(initialJson).toContain('"smtp_config_id":25');
-        expect(initialJson).toContain('"stack_id":5');
+        expect(initialJson).not.toContain('"stack_id"');
     });
 
     it('requires an S3 storage connection step for sql-lakehouse and sends s3_storage_id on provision', async () => {

@@ -1077,7 +1077,7 @@ async def test_trino_images_default_and_stack(mock_service_dependencies, test_st
     mock_project_stack.name = "myproject"
     mock_project_stack.ingress_domain = None
     mock_project_stack.ldap_config_id = None
-    mock_project_stack.stack_id = 1
+    mock_project_stack.k8s_cluster_id = 1
     svc_stack.project = AsyncMock(return_value=mock_project_stack)
 
     stack_manifest = await svc_stack.render_manifests(model)
@@ -1345,7 +1345,7 @@ async def test_trino_template_vars_password_hash_is_deterministic(mock_service_d
     request, session = mock_service_dependencies
     svc = TrinoPlatformService(request, session)
     svc.project = AsyncMock(
-        return_value=MagicMock(name="proj", ingress_domain="example.com", stack_id=None, ldap_config_id=None)
+        return_value=MagicMock(name="proj", ingress_domain="example.com", k8s_cluster_id=None, ldap_config_id=None)
     )
     svc._resolve_namespace = AsyncMock(return_value="proj")
     svc.resolve_image = AsyncMock(return_value=("trinodb/trino", "468"))

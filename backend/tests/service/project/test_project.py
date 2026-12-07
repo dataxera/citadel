@@ -559,40 +559,30 @@ def test_update_project_clear_ingress_domain_fails(client: TestClient, test_clus
     assert resp_clear.status_code == 422, resp_clear.text
 
 
-def test_project_stack_id_auto_defaults_and_cannot_be_cleared(
+def test_project_does_not_expose_stack_id(
     client: TestClient, test_cluster: dict
 ):
-    """Creating a project without stack_id auto-assigns a stack, and clearing it fails."""
+    """Projects no longer own stack_id because stacks are tied to K8sCluster."""
     create_resp = client.post(
         "/api/v1/projects",
         json={
-            "name": "stack-check",
-            "title": "Stack Check",
+            "name": "no-stack-proj",
+            "title": "No Stack Proj",
             "k8s_cluster_id": test_cluster["id"],
-            "ingress_domain": "stack.example.com",
+            "ingress_domain": "nostack.example.com",
         },
     )
     assert create_resp.status_code == 200, create_resp.text
     project = create_resp.json()["data"]
-    assert project["stack_id"] is not None
+    assert "stack_id" not in project
 
-    clear_resp = client.put(
-        f"/api/v1/projects/{project['id']}",
-        json={"stack_id": None},
-    )
-    assert clear_resp.status_code == 422, clear_resp.text
+    from citadel.service.project.service import ProjectService
 
-    invalid_resp = client.post(
-        "/api/v1/projects",
-        json={
-            "name": "bad-stack",
-            "title": "Bad Stack",
-            "k8s_cluster_id": test_cluster["id"],
-            "ingress_domain": "badstack.example.com",
-            "stack_id": 999999,
-        },
-    )
-    assert invalid_resp.status_code == 422, invalid_resp.text
+    assert "stack_id" not in ProjectService.widgets()
+    all_fieldset_fields = [
+        f for fs in ProjectService.fieldsets() for f in fs.get("fields", [])
+    ]
+    assert "stack_id" not in all_fieldset_fields
 
 
 def test_project_namespace_and_service_fqdn_length_limits(

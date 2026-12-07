@@ -172,15 +172,8 @@ class KafkaPoller:
             await asyncio.to_thread(_poll, is_active)
         )
 
-        state = await self.service.platform_state(self.model)
-        if not state:
-            state = self.service.state_model(platform_id=self.model.id)
-            self.service.session.add(state)
-
-        if not state.active:
-            state.status = "offline"
-            state.message = "Decommissioned"
-            await self.service.session.flush()
+        state, should_write = await self.service.refresh_state_before_poll_write(self.model)
+        if not should_write:
             return
 
         if status == "error":

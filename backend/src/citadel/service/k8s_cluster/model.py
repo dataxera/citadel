@@ -72,6 +72,9 @@ class K8sCluster(NamedBase, table=True):
         ),
     )
     kubeconfig: Optional[str] = Field(default=None, sa_type=String)
+    stack_id: Optional[int] = Field(
+        default=None, foreign_key="dxc_stack.id", index=True
+    )
     topology_config: dict[str, Any] = Field(
         default_factory=dict,
         sa_column=Column(JSONType(), nullable=False, server_default=text("'{}'")),

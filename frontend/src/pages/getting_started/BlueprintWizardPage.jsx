@@ -25,7 +25,7 @@ import PageLayout from '../../components/PageLayout';
 import SyncProgressAccordion from '../../components/SyncProgressAccordion';
 import { computeDeployProgressPercent } from '../../utils/deployProgress';
 import WizardStepper from '../../components/WizardStepper';
-import { useGitRepos, useK8sClusters, useLdapConfigs, useProjects, useS3Storages, useSmtpConfigs, useStacks } from '../../hooks/useResources';
+import { useGitRepos, useK8sClusters, useLdapConfigs, useProjects, useS3Storages, useSmtpConfigs } from '../../hooks/useResources';
 import { useVisibilityPolling } from '../../hooks/useStatePolling';
 import { useNotification } from '../../providers/NotificationProvider';
 import { cn } from '../../utils/cn';
@@ -73,9 +73,6 @@ const BlueprintWizardPage = () => {
         loading: loadingGitRepos,
         fetchRepos: fetchGitRepos,
     } = useGitRepos();
-    const {
-        stacks,
-    } = useStacks();
     const {
         projects: hookProjects,
         fetchProjects: fetchHookProjects,
@@ -126,7 +123,6 @@ const BlueprintWizardPage = () => {
     const [selectedGitRepoId, setSelectedGitRepoId] = useState('');
     const [dagsGitBranch, setDagsGitBranch] = useState('main');
     const [dagsGitSubpath, setDagsGitSubpath] = useState('dags');
-    const [selectedStackId, setSelectedStackId] = useState('');
 
     const [targetProjectId, setTargetProjectId] = useState(() =>
         selectedProject?.id ? String(selectedProject.id) : projects[0]?.id ? String(projects[0].id) : ''
@@ -157,12 +153,6 @@ const BlueprintWizardPage = () => {
             setSelectedClusterId(String(clusters[0].id));
         }
     }, [clusters, selectedClusterId]);
-
-    useEffect(() => {
-        if (!selectedStackId && stacks.length > 0) {
-            setSelectedStackId(String(stacks[0].id));
-        }
-    }, [stacks, selectedStackId]);
 
     useEffect(() => {
         if (!selectedS3StorageId && s3Storages.length > 0) {
@@ -841,9 +831,6 @@ const BlueprintWizardPage = () => {
                             }
                             showSuccess('SMTP configuration created');
                         }}
-                        stacks={stacks}
-                        selectedStackId={selectedStackId}
-                        onSelectStack={setSelectedStackId}
                         projectBasics={projectBasics}
                         onProjectBasicsChange={setProjectBasics}
                         selectedBlueprintTitle={selectedBlueprint?.title}

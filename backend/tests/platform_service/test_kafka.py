@@ -371,7 +371,7 @@ async def test_kafka_default_image_and_chart_locked(test_stack_session):
     svc._resolve_namespace = AsyncMock(return_value="ns")
     mock_project = MagicMock(ingress_domain=None)
     mock_project.name = "mock-project"
-    mock_project.stack_id = 1
+    mock_project.k8s_cluster_id = 1
     svc.project = AsyncMock(return_value=mock_project)
 
     vars = await svc.template_vars(model)

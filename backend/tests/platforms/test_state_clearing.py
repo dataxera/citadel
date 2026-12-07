@@ -259,6 +259,108 @@ async def test_base_state_clear_noop():
 
 
 @pytest.mark.asyncio
+async def test_poller_does_not_clobber_decommissioning_committed_during_poll(
+    client: TestClient, test_project: dict
+):
+    """If another session commits status='decommissioning' while _poll is in flight, the poller must not overwrite it with 'error'."""
+    from sqlmodel.ext.asyncio.session import AsyncSession
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+    from citadel.fw.model import get_engine
+    from citadel.platform_service.airflow.model import AirflowPlatform, AirflowPlatformState
+    from citadel.platform_service.airflow.service import AirflowPlatformService
+    from citadel.platform_service.airflow.poller import AirflowPoller
+    from citadel.platform_service.nifi.model import NifiPlatform, NifiPlatformState
+    from citadel.platform_service.nifi.service import NifiPlatformService
+    from citadel.platform_service.nifi.poller import NifiPoller
+
+    engine = get_engine()
+    async_session_factory = async_sessionmaker(
+        engine, class_=AsyncSession, expire_on_commit=False
+    )
+
+    class MockRequest:
+        headers = {}
+
+    from citadel.platform_service.pgsql.model import PgSqlPlatform
+
+    async with async_session_factory() as setup_session:
+        pg = PgSqlPlatform(name="pg-race", title="PG Race", project_id=test_project["id"])
+        setup_session.add(pg)
+        await setup_session.flush()
+        af = AirflowPlatform(
+            name="af-race",
+            title="AF Race",
+            project_id=test_project["id"],
+            platform_pgsql_id=pg.id,
+        )
+        nf = NifiPlatform(name="nf-race", title="NF Race", project_id=test_project["id"])
+        setup_session.add(af)
+        setup_session.add(nf)
+        await setup_session.flush()
+        setup_session.add(
+            AirflowPlatformState(
+                platform_id=af.id, active=True, status="online", message="Healthy"
+            )
+        )
+        setup_session.add(
+            NifiPlatformState(
+                platform_id=nf.id, active=True, status="online", message="Healthy"
+            )
+        )
+        await setup_session.commit()
+        af_id, nf_id = af.id, nf.id
+
+    async def _run_race(svc_cls, poller_cls, model_cls, state_cls, model_id):
+        async with async_session_factory() as poller_session:
+            svc = svc_cls(MockRequest(), poller_session)
+            model = await poller_session.get(model_cls, model_id)
+            poller = poller_cls(svc, model)
+
+            async def _fake_to_thread(*args, **kwargs):
+                # Simulate decommission committing status='decommissioning' in another session
+                async with async_session_factory() as decomm_session:
+                    from sqlmodel import select
+
+                    res = await decomm_session.exec(
+                        select(state_cls).where(state_cls.platform_id == model_id)
+                    )
+                    st = res.one()
+                    st.status = "decommissioning"
+                    st.message = "Decommissioning: waiting for 1 resource(s) to terminate"
+                    await decomm_session.commit()
+                return (
+                    "error",
+                    'Cluster is unreachable: (404) "applications.argoproj.io" not found',
+                    {},
+                    [],
+                    [],
+                )
+
+            with patch("asyncio.to_thread", side_effect=_fake_to_thread), patch.object(
+                svc, "kubeconfig", return_value=""
+            ), patch.object(svc, "_resolve_namespace", return_value="default"):
+                await poller.poll()
+            await poller_session.commit()
+
+        async with async_session_factory() as verify_session:
+            from sqlmodel import select
+
+            res = await verify_session.exec(
+                select(state_cls).where(state_cls.platform_id == model_id)
+            )
+            final_state = res.one()
+            assert final_state.status == "decommissioning"
+            assert final_state.active is True
+
+    await _run_race(
+        AirflowPlatformService, AirflowPoller, AirflowPlatform, AirflowPlatformState, af_id
+    )
+    await _run_race(
+        NifiPlatformService, NifiPoller, NifiPlatform, NifiPlatformState, nf_id
+    )
+
+
+@pytest.mark.asyncio
 async def test_default_platform_state_clear(client: TestClient, test_project: dict):
     """Verifies DefaultPlatformState.clear resets base platform state attributes."""
     from citadel.platform_service.base import DefaultPlatformState

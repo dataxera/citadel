@@ -94,3 +94,4 @@ nav:
       - "0012. Service Permission Architecture": architecture-decisions/0012-service-permission-architecture.md
       - "0013. Decentralized Service State Clearing": architecture-decisions/0013-decentralized-service-state-clearing.md
       - "0014. Platform Service Versioning": architecture-decisions/0014-platform-service-versioning.md
+      - "0015. Cluster-Scoped Stack": architecture-decisions/0015-cluster-scoped-stack.md

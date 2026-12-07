@@ -25,9 +25,6 @@ class Project(NamedBase, table=True):
     ingress_domain: Optional[str] = Field(
         default=None, sa_type=String(length=255), nullable=True
     )
-    stack_id: Optional[int] = Field(
-        default=None, foreign_key="dxc_stack.id", index=True
-    )
     container_registry_ids: list[int] = Field(
         default_factory=list, sa_type=JSONType()
     )

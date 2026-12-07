@@ -190,16 +190,30 @@ def test_stack():
 
 @pytest.fixture(scope="function")
 def test_stack_session(test_stack):
-    """Return a minimal async session stub that resolves queries to test_stack."""
+    """Return a minimal async session stub that resolves Stack and K8sCluster queries."""
+    from citadel.service.k8s_cluster.model import K8sCluster
+
+    test_cluster = K8sCluster(
+        id=1,
+        name="test-cluster",
+        title="Test Cluster",
+        stack_id=test_stack.id,
+    )
+
     class _FakeResult:
+        def __init__(self, obj):
+            self._obj = obj
+
         def one_or_none(self):
-            return test_stack
+            return self._obj
 
         def first(self):
-            return test_stack
+            return self._obj
 
     class _FakeSession:
         async def exec(self, stmt):
-            return _FakeResult()
+            if "dxc_k8s_cluster" in str(stmt):
+                return _FakeResult(test_cluster)
+            return _FakeResult(test_stack)
 
     return _FakeSession()

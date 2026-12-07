@@ -494,7 +494,7 @@ async def test_airflow_images_resolved_and_rendered(test_stack_session):
     mock_project.name = "myproject"
     mock_project.ingress_domain = None
     mock_project.ldap_config_id = None
-    mock_project.stack_id = 1
+    mock_project.k8s_cluster_id = 1
     svc.project = AsyncMock(return_value=mock_project)
 
     mock_pgsql_svc = MagicMock()

@@ -2566,6 +2566,44 @@ def test_k8s_cluster_environment_crud_and_widgets(client: TestClient):
     assert option_values == ["production", "development", "testing", "disaster_recovery"]
 
 
+def test_k8s_cluster_stack_id_auto_defaults_and_cannot_be_cleared(client: TestClient):
+    """Creating a cluster without stack_id auto-assigns a stack, and clearing or invalidating it fails."""
+    create_resp = client.post(
+        "/api/v1/k8s_clusters",
+        json={
+            "name": "stack-check-cluster",
+            "title": "Stack Check Cluster",
+            "type": "in-cluster",
+        },
+    )
+    assert create_resp.status_code == 200, create_resp.text
+    cluster = create_resp.json()["data"]
+    assert cluster["stack_id"] is not None
+
+    clear_resp = client.put(
+        f"/api/v1/k8s_clusters/{cluster['id']}",
+        json={"stack_id": None},
+    )
+    assert clear_resp.status_code == 422, clear_resp.text
+
+    invalid_resp = client.post(
+        "/api/v1/k8s_clusters",
+        json={
+            "name": "bad-stack-cluster",
+            "title": "Bad Stack Cluster",
+            "type": "in-cluster",
+            "stack_id": 999999,
+        },
+    )
+    assert invalid_resp.status_code == 422, invalid_resp.text
+
+    from citadel.service.k8s_cluster.service import K8sClusterService
+
+    widgets = K8sClusterService.widgets()
+    assert "stack_id" in widgets
+    assert widgets["stack_id"]["endpoint"] == "/api/v1/stacks"
+
+
 
 
 

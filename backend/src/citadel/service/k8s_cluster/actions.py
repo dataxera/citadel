@@ -181,24 +181,20 @@ class InstallArgoCDAction(BaseAction):
         }
 
     async def _resolve_stack(self):
-        """Resolve stack linked via projects using this cluster or fall back to latest stack."""
+        """Resolve stack linked to this cluster or fall back to latest stack."""
         if hasattr(self.session, "_mock_name") or "mock" in type(self.session).__name__.lower():
             return None
 
-        from citadel.service.project.model import Project
         from citadel.service.stack.model import Stack
 
         stack = None
-        try:
-            proj_stmt = select(Project).where(Project.k8s_cluster_id == self.model.id)
-            res = await self.session.exec(proj_stmt)
-            proj = res.first()
-            if proj and proj.stack_id:
-                stack_stmt = select(Stack).where(Stack.id == proj.stack_id)
+        if getattr(self.model, "stack_id", None):
+            try:
+                stack_stmt = select(Stack).where(Stack.id == self.model.stack_id)
                 res_stack = await self.session.exec(stack_stmt)
                 stack = res_stack.one_or_none()
-        except Exception as e:
-            logger.warning(f"Failed to query project/stack for cluster: {e}")
+            except Exception as e:
+                logger.warning(f"Failed to query stack for cluster: {e}")
 
         if not stack:
             try:
@@ -216,7 +212,7 @@ class InstallArgoCDAction(BaseAction):
         default_chart: str = "",
         default_version: str = "",
     ) -> tuple[str, str, str]:
-        """Resolve integration chart (repo, chart, version) based on stack linked to project or fall back"""
+        """Resolve integration chart (repo, chart, version) based on stack linked to cluster or fall back."""
         stack = await self._resolve_stack()
         if stack:
             repo, chart, version = stack.get_chart_for_component(component_name, chart_key)
@@ -231,7 +227,7 @@ class InstallArgoCDAction(BaseAction):
         default_image: str = "",
         default_tag: str = "",
     ) -> tuple[str, str]:
-        """Resolve integration image (repository, tag) based on stack linked to project or fall back."""
+        """Resolve integration image (repository, tag) based on stack linked to cluster or fall back."""
         stack = await self._resolve_stack()
         if stack:
             img, tag = stack.get_image_for_component(component_name, image_key)
@@ -240,7 +236,7 @@ class InstallArgoCDAction(BaseAction):
         return default_image, default_tag
 
     async def resolve_integration_version(self, component_name: str, default_version: str) -> str:
-        """Resolve component integration version based on stack linked to project or fall back"""
+        """Resolve component integration version based on stack linked to cluster or fall back."""
         _, _, version = await self.resolve_integration_chart(
             component_name=component_name,
             chart_key="main",

@@ -13,7 +13,6 @@ import ClusterSetupStep from './ClusterSetupStep';
 import LdapSetupStep from './LdapSetupStep';
 import ProjectBasicsStep from './ProjectBasicsStep';
 import SmtpSetupStep from './SmtpSetupStep';
-import StackSetupStep from './StackSetupStep';
 import WizardSyncSection from './WizardSyncSection';
 import { DOMAIN_PATTERN, extractLoadBalancerTargets } from './wizardUtils';
 
@@ -22,8 +21,7 @@ const CREATE_SUBSTEPS = [
     { id: 'cluster', num: 2, label: 'K8s Cluster' },
     { id: 'ldap', num: 3, label: 'LDAP (Optional)' },
     { id: 'smtp', num: 4, label: 'SMTP (Optional)' },
-    { id: 'stack', num: 5, label: 'Stack' },
-    { id: 'project', num: 6, label: 'Extra Fields' },
+    { id: 'project', num: 5, label: 'Extra Fields' },
 ];
 
 /**
@@ -56,9 +54,6 @@ const ProjectSetupStep = ({
     selectedSmtpId,
     onSelectSmtp,
     onSmtpCreated,
-    stacks = [],
-    selectedStackId,
-    onSelectStack,
     projectBasics = {},
     onProjectBasicsChange,
     selectedBlueprintTitle,
@@ -144,11 +139,8 @@ const ProjectSetupStep = ({
         if (selectedSmtpId) {
             data.smtp_config_id = Number(selectedSmtpId);
         }
-        if (selectedStackId) {
-            data.stack_id = Number(selectedStackId);
-        }
         return data;
-    }, [projectBasics, selectedClusterId, selectedLdapId, selectedSmtpId, selectedStackId]);
+    }, [projectBasics, selectedClusterId, selectedLdapId, selectedSmtpId]);
 
     const currentStageIndex = CREATE_SUBSTEPS.findIndex((s) => s.id === createStage);
 
@@ -287,16 +279,6 @@ const ProjectSetupStep = ({
                             onSmtpCreated={onSmtpCreated}
                             darkMode={darkMode}
                             onBack={() => onCreateStageChange?.('ldap')}
-                            onNext={() => onCreateStageChange?.('stack')}
-                        />
-                    )}
-
-                    {createStage === 'stack' && (
-                        <StackSetupStep
-                            stacks={stacks}
-                            selectedStackId={selectedStackId}
-                            onSelectStack={onSelectStack}
-                            onBack={() => onCreateStageChange?.('smtp')}
                             onNext={() => onCreateStageChange?.('project')}
                         />
                     )}
@@ -313,7 +295,7 @@ const ProjectSetupStep = ({
                             </div>
                             <div className="p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40">
                                 <DynamicForm
-                                    key={`wizard-project-form-${projectBasics?.name || 'none'}-${selectedClusterId || 'none'}-${selectedLdapId || 'none'}-${selectedSmtpId || 'none'}-${selectedStackId || 'none'}`}
+                                    key={`wizard-project-form-${projectBasics?.name || 'none'}-${selectedClusterId || 'none'}-${selectedLdapId || 'none'}-${selectedSmtpId || 'none'}`}
                                     entityPath="/projects"
                                     mode="create"
                                     initialData={projectInitialData}
@@ -328,11 +310,11 @@ const ProjectSetupStep = ({
                             <div className="flex justify-start">
                                 <button
                                     type="button"
-                                    onClick={() => onCreateStageChange?.('stack')}
+                                    onClick={() => onCreateStageChange?.('smtp')}
                                     className="dxc-btn-secondary px-4 py-2 text-sm font-semibold flex items-center gap-2"
                                 >
                                     <ArrowLeft size={16} />
-                                    Back to Stack
+                                    Back to SMTP
                                 </button>
                             </div>
                         </div>

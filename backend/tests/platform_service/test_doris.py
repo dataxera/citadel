@@ -180,7 +180,7 @@ async def test_doris_template_vars(mock_service_dependencies):
         name="default",
         title="Default Project",
         ingress_domain="apps.example.com",
-        stack_id=None,
+        k8s_cluster_id=None,
     )
     svc.project = AsyncMock(return_value=mock_project)
 
@@ -218,7 +218,7 @@ async def test_doris_render_manifests(mock_service_dependencies):
         name="proj1",
         title="Project One",
         ingress_domain="apps.example.com",
-        stack_id=None,
+        k8s_cluster_id=None,
     )
     svc.project = AsyncMock(return_value=mock_project)
 

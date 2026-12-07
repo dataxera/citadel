@@ -20,6 +20,7 @@ This section documents the key architectural and technical decisions made during
 | 0012 | [Service-Specific Permission Architecture](0012-service-permission-architecture.md) |
 | 0013 | [Decentralized Service State Clearing via BaseState Subclasses](0013-decentralized-service-state-clearing.md) |
 | 0014 | [Platform Service Versioning and Rollback](0014-platform-service-versioning.md) |
+| 0015 | [Cluster-Scoped Stack Assignment](0015-cluster-scoped-stack.md) |
 
 ---
 

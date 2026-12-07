@@ -14,7 +14,6 @@ from citadel.service import Service, after_create, before_create, before_delete,
 from citadel.service.container_registry.model import ContainerRegistry
 from citadel.service.k8s_cluster.actions import CORE_INTEGRATIONS
 from citadel.service.k8s_cluster.model import K8sCluster, K8sClusterStatus
-from citadel.service.stack.model import Stack
 from citadel.service.trusted_certs.model import TrustedCert
 from citadel.tasks.poll_coordinator import schedule_k8s_cluster_poll
 
@@ -75,13 +74,12 @@ class ProjectService(Service[Project]):
             {
                 "id": "infrastructure",
                 "label": "Infrastructure & Networking",
-                "description": "Target Kubernetes cluster, namespace, ingress domain, and stack version.",
+                "description": "Target Kubernetes cluster, namespace, and ingress domain.",
                 "order": 1,
                 "fields": [
                     "k8s_cluster_id",
                     "k8s_namespace",
                     "ingress_domain",
-                    "stack_id",
                 ],
             },
             {
@@ -131,26 +129,6 @@ class ProjectService(Service[Project]):
                 message="Ingress domain is required",
             )
         model.ingress_domain = model.ingress_domain.strip()
-
-    @before_create
-    async def _ensure_stack_id_on_create(self, model: Project):
-        """Ensure stack_id is always populated (defaulting to latest stack) and valid."""
-        if model.stack_id is None:
-            res = await self.session.exec(select(Stack).order_by(Stack.id.desc()))
-            default_stack = res.first()
-            if not default_stack:
-                raise FieldValidationError(
-                    field_location=["stack_id"],
-                    message="Stack is required (no stacks available)",
-                )
-            model.stack_id = default_stack.id
-        else:
-            existing = await self.session.get(Stack, model.stack_id)
-            if not existing:
-                raise FieldValidationError(
-                    field_location=["stack_id"],
-                    message=f"Stack ID {model.stack_id} not found",
-                )
 
     @after_create()
     async def _sync_integrations_on_create(self, model: Project):
@@ -207,22 +185,6 @@ class ProjectService(Service[Project]):
                     message="Ingress domain is required",
                 )
             data.ingress_domain = data.ingress_domain.strip()
-
-    @before_update
-    async def _validate_stack_id_on_update(self, model: Project, data: Project):
-        """Ensure stack_id cannot be cleared and references an existing Stack."""
-        if "stack_id" in getattr(data, "model_fields_set", set()):
-            if data.stack_id is None:
-                raise FieldValidationError(
-                    field_location=["stack_id"],
-                    message="Stack cannot be cleared",
-                )
-            existing = await self.session.get(Stack, data.stack_id)
-            if not existing:
-                raise FieldValidationError(
-                    field_location=["stack_id"],
-                    message=f"Stack ID {data.stack_id} not found",
-                )
 
     async def _validate_id_list(
         self, model_cls: type[Any], ids: list[int] | None, field_name: str, label: str
@@ -486,13 +448,6 @@ class ProjectService(Service[Project]):
                 "label": "SMTP Configuration",
                 "type": "relationship",
                 "endpoint": "/api/v1/smtp_configs",
-                "field": "id",
-            },
-            "stack_id": {
-                "order": 13,
-                "label": "Stack",
-                "type": "relationship",
-                "endpoint": "/api/v1/stacks",
                 "field": "id",
             },
             "container_registry_ids": {

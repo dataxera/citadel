@@ -164,19 +164,23 @@ async def test_resolve_chart_version(mock_service_dependencies):
     session = DummySession()
     svc = TrinoPlatformService(request, session)
 
-    # 1. Test fallback when no stack is linked
+    from citadel.service.k8s_cluster.model import K8sCluster
+
+    # 1. Test fallback when no stack is linked on the cluster
     model = TrinoPlatform(
         name="trino-test",
         title="Trino Test",
         project_id=1,
     )
-    project = Project(id=1, name="proj", title="Proj", stack_id=None)
+    project = Project(id=1, name="proj", title="Proj", k8s_cluster_id=1)
+    cluster = K8sCluster(id=1, name="cls", title="Cls", stack_id=None)
     svc.project = AsyncMock(return_value=project)
+    svc.k8s_cluster = AsyncMock(return_value=cluster)
 
     resolved_version = await svc.resolve_chart_version(model, "trino", "1.41.0")
     assert resolved_version == "1.41.0"
 
-    # 2. Test resolution when stack is linked
+    # 2. Test resolution when stack is linked on the cluster
     stack = Stack(
         id=5,
         name="my-stack",
@@ -195,7 +199,7 @@ async def test_resolve_chart_version(mock_service_dependencies):
             }
         }
     )
-    project.stack_id = 5
+    cluster.stack_id = 5
 
     # Mock session.exec(select(Stack)...)
     mock_result = MagicMock()
@@ -240,7 +244,7 @@ async def test_resolve_integration_version(mock_service_dependencies):
     version = await action.resolve_integration_version("cert-manager", "v1.20.0")
     assert version == "v1.20.0"
 
-    # 2. Test resolution from the project stack
+    # 2. Test resolution from the cluster stack
     stack = Stack(
         id=5,
         name="my-stack",
@@ -259,16 +263,13 @@ async def test_resolve_integration_version(mock_service_dependencies):
             }
         }
     )
-    project = Project(id=1, name="proj", title="Proj", stack_id=5)
-    
-    mock_result_proj = MagicMock()
-    mock_result_proj.first.return_value = project
-    
+    cluster.stack_id = 5
+
     mock_result_stack = MagicMock()
     mock_result_stack.one_or_none.return_value = stack
-    
-    session.exec = AsyncMock(side_effect=[mock_result_proj, mock_result_stack])
-    
+
+    session.exec = AsyncMock(return_value=mock_result_stack)
+
     version = await action.resolve_integration_version("cert-manager", "v1.20.0")
     assert version == "v1.99.0"
 

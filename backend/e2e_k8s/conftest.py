@@ -125,25 +125,37 @@ def e2e_cluster_and_project(
     cluster_name = f"citadel-e2e-cls-{e2e_run_id}"
     project_name = f"citadel-e2e-{e2e_run_id}"
 
-    cluster_resp = api_client.post(
-        "/k8s_clusters",
-        json={
-            "name": cluster_name,
-            "title": f"E2E Cluster {e2e_run_id}",
-            "type": "remote",
-            "environment": "testing",
-            "kubeconfig": k8s_preflight.kubeconfig_raw,
-        },
-    )
-    assert cluster_resp.status_code == 200, cluster_resp.text
-    cluster_id = cluster_resp.json()["data"]["id"]
-
     stacks_resp = api_client.get("/stacks")
     stack_id = None
     if stacks_resp.status_code == 200:
         stacks = stacks_resp.json().get("data") or []
         if stacks:
             stack_id = stacks[0]["id"]
+
+    cluster_payload = {
+        "name": cluster_name,
+        "title": f"E2E Cluster {e2e_run_id}",
+        "type": "remote",
+        "environment": "testing",
+        "kubeconfig": k8s_preflight.kubeconfig_raw,
+    }
+    if stack_id is not None:
+        cluster_payload["stack_id"] = stack_id
+
+    cluster_resp = api_client.post("/k8s_clusters", json=cluster_payload)
+    assert cluster_resp.status_code == 200, cluster_resp.text
+    cluster_id = cluster_resp.json()["data"]["id"]
+
+    def _cluster_online():
+        st_resp = api_client.get(f"/k8s_clusters/{cluster_id}/_state")
+        if st_resp.status_code != 200:
+            return None
+        state = unwrap_state(st_resp)
+        if state.get("status") == "online":
+            return state
+        return None
+
+    poll_until(_cluster_online, timeout=60, interval=2, desc=f"cluster {cluster_name} online")
 
     project_payload = {
         "name": project_name,
@@ -152,14 +164,15 @@ def e2e_cluster_and_project(
         "k8s_cluster_id": cluster_id,
         "ingress_domain": f"e2e-{e2e_run_id}.example.invalid",
     }
-    if stack_id is not None:
-        project_payload["stack_id"] = stack_id
 
     project_resp = api_client.post("/projects", json=project_payload)
     assert project_resp.status_code == 200, project_resp.text
     project_id = project_resp.json()["data"]["id"]
 
+    sync_triggered = False
+
     def _project_synced():
+        nonlocal sync_triggered
         st_resp = api_client.get(f"/projects/{project_id}/_state")
         if st_resp.status_code != 200:
             return None
@@ -169,6 +182,12 @@ def e2e_cluster_and_project(
             return state
         if sync_state.get("status") == "error":
             raise AssertionError(f"Project {project_name} integrations sync failed: {sync_state!r}")
+        if not sync_state.get("status") and not sync_triggered:
+            sync_triggered = True
+            api_client.post(
+                f"/projects/{project_id}/_actions",
+                json={"action": "sync_project_integrations"},
+            )
         return None
 
     poll_until(_project_synced, timeout=90, interval=2, desc=f"project {project_name} integrations sync")

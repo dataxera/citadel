@@ -152,7 +152,7 @@ async def test_pgsql_images_resolved_from_stack(test_stack_session):
     mock_project = MagicMock()
     mock_project.name = "myproject"
     mock_project.title = "My Project"
-    mock_project.stack_id = 1
+    mock_project.k8s_cluster_id = 1
     svc.project = AsyncMock(return_value=mock_project)
 
     vars = await svc.template_vars(model)

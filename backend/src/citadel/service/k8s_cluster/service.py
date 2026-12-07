@@ -20,8 +20,10 @@ from citadel.fw.k8s_metrics import (
     find_prometheus_service as _find_prometheus_service,
     query_prometheus_volume_stats,
 )
-from citadel.service import Service
+from citadel.fw.exc import FieldValidationError
+from citadel.service import Service, before_create, before_update
 from citadel.fw.model import ts_now
+from citadel.service.stack.model import Stack
 from citadel.tasks.poll_coordinator import schedule_k8s_cluster_poll
 from .model import (
     DEFAULT_NODE_ROLES,
@@ -491,9 +493,9 @@ class K8sClusterService(Service[K8sCluster]):
             {
                 "id": "general",
                 "label": "General",
-                "description": "Cluster identity and description.",
+                "description": "Cluster identity, stack version, and description.",
                 "order": 0,
-                "fields": ["name", "title", "environment", "description"],
+                "fields": ["name", "title", "environment", "stack_id", "description"],
             },
             {
                 "id": "connection",
@@ -514,6 +516,42 @@ class K8sClusterService(Service[K8sCluster]):
     async def on_state_requested(self, model: K8sCluster):
         """Trigger a deduplicated background poll when cluster state is viewed."""
         await schedule_k8s_cluster_poll(model.id)
+
+    @before_create
+    async def _ensure_stack_id_on_create(self, model: K8sCluster):
+        """Ensure stack_id is always populated (defaulting to latest stack) and valid."""
+        if model.stack_id is None:
+            res = await self.session.exec(select(Stack).order_by(Stack.id.desc()))
+            default_stack = res.first()
+            if not default_stack:
+                raise FieldValidationError(
+                    field_location=["stack_id"],
+                    message="Stack is required (no stacks available)",
+                )
+            model.stack_id = default_stack.id
+        else:
+            existing = await self.session.get(Stack, model.stack_id)
+            if not existing:
+                raise FieldValidationError(
+                    field_location=["stack_id"],
+                    message=f"Stack ID {model.stack_id} not found",
+                )
+
+    @before_update
+    async def _validate_stack_id_on_update(self, model: K8sCluster, data: K8sCluster):
+        """Ensure stack_id cannot be cleared and references an existing Stack."""
+        if "stack_id" in getattr(data, "model_fields_set", set()):
+            if data.stack_id is None:
+                raise FieldValidationError(
+                    field_location=["stack_id"],
+                    message="Stack cannot be cleared",
+                )
+            existing = await self.session.get(Stack, data.stack_id)
+            if not existing:
+                raise FieldValidationError(
+                    field_location=["stack_id"],
+                    message=f"Stack ID {data.stack_id} not found",
+                )
 
     async def delete(self, model_id: int):
         """Delete cluster and its associated status record."""
@@ -1499,6 +1537,13 @@ class K8sClusterService(Service[K8sCluster]):
                     {"label": "Disaster Recovery", "value": "disaster_recovery"},
                 ],
                 "label": "Environment",
+            },
+            "stack_id": {
+                "order": 9,
+                "label": "Stack",
+                "type": "relationship",
+                "endpoint": "/api/v1/stacks",
+                "field": "id",
             },
             "type": {
                 "order": 10,

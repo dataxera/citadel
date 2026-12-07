@@ -179,7 +179,9 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
             if cls not in PlatformService._registered_services:
                 PlatformService._registered_services.append(cls)
 
-    async def platform_state(self, model: T | int) -> PlatformStateBase | None:
+    async def platform_state(
+        self, model: T | int, refresh: bool = False
+    ) -> PlatformStateBase | None:
         """
         Returns the platform state model for the given platform.
         """
@@ -187,11 +189,37 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
             return None
 
         platform_id = model if isinstance(model, int) else model.id
-
-        result = await self.session.exec(
-            select(self.state_model).where(self.state_model.platform_id == platform_id)
+        stmt = select(self.state_model).where(
+            self.state_model.platform_id == platform_id
         )
+        if refresh:
+            stmt = stmt.execution_options(populate_existing=True).with_for_update()
+
+        result = await self.session.exec(stmt)
         return result.one_or_none()
+
+    async def refresh_state_before_poll_write(
+        self, model: T
+    ) -> tuple[PlatformStateBase, bool]:
+        """Re-read the latest committed state before a poller writes results.
+
+        Returns ``(state, should_write)``. If the service became inactive or entered
+        ``decommissioning`` while the Kubernetes poll was in flight, ``should_write``
+        is ``False`` so the poller does not clobber the transition.
+        """
+        state = await self.platform_state(model, refresh=True)
+        if not state:
+            state = self.state_model(platform_id=model.id)
+            self.session.add(state)
+            return state, True
+        if not state.active:
+            state.status = "offline"
+            state.message = "Decommissioned"
+            await self.session.flush()
+            return state, False
+        if state.status == "decommissioning":
+            return state, False
+        return state, True
 
     def populate_trusted_cert_init_container(self, model: T, vars: dict) -> dict:
         """Injects trusted_cert_init_container variable into the vars dict."""
@@ -797,8 +825,8 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
             logger.error(
                 f"Error polling {self.__class__.__name__} for {model.name}: {e}"
             )
-            state = await self.platform_state(model)
-            if state:
+            state = await self.platform_state(model, refresh=True)
+            if state and state.active and state.status != "decommissioning":
                 state.status = "error"
                 state.message = f"Cluster is unreachable: {str(e)}"
                 state.last_heartbeat = ts_now()
@@ -1834,6 +1862,29 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
             return "default"
         return project.k8s_namespace or project.name
 
+    async def k8s_cluster(self, model: T) -> K8sCluster | None:
+        """Return the K8sCluster associated with the model's project, if any."""
+        project = await self.project(model)
+        cluster_id = getattr(project, "k8s_cluster_id", None)
+        if not cluster_id:
+            return None
+        result = await self.session.exec(
+            select(K8sCluster).where(K8sCluster.id == cluster_id)
+        )
+        return result.one_or_none()
+
+    async def _resolve_cluster_stack(self, model: T):
+        """Resolve the Stack linked to the model's target K8sCluster."""
+        cluster = await self.k8s_cluster(model)
+        stack_id = getattr(cluster, "stack_id", None) if cluster else None
+        if not stack_id:
+            return None
+        from citadel.service.stack.model import Stack
+        result = await self.session.exec(
+            select(Stack).where(Stack.id == stack_id)
+        )
+        return result.one_or_none()
+
     async def resolve_image(
         self,
         model: T,
@@ -1842,31 +1893,24 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
         default_tag: str = "",
         image_key: str = "main",
     ) -> tuple[str, str]:
-        """Resolves the image and tag for a component from the project's stack.
+        """Resolves the image and tag for a component from the cluster's stack.
         Falls back to default values if stack is not configured.
         """
-        project = await self.project(model)
         if hasattr(self.session, "_mock_name") or "mock" in type(self.session).__name__.lower():
             if ":" in default_image and not default_tag:
                 parts = default_image.split(":")
                 return parts[0], parts[1]
             return default_image, default_tag
 
-        if project.stack_id:
+        stack = await self._resolve_cluster_stack(model)
+        if stack:
+            img, tag = stack.get_image_for_component(component_name, image_key)
+            if img:
+                if ":" in img and not tag:
+                    parts = img.split(":")
+                    return parts[0], parts[1]
+                return img, tag or default_tag
 
-            from citadel.service.stack.model import Stack
-            result = await self.session.exec(
-                select(Stack).where(Stack.id == project.stack_id)
-            )
-            stack = result.one_or_none()
-            if stack:
-                img, tag = stack.get_image_for_component(component_name, image_key)
-                if img:
-                    if ":" in img and not tag:
-                        parts = img.split(":")
-                        return parts[0], parts[1]
-                    return img, tag or default_tag
-        
         # Parse default tag from default_image if not provided explicitly
         if ":" in default_image and not default_tag:
             parts = default_image.split(":")
@@ -1882,23 +1926,17 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
         default_chart: str = "",
         default_version: str = "",
     ) -> tuple[str, str, str]:
-        """Resolves the repo URL, chart name, and chart version for a component from the project's stack.
+        """Resolves the repo URL, chart name, and chart version for a component from the cluster's stack.
         Falls back to default values if stack is not configured or chart_key is missing.
         """
-        project = await self.project(model)
         if hasattr(self.session, "_mock_name") or "mock" in type(self.session).__name__.lower():
             return default_repo, default_chart, default_version
 
-        if project.stack_id:
-            from citadel.service.stack.model import Stack
-            result = await self.session.exec(
-                select(Stack).where(Stack.id == project.stack_id)
-            )
-            stack = result.one_or_none()
-            if stack:
-                repo, chart, version = stack.get_chart_for_component(component_name, chart_key)
-                if repo or chart or version:
-                    return repo or default_repo, chart or default_chart, version or default_version
+        stack = await self._resolve_cluster_stack(model)
+        if stack:
+            repo, chart, version = stack.get_chart_for_component(component_name, chart_key)
+            if repo or chart or version:
+                return repo or default_repo, chart or default_chart, version or default_version
 
         return default_repo, default_chart, default_version
 
@@ -1908,7 +1946,7 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
         component_name: str,
         default_chart_version: str,
     ) -> str:
-        """Resolves the chart version for a component from the project's stack.
+        """Resolves the chart version for a component from the cluster's stack.
         Falls back to default value if stack is not configured.
         """
         _, _, version = await self.resolve_chart(
