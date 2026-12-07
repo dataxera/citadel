@@ -24,6 +24,7 @@ CITADEL_SKIP_CERT_MANAGER="${CITADEL_SKIP_CERT_MANAGER:-false}"
 CITADEL_TLS_ENABLED="${CITADEL_TLS_ENABLED:-true}"
 CITADEL_TLS_SANS="${CITADEL_TLS_SANS:-}"
 CITADEL_BOOTSTRAP_K3S="${CITADEL_BOOTSTRAP_K3S:-auto}"
+CITADEL_K3S_VERSION="${CITADEL_K3S_VERSION:-${INSTALL_K3S_VERSION:-v1.31.2+k3s1}}"
 CITADEL_K3S_NODE_IP="${CITADEL_K3S_NODE_IP:-}"
 CITADEL_LB_IP_RANGE="${CITADEL_LB_IP_RANGE:-}"
 CITADEL_LB_INTERFACE="${CITADEL_LB_INTERFACE:-}"
@@ -601,8 +602,8 @@ bootstrap_k3s_and_helm() {
     if [[ -n "$CITADEL_OPENEBS_LVM_VG" ]]; then
       k3s_exec="${k3s_exec} --disable=local-storage"
     fi
-    log "Installing single-node K3s (Flannel/Traefik/ServiceLB/kube-proxy disabled for Cilium + Citadel)..."
-    curl -sfL https://get.k3s.io | INSTALL_K3S_EXEC="$k3s_exec" $SUDO sh -
+    log "Installing single-node K3s (${CITADEL_K3S_VERSION}, Flannel/Traefik/ServiceLB/kube-proxy disabled for Cilium + Citadel)..."
+    curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="$CITADEL_K3S_VERSION" INSTALL_K3S_EXEC="$k3s_exec" $SUDO sh -
   else
     log "K3s is already installed."
     if command -v systemctl >/dev/null 2>&1 && $SUDO systemctl list-unit-files k3s.service >/dev/null 2>&1; then
