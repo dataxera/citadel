@@ -249,17 +249,26 @@ class InstallArgoCDAction(BaseAction):
         logger.info(f"Installing ArgoCD for cluster {self.model.name}")
 
         repo_url, chart_name, version = await self.resolve_integration_chart(
-            "argocd", "main", "https://argoproj.github.io/argo-helm", "argo/argo-cd", "9.4.4"
+            "argocd", "main", "https://argoproj.github.io/argo-helm", "argo/argo-cd", ""
         )
-        main_img, main_tag = await self.resolve_integration_image(
-            "argocd", "main", "quay.io/argoproj/argocd", "v2.14.2"
-        )
-        dex_img, dex_tag = await self.resolve_integration_image(
-            "argocd", "dex", "ghcr.io/dexidp/dex", "v2.41.1"
-        )
-        redis_img, redis_tag = await self.resolve_integration_image(
-            "argocd", "redis", "public.ecr.aws/docker/library/redis", "7.4.2-alpine"
-        )
+        main_img, main_tag = await self.resolve_integration_image("argocd", "main")
+        dex_img, dex_tag = await self.resolve_integration_image("argocd", "dex")
+        redis_img, redis_tag = await self.resolve_integration_image("argocd", "redis")
+
+        set_vals: dict[str, str] = {}
+        if main_img:
+            set_vals["global.image.repository"] = main_img
+        if main_tag:
+            set_vals["global.image.tag"] = main_tag
+        if dex_img:
+            set_vals["dex.image.repository"] = dex_img
+        if dex_tag:
+            set_vals["dex.image.tag"] = dex_tag
+        if redis_img:
+            set_vals["redis.image.repository"] = redis_img
+        if redis_tag:
+            set_vals["redis.image.tag"] = redis_tag
+
         release_name = "argocd"
         namespace = "argocd"
 
@@ -269,15 +278,8 @@ class InstallArgoCDAction(BaseAction):
             release_name=release_name,
             chart_name=chart_name,
             namespace=namespace,
-            set_vals={
-                "global.image.repository": main_img,
-                "global.image.tag": main_tag,
-                "dex.image.repository": dex_img,
-                "dex.image.tag": dex_tag,
-                "redis.image.repository": redis_img,
-                "redis.image.tag": redis_tag,
-            },
-            version=version,
+            set_vals=set_vals or None,
+            version=version or None,
         )
 
         await self.ensure_load_balancer()

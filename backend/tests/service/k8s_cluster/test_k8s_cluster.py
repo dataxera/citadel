@@ -988,6 +988,34 @@ async def test_install_argocd_locks_images_and_chart(test_stack):
 
 
 @pytest.mark.asyncio
+async def test_install_argocd_follows_chart_defaults_without_stack():
+    """Verify InstallArgoCDAction does not hardcode chart version or image overrides when no stack is set."""
+    from unittest.mock import AsyncMock
+    from citadel.service.k8s_cluster.model import K8sCluster, K8sClusterType
+    from citadel.service.k8s_cluster.actions import InstallArgoCDAction
+
+    cluster = K8sCluster(
+        name="test-cluster-argo-no-stack",
+        title="Test Cluster Argo No Stack",
+        type=K8sClusterType.REMOTE,
+        kubeconfig="fake-kubeconfig",
+    )
+    mock_svc = MagicMock()
+    action = InstallArgoCDAction(cluster, mock_svc)
+    action._resolve_stack = AsyncMock(return_value=None)
+    action._install_helm_chart = AsyncMock()
+    action._apply_template = AsyncMock()
+
+    await action.run()
+    action._install_helm_chart.assert_awaited_once()
+    kwargs = action._install_helm_chart.call_args.kwargs
+    assert kwargs["repo_url"] == "https://argoproj.github.io/argo-helm"
+    assert kwargs["chart_name"] == "argo/argo-cd"
+    assert not kwargs["version"]
+    assert not kwargs["set_vals"]
+
+
+@pytest.mark.asyncio
 async def test_install_other_integrations_lock_images(test_stack):
     """Verify CNPG, Envoy Gateway, Kafka Operator, and NiFiKop render images from test_stack."""
     from unittest.mock import AsyncMock
