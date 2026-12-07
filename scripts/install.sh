@@ -43,6 +43,7 @@ CITADEL_BACKUP_RETENTION="${CITADEL_BACKUP_RETENTION:-30d}"
 GENERATED_VALUES_FILE=""
 PORT_FORWARD_PID=""
 LB_POOL_CHECKED="false"
+FIREWALL_CONFIGURED="false"
 
 cleanup() {
   if [[ -n "${PORT_FORWARD_PID:-}" ]]; then
@@ -267,6 +268,47 @@ validate_lb_ip_range() {
   fi
 }
 
+# Return the preferred (storage) version for a Kubernetes CRD, or a fallback version.
+get_crd_api_version() {
+  local crd="$1"
+  local fallback="$2"
+  local ver=""
+  ver=$(kubectl get crd "$crd" -o jsonpath='{range .spec.versions[?(@.storage==true)]}{.name}{end}' 2>/dev/null || true)
+  if [[ -z "$ver" ]]; then
+    ver=$(kubectl get crd "$crd" -o jsonpath='{.spec.versions[0].name}' 2>/dev/null || true)
+  fi
+  echo "${ver:-$fallback}"
+}
+
+# Apply CiliumL2AnnouncementPolicy if the CRD is present and no policy exists (or when creating pool).
+apply_cilium_l2_policy() {
+  if ! kubectl get crd ciliuml2announcementpolicies.cilium.io >/dev/null 2>&1; then
+    warn "CRD 'ciliuml2announcementpolicies.cilium.io' not found; skipping CiliumL2AnnouncementPolicy. Ensure Cilium is installed with l2announcements.enabled=true."
+    return 0
+  fi
+
+  local l2_ver=""
+  l2_ver="$(get_crd_api_version ciliuml2announcementpolicies.cilium.io v2alpha1)"
+  local lb_iface=""
+  lb_iface="$(detect_primary_iface)"
+
+  {
+    cat <<EOF
+apiVersion: cilium.io/${l2_ver}
+kind: CiliumL2AnnouncementPolicy
+metadata:
+  name: citadel-l2-policy
+spec:
+  externalIPs: true
+  loadBalancerIPs: true
+EOF
+    if [[ -n "$lb_iface" ]]; then
+      echo "  interfaces:"
+      echo "    - $(yaml_quote "^${lb_iface}\$")"
+    fi
+  } | kubectl apply -f -
+}
+
 # Prompt for (if needed) and configure CiliumLoadBalancerIPPool and CiliumL2AnnouncementPolicy.
 configure_cilium_lb_pool() {
   local k3s_node_ip="${1:-}"
@@ -274,6 +316,10 @@ configure_cilium_lb_pool() {
 
   if [[ -z "$CITADEL_LB_IP_RANGE" ]] && kubectl get ciliumloadbalancerippool -o name 2>/dev/null | grep -q .; then
     log "Cilium LoadBalancer IP pool already configured."
+    if kubectl get crd ciliuml2announcementpolicies.cilium.io >/dev/null 2>&1 && ! kubectl get ciliuml2announcementpolicy -o name 2>/dev/null | grep -q .; then
+      log "Configuring missing CiliumL2AnnouncementPolicy 'citadel-l2-policy'..."
+      apply_cilium_l2_policy
+    fi
     return 0
   fi
 
@@ -323,33 +369,31 @@ configure_cilium_lb_pool() {
     block_yaml=$(printf '    - start: %s\n      stop: %s' "$(yaml_quote "$CITADEL_LB_IP_RANGE")" "$(yaml_quote "$CITADEL_LB_IP_RANGE")")
   fi
 
-  local lb_iface=""
-  lb_iface="$(detect_primary_iface)"
+  # Wait briefly for Cilium LB CRDs to register after Cilium Helm install
+  local attempt=0
+  while (( attempt < 15 )); do
+    if kubectl get crd ciliumloadbalancerippools.cilium.io >/dev/null 2>&1 && kubectl get crd ciliuml2announcementpolicies.cilium.io >/dev/null 2>&1; then
+      break
+    fi
+    sleep 2
+    attempt=$((attempt + 1))
+  done
+
+  local pool_ver=""
+  pool_ver="$(get_crd_api_version ciliumloadbalancerippools.cilium.io v2)"
 
   log "Configuring Cilium L2 LoadBalancer IP pool 'citadel-pool' (${CITADEL_LB_IP_RANGE})..."
-  {
-    cat <<EOF
-apiVersion: cilium.io/v2alpha1
+  cat <<EOF | kubectl apply -f -
+apiVersion: cilium.io/${pool_ver}
 kind: CiliumLoadBalancerIPPool
 metadata:
   name: citadel-pool
 spec:
   blocks:
 ${block_yaml}
----
-apiVersion: cilium.io/v2alpha1
-kind: CiliumL2AnnouncementPolicy
-metadata:
-  name: citadel-l2-policy
-spec:
-  externalIPs: true
-  loadBalancerIPs: true
 EOF
-    if [[ -n "$lb_iface" ]]; then
-      echo "  interfaces:"
-      echo "    - $(yaml_quote "^${lb_iface}\$")"
-    fi
-  } | kubectl apply -f -
+
+  apply_cilium_l2_policy
 }
 
 apply_k3s_os_tuning() {
@@ -389,6 +433,85 @@ TasksMax=infinity
 EOF
   if command -v systemctl >/dev/null 2>&1; then
     $SUDO systemctl daemon-reload
+  fi
+}
+
+# Configure host firewall (firewalld / ufw) for K3s and Cilium pod/service CIDRs and ports.
+configure_k3s_firewall() {
+  FIREWALL_CONFIGURED="true"
+
+  if command -v firewall-cmd >/dev/null 2>&1 && command -v systemctl >/dev/null 2>&1 && $SUDO systemctl is-active --quiet firewalld 2>/dev/null; then
+    local changed=0
+    local src=""
+    for src in 10.42.0.0/16 10.43.0.0/16; do
+      if ! $SUDO firewall-cmd --permanent --zone=trusted --query-source="$src" >/dev/null 2>&1; then
+        $SUDO firewall-cmd --permanent --zone=trusted --add-source="$src" >/dev/null
+        changed=1
+      fi
+    done
+    local iface=""
+    for iface in cilium_host cilium_net cilium_vxlan lxc+; do
+      if ! $SUDO firewall-cmd --permanent --zone=trusted --query-interface="$iface" >/dev/null 2>&1; then
+        $SUDO firewall-cmd --permanent --zone=trusted --add-interface="$iface" >/dev/null
+        changed=1
+      fi
+    done
+    local port=""
+    for port in 6443/tcp 10250/tcp 8472/udp 4240/tcp 30000-32767/tcp; do
+      if ! $SUDO firewall-cmd --permanent --query-port="$port" >/dev/null 2>&1; then
+        $SUDO firewall-cmd --permanent --add-port="$port" >/dev/null
+        changed=1
+      fi
+    done
+    if $SUDO firewall-cmd --get-policies >/dev/null 2>&1; then
+      if ! $SUDO firewall-cmd --permanent --get-policies 2>/dev/null | tr ' ' '\n' | grep -qx "citadel-cilium-in"; then
+        $SUDO firewall-cmd --permanent --new-policy=citadel-cilium-in >/dev/null
+        $SUDO firewall-cmd --permanent --policy=citadel-cilium-in --add-ingress-zone=ANY >/dev/null
+        $SUDO firewall-cmd --permanent --policy=citadel-cilium-in --add-egress-zone=trusted >/dev/null
+        $SUDO firewall-cmd --permanent --policy=citadel-cilium-in --set-target=ACCEPT >/dev/null
+        changed=1
+      fi
+      if ! $SUDO firewall-cmd --permanent --get-policies 2>/dev/null | tr ' ' '\n' | grep -qx "citadel-cilium-out"; then
+        $SUDO firewall-cmd --permanent --new-policy=citadel-cilium-out >/dev/null
+        $SUDO firewall-cmd --permanent --policy=citadel-cilium-out --add-ingress-zone=trusted >/dev/null
+        $SUDO firewall-cmd --permanent --policy=citadel-cilium-out --add-egress-zone=ANY >/dev/null
+        $SUDO firewall-cmd --permanent --policy=citadel-cilium-out --set-target=ACCEPT >/dev/null
+        changed=1
+      fi
+    fi
+    if [[ "$changed" -eq 1 ]]; then
+      log "Updating firewalld rules for K3s + Cilium..."
+      $SUDO firewall-cmd --reload >/dev/null
+    fi
+  fi
+
+  if command -v ufw >/dev/null 2>&1 && $SUDO ufw status 2>/dev/null | grep -q "Status: active"; then
+    log "Ensuring ufw rules for K3s + Cilium..."
+    $SUDO ufw allow from 10.42.0.0/16 >/dev/null 2>&1 || true
+    $SUDO ufw allow from 10.43.0.0/16 >/dev/null 2>&1 || true
+    $SUDO ufw allow 6443/tcp >/dev/null 2>&1 || true
+    $SUDO ufw allow 10250/tcp >/dev/null 2>&1 || true
+    $SUDO ufw allow 8472/udp >/dev/null 2>&1 || true
+    $SUDO ufw allow 4240/tcp >/dev/null 2>&1 || true
+    $SUDO ufw allow 30000:32767/tcp >/dev/null 2>&1 || true
+  fi
+}
+
+# Recover a Helm release stuck in a pending-* state from an interrupted previous run.
+cleanup_pending_helm_release() {
+  local ns="$1"
+  local release="$2"
+  if ! helm -n "$ns" list --pending -q 2>/dev/null | grep -qx "$release"; then
+    return 0
+  fi
+  local status=""
+  status=$(helm -n "$ns" status "$release" 2>/dev/null | awk -F': ' '/^STATUS:/{print $2; exit}' || true)
+  if [[ "$status" == "pending-install" ]]; then
+    warn "Found interrupted Helm release '${release}' (${status}) in '${ns}'. Cleaning up before retrying..."
+    helm -n "$ns" uninstall "$release" >/dev/null 2>&1 || true
+  elif [[ "$status" == "pending-upgrade" || "$status" == "pending-rollback" ]]; then
+    warn "Found interrupted Helm release '${release}' (${status}) in '${ns}'. Rolling back before retrying..."
+    helm -n "$ns" rollback "$release" >/dev/null 2>&1 || true
   fi
 }
 
@@ -471,6 +594,7 @@ bootstrap_k3s_and_helm() {
   fi
 
   apply_k3s_os_tuning
+  configure_k3s_firewall
 
   if [[ ! -f /etc/rancher/k3s/k3s.yaml ]] && ! command -v k3s >/dev/null 2>&1; then
     local k3s_exec="server --cluster-init --flannel-backend=none --disable-network-policy --disable-kube-proxy --disable=traefik --disable=servicelb --cluster-cidr=10.42.0.0/16 --service-cidr=10.43.0.0/16 --write-kubeconfig-mode=600"
@@ -481,6 +605,12 @@ bootstrap_k3s_and_helm() {
     curl -sfL https://get.k3s.io | INSTALL_K3S_EXEC="$k3s_exec" $SUDO sh -
   else
     log "K3s is already installed."
+    if command -v systemctl >/dev/null 2>&1 && $SUDO systemctl list-unit-files k3s.service >/dev/null 2>&1; then
+      if ! $SUDO systemctl is-active --quiet k3s 2>/dev/null; then
+        log "Starting k3s service..."
+        $SUDO systemctl start k3s
+      fi
+    fi
   fi
 
   if [[ -f /etc/rancher/k3s/k3s.yaml ]]; then
@@ -507,6 +637,7 @@ bootstrap_k3s_and_helm() {
     log "Installing Cilium CNI (kube-proxy replacement + L2 LoadBalancer) with API host ${k3s_node_ip}:6443..."
     helm repo add cilium https://helm.cilium.io/ --force-update >/dev/null
     helm repo update cilium >/dev/null
+    cleanup_pending_helm_release kube-system cilium
     helm upgrade --install cilium cilium/cilium \
       --namespace kube-system \
       --set kubeProxyReplacement=true \
@@ -514,6 +645,7 @@ bootstrap_k3s_and_helm() {
       --set k8sServicePort=6443 \
       --set l2announcements.enabled=true \
       --set externalIPs.enabled=true \
+      --set operator.replicas=1 \
       --set "ipam.operator.clusterPoolIPv4PodCIDRList=10.42.0.0/16" \
       --wait --timeout 5m
     log "Cilium CNI installed."
@@ -531,6 +663,7 @@ bootstrap_k3s_and_helm() {
       log "Installing OpenEBS lvm-localpv (VolumeGroup: ${CITADEL_OPENEBS_LVM_VG})..."
       helm repo add openebs-lvm https://openebs.github.io/lvm-localpv --force-update >/dev/null
       helm repo update openebs-lvm >/dev/null
+      cleanup_pending_helm_release openebs openebs-lvm
       helm upgrade --install openebs-lvm openebs-lvm/lvm-localpv \
         --namespace openebs \
         --create-namespace \
@@ -643,6 +776,10 @@ command -v kubectl >/dev/null 2>&1 || err "kubectl is required. Pass --bootstrap
 command -v helm >/dev/null 2>&1 || err "helm (v3.14+) is required. Install it from https://helm.sh/docs/intro/install/"
 check_helm_version
 
+if [[ "$(uname -s)" == "Linux" && "$CITADEL_DRY_RUN" != "true" && "$FIREWALL_CONFIGURED" != "true" && -f /etc/sysctl.d/99-citadel-k8s.conf ]]; then
+  configure_k3s_firewall
+fi
+
 if ! kubectl cluster-info >/dev/null 2>&1; then
   err "Cannot connect to a Kubernetes cluster. Configure KUBECONFIG or re-run with --bootstrap-k3s on a Linux VM."
 fi
@@ -711,6 +848,7 @@ if [[ "$CITADEL_SKIP_CNPG" != "true" ]]; then
       log "CloudNativePG CRD not found. Installing CloudNativePG operator..."
       helm repo add cnpg https://cloudnative-pg.github.io/charts --force-update >/dev/null
       helm repo update cnpg >/dev/null
+      cleanup_pending_helm_release cnpg-system cnpg
       helm upgrade --install cnpg cnpg/cloudnative-pg \
         --namespace cnpg-system \
         --create-namespace \
@@ -719,6 +857,9 @@ if [[ "$CITADEL_SKIP_CNPG" != "true" ]]; then
     fi
   else
     log "CloudNativePG operator already present."
+    if [[ "$CITADEL_DRY_RUN" != "true" ]] && kubectl -n cnpg-system get deployment cnpg-cloudnative-pg >/dev/null 2>&1; then
+      kubectl -n cnpg-system rollout status deployment/cnpg-cloudnative-pg --timeout=120s
+    fi
   fi
 fi
 
@@ -731,6 +872,7 @@ if [[ "$CITADEL_TLS_ENABLED" == "true" && "$CITADEL_SKIP_CERT_MANAGER" != "true"
       log "cert-manager CRD not found. Installing cert-manager..."
       helm repo add jetstack https://charts.jetstack.io --force-update >/dev/null
       helm repo update jetstack >/dev/null
+      cleanup_pending_helm_release cert-manager cert-manager
       helm upgrade --install cert-manager jetstack/cert-manager \
         --namespace cert-manager \
         --create-namespace \
@@ -740,6 +882,9 @@ if [[ "$CITADEL_TLS_ENABLED" == "true" && "$CITADEL_SKIP_CERT_MANAGER" != "true"
     fi
   else
     log "cert-manager already present."
+    if [[ "$CITADEL_DRY_RUN" != "true" ]] && kubectl -n cert-manager get deployment cert-manager-webhook >/dev/null 2>&1; then
+      kubectl -n cert-manager rollout status deployment/cert-manager-webhook --timeout=120s
+    fi
   fi
 fi
 
@@ -962,6 +1107,7 @@ if [[ "$CITADEL_DRY_RUN" == "true" ]]; then
 fi
 
 log "Deploying Citadel ${CITADEL_VERSION} into namespace '${CITADEL_NAMESPACE}'..."
+cleanup_pending_helm_release "$CITADEL_NAMESPACE" "$CITADEL_RELEASE"
 helm "${HELM_ARGS[@]}"
 
 # 5. Optional post-install verification
