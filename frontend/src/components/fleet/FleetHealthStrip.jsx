@@ -7,10 +7,9 @@ import React from 'react';
 import {
     Server,
     Cpu,
-    Bell,
     Boxes,
     HardDrive,
-    AlertTriangle,
+    FolderKanban,
 } from 'lucide-react';
 
 const getUsageBarColor = (pct) => {
@@ -39,10 +38,9 @@ const FleetHealthStrip = ({ summary }) => {
     const ramTotal = summary?.ram_total ?? 0;
     const ramPct = ramTotal > 0 ? Math.min(100, Math.round((ramAlloc / ramTotal) * 100)) : 0;
 
-    const alertsCrit = summary?.alerts_critical ?? 0;
-    const alertsWarn = summary?.alerts_warning ?? 0;
-    const alertsTotal = summary?.alerts_total ?? 0;
-    const alertmanagerAvailable = Boolean(summary?.alertmanager_available);
+    const projectsTotal = summary?.projects_total ?? 0;
+    const projectsNeedingSync = summary?.projects_needing_sync ?? 0;
+    const projectsSynced = Math.max(0, projectsTotal - projectsNeedingSync);
 
     const servicesOnline = summary?.services_online ?? 0;
     const servicesTotal = summary?.services_total ?? 0;
@@ -54,7 +52,7 @@ const FleetHealthStrip = ({ summary }) => {
     return (
         <div
             id="fleet-health-strip"
-            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4"
+            className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4"
         >
             {/* Clusters Online */}
             <div id="kpi-clusters-online" className="dxc-card p-5 flex flex-col justify-between gap-3">
@@ -122,8 +120,82 @@ const FleetHealthStrip = ({ summary }) => {
                 </div>
             </div>
 
+            {/* Platform Services */}
+            <div id="kpi-platform-services" className="dxc-card p-5 flex flex-col justify-between gap-3">
+                <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        Platform Services
+                    </span>
+                    <div className="w-9 h-9 rounded-xl bg-purple-500/10 flex items-center justify-center text-purple-500">
+                        <Boxes className="w-4 h-4" />
+                    </div>
+                </div>
+                <div>
+                    <div className="flex items-baseline gap-1.5 tabular-nums">
+                        <span className="text-2xl font-black text-slate-900 dark:text-white">
+                            {servicesOnline}
+                        </span>
+                        <span className="text-sm font-semibold text-slate-400">
+                            / {servicesTotal}
+                        </span>
+                    </div>
+                    <p className="text-xs mt-1 text-slate-500 dark:text-slate-400">
+                        {servicesDegraded > 0 ? (
+                            <span className="text-amber-600 dark:text-amber-400 font-semibold">
+                                {servicesDegraded} degraded / pending
+                            </span>
+                        ) : (
+                            <span className="text-emerald-600 dark:text-emerald-400 font-medium">
+                                All services online
+                            </span>
+                        )}
+                    </p>
+                </div>
+            </div>
+
+            {/* Projects */}
+            <div id="kpi-projects" className="dxc-card p-5 flex flex-col justify-between gap-3">
+                <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        Projects
+                    </span>
+                    <div
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center ${
+                            projectsNeedingSync > 0
+                                ? 'bg-amber-500/10 text-amber-500'
+                                : 'bg-teal-500/10 text-teal-500'
+                        }`}
+                    >
+                        <FolderKanban className="w-4 h-4" />
+                    </div>
+                </div>
+                <div>
+                    <div className="flex items-baseline gap-1.5 tabular-nums">
+                        <span className="text-2xl font-black text-slate-900 dark:text-white">
+                            {projectsSynced}
+                        </span>
+                        <span className="text-sm font-semibold text-slate-400">
+                            / {projectsTotal}
+                        </span>
+                    </div>
+                    <p className="text-xs mt-1 text-slate-500 dark:text-slate-400">
+                        {projectsTotal === 0 ? (
+                            'No projects created'
+                        ) : projectsNeedingSync > 0 ? (
+                            <span className="text-amber-600 dark:text-amber-400 font-semibold">
+                                {projectsNeedingSync} {projectsNeedingSync === 1 ? 'needs' : 'need'} sync
+                            </span>
+                        ) : (
+                            <span className="text-emerald-600 dark:text-emerald-400 font-medium">
+                                All projects synced
+                            </span>
+                        )}
+                    </p>
+                </div>
+            </div>
+
             {/* Fleet Capacity */}
-            <div id="kpi-fleet-capacity" className="dxc-card p-5 flex flex-col justify-between gap-2.5">
+            <div id="kpi-fleet-capacity" className="dxc-card p-5 flex flex-col justify-between gap-2.5 sm:col-span-2">
                 <div className="flex items-center justify-between">
                     <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                         Fleet Capacity
@@ -161,83 +233,6 @@ const FleetHealthStrip = ({ summary }) => {
                             />
                         </div>
                     </div>
-                </div>
-            </div>
-
-            {/* Active Alerts */}
-            <div id="kpi-active-alerts" className="dxc-card p-5 flex flex-col justify-between gap-3">
-                <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                        Active Alerts
-                    </span>
-                    <div
-                        className={`w-9 h-9 rounded-xl flex items-center justify-center ${
-                            alertsCrit > 0
-                                ? 'bg-red-500/10 text-red-500'
-                                : alertsWarn > 0
-                                    ? 'bg-amber-500/10 text-amber-500'
-                                    : 'bg-emerald-500/10 text-emerald-500'
-                        }`}
-                    >
-                        {alertsTotal > 0 ? <AlertTriangle className="w-4 h-4" /> : <Bell className="w-4 h-4" />}
-                    </div>
-                </div>
-                <div>
-                    <div className="flex items-baseline gap-2">
-                        <span className="text-2xl font-black text-slate-900 dark:text-white">
-                            {alertsTotal}
-                        </span>
-                        {alertsCrit > 0 && (
-                            <span className="dxc-badge dxc-badge-danger text-[10px]">
-                                {alertsCrit} critical
-                            </span>
-                        )}
-                        {alertsWarn > 0 && (
-                            <span className="dxc-badge dxc-badge-warning text-[10px]">
-                                {alertsWarn} warn
-                            </span>
-                        )}
-                    </div>
-                    <p className="text-xs mt-1 text-slate-500 dark:text-slate-400">
-                        {!alertmanagerAvailable
-                            ? 'Alertmanager not detected'
-                            : alertsTotal === 0
-                                ? 'No firing alerts'
-                                : 'Across monitored clusters'}
-                    </p>
-                </div>
-            </div>
-
-            {/* Platform Services */}
-            <div id="kpi-platform-services" className="dxc-card p-5 flex flex-col justify-between gap-3">
-                <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                        Platform Services
-                    </span>
-                    <div className="w-9 h-9 rounded-xl bg-purple-500/10 flex items-center justify-center text-purple-500">
-                        <Boxes className="w-4 h-4" />
-                    </div>
-                </div>
-                <div>
-                    <div className="flex items-baseline gap-1.5 tabular-nums">
-                        <span className="text-2xl font-black text-slate-900 dark:text-white">
-                            {servicesOnline}
-                        </span>
-                        <span className="text-sm font-semibold text-slate-400">
-                            / {servicesTotal}
-                        </span>
-                    </div>
-                    <p className="text-xs mt-1 text-slate-500 dark:text-slate-400">
-                        {servicesDegraded > 0 ? (
-                            <span className="text-amber-600 dark:text-amber-400 font-semibold">
-                                {servicesDegraded} degraded / pending
-                            </span>
-                        ) : (
-                            <span className="text-emerald-600 dark:text-emerald-400 font-medium">
-                                All services online
-                            </span>
-                        )}
-                    </p>
                 </div>
             </div>
         </div>

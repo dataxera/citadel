@@ -10,7 +10,7 @@ import StatusBadge from '../StatusBadge';
 /**
  * Displays active firing Alertmanager/Prometheus alerts across the fleet.
  */
-const FleetAlertsPanel = ({ alerts = [], alertmanagerAvailable = false }) => {
+const FleetAlertsPanel = ({ alerts = [], alertmanagerAvailable = false, className = '' }) => {
     const [severityFilter, setSeverityFilter] = useState('all');
 
     const filteredAlerts = alerts.filter((a) => {
@@ -19,28 +19,31 @@ const FleetAlertsPanel = ({ alerts = [], alertmanagerAvailable = false }) => {
     });
 
     return (
-        <section id="fleet-alerts-panel" className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+        <section
+            id="fleet-alerts-panel"
+            className={`dxc-card p-5 flex flex-col gap-3 overflow-hidden ${className}`}
+        >
+            <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
                 <div className="flex items-center gap-2">
-                    <h3 className="text-lg font-bold tracking-tight text-slate-950 dark:text-white">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                         Cluster Alerts
                     </h3>
                     {alerts.length > 0 && (
-                        <span className="dxc-badge dxc-badge-danger">{alerts.length}</span>
+                        <span className="dxc-badge dxc-badge-danger text-[10px]">{alerts.length}</span>
                     )}
                 </div>
 
                 {alerts.length > 0 && (
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
                         {['all', 'critical', 'warning'].map((sev) => (
                             <button
                                 key={sev}
                                 type="button"
                                 onClick={() => setSeverityFilter(sev)}
-                                className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-sm font-semibold capitalize border transition-colors ${
+                                className={`px-2.5 py-1 rounded-lg text-xs font-semibold capitalize border transition-colors ${
                                     severityFilter === sev
                                         ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
-                                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700 dark:hover:bg-slate-700'
+                                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50 dark:bg-slate-800/80 dark:text-slate-200 dark:border-slate-700 dark:hover:bg-slate-700'
                                 }`}
                             >
                                 {sev}
@@ -51,8 +54,8 @@ const FleetAlertsPanel = ({ alerts = [], alertmanagerAvailable = false }) => {
             </div>
 
             {!alertmanagerAvailable && alerts.length === 0 ? (
-                <div className="dxc-card p-6 flex items-center gap-3 text-sm text-slate-500 dark:text-slate-400">
-                    <Bell size={18} className="shrink-0 text-slate-400" />
+                <div className="flex items-start gap-3 pt-2 text-sm text-slate-500 dark:text-slate-400">
+                    <Bell size={18} className="shrink-0 text-slate-400 mt-0.5" />
                     <span>
                         Alertmanager / Prometheus is not detected on online clusters. Install{' '}
                         <strong className="text-slate-700 dark:text-slate-200">Kube Prometheus Stack</strong>{' '}
@@ -60,12 +63,17 @@ const FleetAlertsPanel = ({ alerts = [], alertmanagerAvailable = false }) => {
                     </span>
                 </div>
             ) : alerts.length === 0 ? (
-                <div className="dxc-card p-6 flex items-center gap-3 text-sm text-emerald-700 dark:text-emerald-300">
+                <div className="flex items-center gap-3 pt-2 text-sm text-emerald-700 dark:text-emerald-300">
                     <CheckCircle2 size={18} className="shrink-0 text-emerald-500" />
                     <span>No active alerts firing across monitored clusters.</span>
                 </div>
+            ) : filteredAlerts.length === 0 ? (
+                <div className="flex items-center gap-3 pt-2 text-sm text-slate-500 dark:text-slate-400">
+                    <CheckCircle2 size={18} className="shrink-0 text-slate-400" />
+                    <span>No {severityFilter} alerts firing.</span>
+                </div>
             ) : (
-                <div className="dxc-card divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
+                <div className="flex-1 min-h-0 max-h-[320px] xl:max-h-none overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/80 -mx-5 px-5">
                     {filteredAlerts.map((alert, idx) => {
                         const sev = (alert.severity || 'none').toLowerCase();
                         const isCrit = sev === 'critical';
@@ -79,7 +87,7 @@ const FleetAlertsPanel = ({ alerts = [], alertmanagerAvailable = false }) => {
                         return (
                             <div
                                 key={`${alert.cluster_id}-${alert.name}-${alert.namespace}-${idx}`}
-                                className="px-5 py-4 flex items-start gap-3 hover:bg-slate-50/70 dark:hover:bg-slate-900/50 transition-colors"
+                                className="py-3 first:pt-1 last:pb-1 flex items-start gap-3 hover:bg-slate-50/70 dark:hover:bg-slate-900/50 transition-colors"
                             >
                                 <div className={`p-1.5 rounded-lg shrink-0 mt-0.5 ${iconBoxClass}`}>
                                     {isCrit ? (

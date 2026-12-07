@@ -178,6 +178,21 @@ def _evaluate_cluster_sync(status_model: Optional[K8sClusterStatus]) -> dict[str
     }
 
 
+def _summarize_pvs(status_model: Optional[K8sClusterStatus]) -> dict[str, Any]:
+    """Summarize PersistentVolume count, bound count, and GiB capacity/usage."""
+    pvs = (status_model.pvs_details or []) if status_model else []
+    pv_count = len(pvs)
+    pv_bound = sum(1 for pv in pvs if pv.get("status") == "Bound")
+    total_gib = sum(float(pv.get("capacity_gib") or 0.0) for pv in pvs)
+    used_vals = [float(pv["used_gib"]) for pv in pvs if pv.get("used_gib") is not None]
+    return {
+        "pv_count": pv_count,
+        "pv_bound": pv_bound,
+        "storage_total_gib": round(total_gib, 2),
+        "storage_used_gib": round(sum(used_vals), 2) if used_vals else None,
+    }
+
+
 def _evaluate_nodes(status_model: Optional[K8sClusterStatus]) -> tuple[int, int, list[dict[str, Any]]]:
     """Return (ready_nodes, total_nodes, unhealthy_nodes) from K8sClusterStatus."""
     if not status_model:
@@ -518,6 +533,13 @@ async def collect_fleet_overview(
     ram_total = 0.0
     ram_allocated = 0.0
 
+    projects_per_cluster: dict[int, int] = {}
+    for proj in scoped_projects:
+        if proj.k8s_cluster_id is not None:
+            projects_per_cluster[proj.k8s_cluster_id] = (
+                projects_per_cluster.get(proj.k8s_cluster_id, 0) + 1
+            )
+
     # Alert fetching tasks for online clusters with prometheus stack
     alert_tasks = []
     alert_cluster_refs: list[K8sCluster] = []
@@ -549,15 +571,24 @@ async def collect_fleet_overview(
             stack.is_k8s_version_compatible(k8s_ver) if stack else True
         )
 
+        pv_summary = _summarize_pvs(st)
+        integrations_installed = (
+            sum(1 for _, _, field in CORE_INTEGRATIONS if getattr(st, field, False))
+            if st
+            else 0
+        )
+
         cluster_summaries.append(
             {
                 "id": cluster.id,
                 "name": cluster.name,
                 "title": cluster.title,
                 "type": cluster.type,
+                "environment": getattr(cluster, "environment", None),
                 "status": c_status,
                 "message": st.message if st else None,
                 "k8s_version": k8s_ver,
+                "stack_name": (stack.title or stack.name) if stack else None,
                 "stack_k8s_compatible": stack_k8s_compatible,
                 "stack_supported_k8s_versions": stack_supported_versions,
                 "ready_nodes": ready_nodes,
@@ -567,9 +598,19 @@ async def collect_fleet_overview(
                 "cpu_allocated": round(c_cpu_alloc, 2),
                 "ram_total": round(c_ram_tot, 2),
                 "ram_allocated": round(c_ram_alloc, 2),
+                **pv_summary,
                 "needs_sync": sync_info["needs_sync"],
                 "sync_in_progress": sync_info["sync_in_progress"],
                 "missing_integrations": sync_info["missing_or_errored"],
+                "integrations_installed": integrations_installed,
+                "integrations_total": len(CORE_INTEGRATIONS),
+                "projects_count": projects_per_cluster.get(cluster.id, 0),
+                "services_total": 0,
+                "services_online": 0,
+                "services_degraded": 0,
+                "alerts_total": 0,
+                "alerts_critical": 0,
+                "alerts_warning": 0,
                 "kube_prometheus_stack_installed": bool(
                     st and st.kube_prometheus_stack_installed
                 ),
@@ -652,6 +693,7 @@ async def collect_fleet_overview(
             alert_tasks.append(_get_cluster_alerts_cached(cluster, bypass_cache=refresh))
 
     # Gather alerts concurrently across clusters
+    cluster_summary_by_id = {c["id"]: c for c in cluster_summaries}
     all_alerts: list[dict[str, Any]] = []
     alertmanager_available = False
     if alert_tasks:
@@ -662,6 +704,7 @@ async def collect_fleet_overview(
             c_alerts, c_avail = res
             if c_avail:
                 alertmanager_available = True
+            c_summary = cluster_summary_by_id.get(cluster.id)
             for alert in c_alerts:
                 enriched = {
                     **alert,
@@ -669,6 +712,12 @@ async def collect_fleet_overview(
                     "cluster_name": cluster.title,
                 }
                 all_alerts.append(enriched)
+                if c_summary is not None:
+                    c_summary["alerts_total"] += 1
+                    if enriched["severity"] == "critical":
+                        c_summary["alerts_critical"] += 1
+                    elif enriched["severity"] == "warning":
+                        c_summary["alerts_warning"] += 1
                 if enriched["severity"] == "critical":
                     actions_required.append(
                         {
@@ -816,8 +865,16 @@ async def collect_fleet_overview(
                 st_val = "pending"
             counts[st_val] += 1
 
+            proj = project_by_id.get(inst.project_id)
+            if proj and proj.k8s_cluster_id in cluster_summary_by_id:
+                c_sum = cluster_summary_by_id[proj.k8s_cluster_id]
+                c_sum["services_total"] += 1
+                if st_val == "online":
+                    c_sum["services_online"] += 1
+                else:
+                    c_sum["services_degraded"] += 1
+
             if st_val in ("error", "offline", "pending"):
-                proj = project_by_id.get(inst.project_id)
                 proj_title = proj.title if proj else f"Project #{inst.project_id}"
                 inst_label = getattr(inst, "title", None) or inst.name
                 unhealthy_list.append(

@@ -55,6 +55,10 @@ def test_fleet_overview_healthy_fleet(
             cpu_allocated=4.5,
             ram_total=64.0,
             ram_allocated=20.0,
+            pvs_details=[
+                {"name": "pv-1", "capacity_gib": 100.0, "used_gib": 32.5, "status": "Bound"},
+                {"name": "pv-2", "capacity_gib": 50.0, "used_gib": None, "status": "Available"},
+            ],
             argocd_installed=True,
             cert_manager_installed=True,
             cnpg_installed=True,
@@ -118,6 +122,21 @@ def test_fleet_overview_healthy_fleet(
     assert data["summary"]["ram_allocated"] == 20.0
     assert data["summary"]["services_online"] == 1
     assert data["summary"]["services_total"] == 1
+
+    cluster_card = data["clusters"][0]
+    assert cluster_card["pv_count"] == 2
+    assert cluster_card["pv_bound"] == 1
+    assert cluster_card["storage_total_gib"] == 150.0
+    assert cluster_card["storage_used_gib"] == 32.5
+    assert cluster_card["integrations_installed"] == 8
+    assert cluster_card["integrations_total"] == 8
+    assert cluster_card["projects_count"] == 1
+    assert cluster_card["services_total"] == 1
+    assert cluster_card["services_online"] == 1
+    assert cluster_card["services_degraded"] == 0
+    assert cluster_card["alerts_total"] == 0
+    assert cluster_card["alerts_critical"] == 0
+    assert cluster_card["alerts_warning"] == 0
     assert data["actions_required"] == []
 
     cluster_entry = data["clusters"][0]

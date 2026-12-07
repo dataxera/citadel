@@ -110,15 +110,10 @@ const HomePage = () => {
             {overview && (
                 <span
                     id="fleet-overall-health-badge"
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold ${healthState.className}`}
+                    className={`inline-flex items-center justify-center gap-2 min-h-[38px] px-4 py-2 rounded-xl border text-xs sm:text-sm font-semibold ${healthState.className}`}
                 >
-                    <HealthIcon size={14} />
+                    <HealthIcon size={15} />
                     {healthState.label}
-                </span>
-            )}
-            {lastUpdated && (
-                <span className="text-xs text-slate-400 hidden sm:inline">
-                    Updated {lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
                 </span>
             )}
             <button
@@ -155,24 +150,38 @@ const HomePage = () => {
                     </div>
                 )}
 
-                {/* 1. Top-Level KPI Health Strip */}
-                <FleetHealthStrip summary={summary} />
-
-                {/* 2. Action Required / Triage Queue */}
+                {/* 1. Action Required / Operational Status Banner (top, below header) */}
                 <ActionRequiredPanel
                     actions={actionsRequired}
                     hasClusters={clusters.length > 0}
                     onLaunchWizard={() => navigate('/getting-started')}
                 />
 
-                {/* 3. Cluster Health & Active Alerts */}
-                <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
-                    <ClusterHealthGrid clusters={clusters} />
-                    <FleetAlertsPanel
-                        alerts={alerts}
-                        alertmanagerAvailable={Boolean(summary.alertmanager_available)}
-                    />
+                {/* 2. Top-Level KPI Cluster (left) & Cluster Alerts (top right) */}
+                <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
+                    <div className="xl:col-span-7">
+                        <FleetHealthStrip summary={summary} />
+                    </div>
+                    <div className="xl:col-span-5 xl:relative xl:h-full">
+                        <FleetAlertsPanel
+                            alerts={alerts}
+                            alertmanagerAvailable={Boolean(summary.alertmanager_available)}
+                            className="xl:absolute xl:inset-0"
+                        />
+                    </div>
                 </div>
+
+                {/* 3. Cluster Health & Capacity (full width at bottom) */}
+                <ClusterHealthGrid clusters={clusters} />
+
+                {lastUpdated && (
+                    <div
+                        id="fleet-last-updated"
+                        className="flex justify-end text-xs text-slate-400 dark:text-slate-500 pt-1"
+                    >
+                        Last updated {lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                    </div>
+                )}
             </div>
         </PageLayout>
     );

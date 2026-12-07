@@ -71,6 +71,21 @@ const HEALTHY_OVERVIEW = {
             cpu_allocated: 4.5,
             ram_total: 64,
             ram_allocated: 20,
+            pv_count: 2,
+            pv_bound: 2,
+            storage_total_gib: 150,
+            storage_used_gib: 45,
+            projects_count: 1,
+            services_total: 2,
+            services_online: 2,
+            services_degraded: 0,
+            alerts_total: 0,
+            alerts_critical: 0,
+            alerts_warning: 0,
+            integrations_installed: 8,
+            integrations_total: 8,
+            kube_prometheus_stack_installed: true,
+            stack_name: 'citadel-0.1.0',
             needs_sync: false,
             sync_in_progress: false,
         },
@@ -102,7 +117,28 @@ describe('HomePage Fleet Overview', () => {
 
         expect(screen.getByText('All Systems Operational')).toBeInTheDocument();
         expect(screen.getByText('Prod Cluster')).toBeInTheDocument();
+        expect(screen.getByText('Stack: citadel-0.1.0')).toBeInTheDocument();
+        expect(screen.getByText(/45\.0\/150G \(30%\)/)).toBeInTheDocument();
+        expect(screen.getByText(/0 firing alerts/i)).toBeInTheDocument();
+        expect(screen.getByText(/Integrations Synced/i)).toBeInTheDocument();
+        expect(screen.getByText('All projects synced')).toBeInTheDocument();
+        expect(screen.queryByText('Active Alerts')).not.toBeInTheDocument();
         expect(screen.queryByText('Platform Services Health')).not.toBeInTheDocument();
+
+        // Verify layout order: operational banner -> KPI strip & Cluster Alerts -> Cluster Health -> Last updated
+        const operationalBanner = document.getElementById('fleet-all-operational-banner');
+        const kpiStrip = document.getElementById('fleet-health-strip');
+        const alertsPanel = document.getElementById('fleet-alerts-panel');
+        const clusterGrid = document.getElementById('fleet-cluster-health-grid');
+        const lastUpdatedEl = document.getElementById('fleet-last-updated');
+        const healthBadge = document.getElementById('fleet-overall-health-badge');
+
+        expect(healthBadge).toHaveClass('min-h-[38px]');
+        expect(operationalBanner.compareDocumentPosition(kpiStrip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(kpiStrip.compareDocumentPosition(alertsPanel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(alertsPanel.compareDocumentPosition(clusterGrid) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(lastUpdatedEl).toBeInTheDocument();
+        expect(lastUpdatedEl).toHaveTextContent(/Last updated/i);
     });
 
     it('renders Action Required triage queue, alerts, and supports Refresh', async () => {
