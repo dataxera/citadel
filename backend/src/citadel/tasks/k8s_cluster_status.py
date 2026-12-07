@@ -645,6 +645,25 @@ async def _sync_core_integration_task(k8s_cluster_id: int, integration_key: str)
                         )
                         return
 
+                if (
+                    status_model
+                    and installed_attr
+                    and bool(getattr(status_model, installed_attr, False))
+                ):
+                    logger.info(
+                        f"Integration '{integration_key}' already installed for cluster {k8s_cluster_id}, skipping"
+                    )
+                    all_done = await _update_sync_task_state(
+                        session,
+                        k8s_cluster_id,
+                        integration_key,
+                        "completed",
+                        message="Already installed",
+                    )
+                    if all_done:
+                        poll_k8s_cluster_status.delay(k8s_cluster_id)
+                    return
+
                 model = await svc.get(k8s_cluster_id)
                 await _update_sync_task_state(
                     session, k8s_cluster_id, integration_key, "running", logs=""

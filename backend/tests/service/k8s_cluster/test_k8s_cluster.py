@@ -1732,6 +1732,102 @@ async def test_sync_core_integration_task_skips_already_completed_or_locked(clie
 
 
 @pytest.mark.asyncio
+async def test_sync_core_integration_task_skips_when_already_installed(client: TestClient):
+    """If an integration is already marked installed (e.g. cnpg via install.sh), sync must skip it."""
+    from unittest.mock import AsyncMock
+    from sqlmodel import select
+    from sqlmodel.ext.asyncio.session import AsyncSession
+    from citadel.fw.model import get_engine
+    from citadel.service.k8s_cluster.model import K8sClusterStatus
+    from citadel.tasks.k8s_cluster_status import _sync_core_integration_task
+    from citadel.tasks.resiliency import clear_memory_locks
+
+    clear_memory_locks()
+
+    p1 = client.post(
+        "/api/v1/k8s_clusters",
+        json={
+            "name": "sync-already-installed",
+            "title": "Sync Already Installed",
+            "type": "in-cluster",
+        },
+    ).json()["data"]
+
+    with patch("citadel.tasks.k8s_cluster_status.sync_core_integrations_task.delay"):
+        client.post(
+            f"/api/v1/k8s_clusters/{p1['id']}/_actions",
+            json={"action": "sync_core_integrations"},
+        )
+
+    async with AsyncSession(get_engine()) as session:
+        res = await session.exec(
+            select(K8sClusterStatus).where(K8sClusterStatus.k8s_cluster_id == p1["id"])
+        )
+        st = res.one()
+        st.cnpg_installed = True
+        await session.commit()
+
+    with patch(
+        "citadel.service.k8s_cluster.actions.InstallCNPGAction.run",
+        new_callable=AsyncMock,
+    ) as mock_cnpg_run:
+        await _sync_core_integration_task(p1["id"], "cnpg")
+        mock_cnpg_run.assert_not_awaited()
+
+    async with AsyncSession(get_engine()) as session:
+        res = await session.exec(
+            select(K8sClusterStatus).where(K8sClusterStatus.k8s_cluster_id == p1["id"])
+        )
+        st = res.one()
+        assert st.sync_state["tasks"]["cnpg"]["status"] == "completed"
+        assert st.sync_state["tasks"]["cnpg"]["message"] == "Already installed"
+
+
+@pytest.mark.asyncio
+async def test_sync_core_integration_task_runs_when_not_installed(client: TestClient):
+    """If an integration is not yet installed, sync must invoke its install action."""
+    from unittest.mock import AsyncMock
+    from sqlmodel import select
+    from sqlmodel.ext.asyncio.session import AsyncSession
+    from citadel.fw.model import get_engine
+    from citadel.service.k8s_cluster.model import K8sClusterStatus
+    from citadel.tasks.k8s_cluster_status import _sync_core_integration_task
+    from citadel.tasks.resiliency import clear_memory_locks
+
+    clear_memory_locks()
+
+    p1 = client.post(
+        "/api/v1/k8s_clusters",
+        json={
+            "name": "sync-not-installed",
+            "title": "Sync Not Installed",
+            "type": "in-cluster",
+        },
+    ).json()["data"]
+
+    with patch("citadel.tasks.k8s_cluster_status.sync_core_integrations_task.delay"):
+        client.post(
+            f"/api/v1/k8s_clusters/{p1['id']}/_actions",
+            json={"action": "sync_core_integrations"},
+        )
+
+    with patch(
+        "citadel.service.k8s_cluster.actions.InstallCNPGAction.run",
+        new_callable=AsyncMock,
+    ) as mock_cnpg_run:
+        await _sync_core_integration_task(p1["id"], "cnpg")
+        mock_cnpg_run.assert_awaited_once()
+
+    async with AsyncSession(get_engine()) as session:
+        res = await session.exec(
+            select(K8sClusterStatus).where(K8sClusterStatus.k8s_cluster_id == p1["id"])
+        )
+        st = res.one()
+        assert st.sync_state["tasks"]["cnpg"]["status"] == "completed"
+        assert st.cnpg_installed is True
+
+
+@pytest.mark.asyncio
 async def test_sync_core_integrations_resume_reconciles_all_done_state(client: TestClient):
     """If all tasks are done but top-level status remained in_progress, recovery finalizes it."""
     from sqlmodel import select
