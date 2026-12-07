@@ -149,6 +149,8 @@ spec:
         workers:
           celery:
             replicas: 1
+            persistence:
+              enabled: false
             resources:
               requests:
                 cpu: {{ cpu_request }}
@@ -288,6 +290,10 @@ spec:
             {% endif %}
             {% endif %}
         {% endif %}
+
+        triggerer:
+          persistence:
+            enabled: false
 
         logs:
           persistence:

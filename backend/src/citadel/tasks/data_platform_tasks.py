@@ -163,6 +163,8 @@ async def _wait_for_services_online(
                     continue
 
                 consecutive_errors.pop(dep_label, None)
+                if step_status == "provisioning" and dep_status == "offline" and not dep_active:
+                    return False, f"{error_prefix} {dep_label} was decommissioned"
                 if dep_status != "online" or not dep_active:
                     all_ready = False
                     waiting_labels.append(dep_label)

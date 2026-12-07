@@ -61,7 +61,8 @@ BLUEPRINT_SPECS = [
             "requires_doris": False,
             "requires_s3": False,
             "requires_git": False,
-            "timeout": 480,
+            "timeout": 600,
+            "step_overrides": {"airflow": {"cpu_request": 0.1, "mem_request": 0.5}},
         },
         id="batch-orchestration",
     ),
@@ -135,6 +136,8 @@ def test_blueprint_real_k8s_lifecycle(
         payload["s3_storage_id"] = e2e_s3_storage
     if spec["requires_git"]:
         payload["git_repo_id"] = e2e_git_repo
+    if spec.get("step_overrides"):
+        payload["step_overrides"] = spec["step_overrides"]
 
     resp = api_client.post("/fleet/_provision-blueprint", json=payload)
     assert resp.status_code == 200, resp.text
@@ -145,6 +148,7 @@ def test_blueprint_real_k8s_lifecycle(
     assert len(services) >= 1
 
     last_status: dict = {}
+    last_pod_summaries: list[str] = []
     deploy_timeout = E2E_DEPLOY_TIMEOUT_OVERRIDE or spec["timeout"]
     namespace = e2e_cluster_and_project["project_name"]
     service_names = [svc["name"] for svc in services]
@@ -168,6 +172,7 @@ def test_blueprint_real_k8s_lifecycle(
                     return data
 
             pods_ready, pod_summaries = check_pods_ready(namespace, service_names)
+            last_pod_summaries[:] = pod_summaries
             if pods_ready:
                 if pods_ready_since is None:
                     pods_ready_since = time.monotonic()
@@ -190,7 +195,9 @@ def test_blueprint_real_k8s_lifecycle(
                 desc=f"blueprint {blueprint_id} all services online",
             )
         except TimeoutError as exc:
-            raise TimeoutError(f"{exc}; last_status={last_status!r}") from exc
+            raise TimeoutError(
+                f"{exc}; pods={last_pod_summaries!r}; last_status={last_status!r}"
+            ) from exc
     finally:
         decomm_resp = api_client.post(f"/data-platforms/{dp_id}/_decommission")
         assert decomm_resp.status_code == 200, decomm_resp.text

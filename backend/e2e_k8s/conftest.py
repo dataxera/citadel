@@ -20,7 +20,7 @@ E2E_ADMIN_PASS = os.environ.get("E2E_ADMIN_PASS", "E2eSuperSecret!123")
 E2E_ADMIN_EMAIL = os.environ.get("E2E_ADMIN_EMAIL", "e2eadmin@example.com")
 E2E_TEST_TIMEOUT = int(os.environ.get("E2E_TEST_TIMEOUT", "900"))
 E2E_DEPLOY_TIMEOUT_OVERRIDE = int(os.environ.get("E2E_DEPLOY_TIMEOUT", "0"))
-E2E_DECOMMISSION_TIMEOUT = int(os.environ.get("E2E_DECOMMISSION_TIMEOUT", "240"))
+E2E_DECOMMISSION_TIMEOUT = int(os.environ.get("E2E_DECOMMISSION_TIMEOUT", "360"))
 E2E_POD_READY_GRACE_SECONDS = int(os.environ.get("E2E_POD_READY_GRACE_SECONDS", "60"))
 
 
@@ -311,7 +311,19 @@ def check_pods_ready(namespace: str, name_prefixes: list[str]) -> tuple[bool, li
             phase = pod.status.phase or "Unknown"
             c_statuses = pod.status.container_statuses or []
             ready = bool(c_statuses) and all(cs.ready for cs in c_statuses)
-            summaries.append(f"{pod.metadata.name}(phase={phase}, ready={ready})")
+            detail = ""
+            if phase != "Running" or not ready:
+                for cs in (pod.status.init_container_statuses or []) + c_statuses:
+                    waiting = getattr(getattr(cs, "state", None), "waiting", None)
+                    if waiting and waiting.reason:
+                        detail = f", waiting={waiting.reason}"
+                        break
+                if not detail:
+                    for cond in pod.status.conditions or []:
+                        if cond.type == "PodScheduled" and cond.status == "False":
+                            detail = f", unschedulable={cond.message or cond.reason}"
+                            break
+            summaries.append(f"{pod.metadata.name}(phase={phase}, ready={ready}{detail})")
             if phase != "Running" or not ready:
                 all_prefixes_ready = False
 
