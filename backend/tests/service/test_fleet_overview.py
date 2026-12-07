@@ -478,3 +478,36 @@ def test_fleet_overview_unsynced_project_on_online_cluster_needs_sync(
         and a["target_route"] == f"/projects/{test_project['id']}"
         for a in data["actions_required"]
     )
+
+
+def test_fleet_overview_project_scoping_with_auth_enabled(
+    client: TestClient, test_cluster: dict, test_project: dict
+):
+    """Passing project_id with enable_auth=True does not raise UnboundLocalError for user."""
+    old_auth = settings.enable_auth
+    settings.enable_auth = True
+    try:
+        with client as c:
+            login_resp = c.post(
+                "/api/v1/auth/login",
+                json={"username": "admin", "password": "password123"},
+            )
+            assert login_resp.status_code == 200, login_resp.text
+            token = login_resp.json()["access_token"]
+            headers = {"Authorization": f"Bearer {token}"}
+
+            with patch(
+                "citadel.service.fleet.service.fetch_cluster_alerts",
+                return_value=([], False),
+            ):
+                resp = c.get(
+                    f"/api/v1/fleet/_overview?project_id={test_project['id']}",
+                    headers=headers,
+                )
+
+            assert resp.status_code == 200, resp.text
+            data = resp.json()["data"]
+            assert len(data["clusters"]) == 1
+            assert data["clusters"][0]["id"] == test_cluster["id"]
+    finally:
+        settings.enable_auth = old_auth

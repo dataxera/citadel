@@ -351,12 +351,14 @@ async def _get_accessible_projects(
     request: Request,
     session: AsyncSession,
     project_id: Optional[int],
+    user: Optional[Any] = None,
 ) -> tuple[list[Project], Optional[Project]]:
     """Return accessible projects for the current user and optional target project."""
     all_projects = list((await session.exec(select(Project).order_by(Project.id.asc()))).all())
 
     if settings.enable_auth:
-        user = await get_current_user(request, session)
+        if user is None:
+            user = await get_current_user(request, session)
         if not user.is_superadmin:
             filtered_projects: list[Project] = []
             for p in all_projects:
@@ -383,8 +385,9 @@ async def collect_fleet_overview(
     refresh: bool = False,
 ) -> dict[str, Any]:
     """Collect aggregated cluster health, capacity, alerts, platform status, and required actions."""
+    user = await get_current_user(request, session) if settings.enable_auth else None
     accessible_projects, target_project = await _get_accessible_projects(
-        request, session, project_id
+        request, session, project_id, user=user
     )
     scoped_projects = [target_project] if target_project else accessible_projects
     scoped_project_ids = {p.id for p in scoped_projects}
@@ -394,19 +397,15 @@ async def collect_fleet_overview(
     all_clusters = list((await session.exec(select(K8sCluster).order_by(K8sCluster.id.asc()))).all())
     if target_project:
         clusters = [c for c in all_clusters if c.id == target_project.k8s_cluster_id]
-    elif settings.enable_auth:
-        user = await get_current_user(request, session)
-        if not user.is_superadmin:
-            cluster_ids_from_projects = {p.k8s_cluster_id for p in accessible_projects}
-            filtered_clusters: list[K8sCluster] = []
-            for c in all_clusters:
-                if c.id in cluster_ids_from_projects or await has_permission(
-                    request, K8sClusterView, context=c, user=user, session=session
-                ):
-                    filtered_clusters.append(c)
-            clusters = filtered_clusters
-        else:
-            clusters = all_clusters
+    elif user is not None and not user.is_superadmin:
+        cluster_ids_from_projects = {p.k8s_cluster_id for p in accessible_projects}
+        filtered_clusters: list[K8sCluster] = []
+        for c in all_clusters:
+            if c.id in cluster_ids_from_projects or await has_permission(
+                request, K8sClusterView, context=c, user=user, session=session
+            ):
+                filtered_clusters.append(c)
+        clusters = filtered_clusters
     else:
         clusters = all_clusters
 
