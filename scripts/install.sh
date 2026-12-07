@@ -42,6 +42,7 @@ CITADEL_BACKUP_RETENTION="${CITADEL_BACKUP_RETENTION:-30d}"
 
 GENERATED_VALUES_FILE=""
 PORT_FORWARD_PID=""
+LB_POOL_CHECKED="false"
 
 cleanup() {
   if [[ -n "${PORT_FORWARD_PID:-}" ]]; then
@@ -268,16 +269,21 @@ validate_lb_ip_range() {
 
 # Prompt for (if needed) and configure CiliumLoadBalancerIPPool and CiliumL2AnnouncementPolicy.
 configure_cilium_lb_pool() {
-  local k3s_node_ip="$1"
+  local k3s_node_ip="${1:-}"
+  LB_POOL_CHECKED="true"
 
-  if [[ -z "$CITADEL_LB_IP_RANGE" ]] && kubectl get ciliumloadbalancerippool citadel-pool >/dev/null 2>&1; then
-    log "Cilium LoadBalancer IP pool 'citadel-pool' already present."
+  if [[ -z "$CITADEL_LB_IP_RANGE" ]] && kubectl get ciliumloadbalancerippool -o name 2>/dev/null | grep -q .; then
+    log "Cilium LoadBalancer IP pool already configured."
     return 0
   fi
 
   if [[ -z "$CITADEL_LB_IP_RANGE" ]]; then
     if [[ "$CITADEL_ASSUME_YES" != "true" ]] && [[ -r /dev/tty || -t 0 ]]; then
-      log "Node primary IPv4 is ${k3s_node_ip}. Choose an unused IP range on the same L2 subnet for LoadBalancer services."
+      if [[ -n "$k3s_node_ip" ]]; then
+        log "Node primary IPv4 is ${k3s_node_ip}. Choose an unused IP range on the same L2 subnet for LoadBalancer services."
+      else
+        log "No Cilium LoadBalancer IP pool found. Choose an unused IP range on your cluster's L2 subnet for LoadBalancer services."
+      fi
       while true; do
         local input_range=""
         if [[ -r /dev/tty ]]; then
@@ -660,6 +666,17 @@ fi
 
 if ! kubectl cluster-info >/dev/null 2>&1; then
   err "Cannot connect to a Kubernetes cluster. Configure KUBECONFIG or re-run with --bootstrap-k3s on a Linux VM."
+fi
+
+# Ensure Cilium LoadBalancer IP pool is configured if Cilium LB CRDs are present
+if [[ "$LB_POOL_CHECKED" != "true" ]] && kubectl get crd ciliumloadbalancerippools.cilium.io >/dev/null 2>&1; then
+  if [[ "$CITADEL_DRY_RUN" == "true" ]]; then
+    if [[ -n "$CITADEL_LB_IP_RANGE" ]] || ! kubectl get ciliumloadbalancerippool -o name 2>/dev/null | grep -q .; then
+      log "[dry-run] Would configure Cilium LoadBalancer IP pool."
+    fi
+  else
+    configure_cilium_lb_pool "$(detect_primary_ipv4)"
+  fi
 fi
 
 # Preflight checks
