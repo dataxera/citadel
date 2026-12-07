@@ -268,6 +268,47 @@ validate_lb_ip_range() {
   fi
 }
 
+# Return the preferred (storage) version for a Kubernetes CRD, or a fallback version.
+get_crd_api_version() {
+  local crd="$1"
+  local fallback="$2"
+  local ver=""
+  ver=$(kubectl get crd "$crd" -o jsonpath='{range .spec.versions[?(@.storage==true)]}{.name}{end}' 2>/dev/null || true)
+  if [[ -z "$ver" ]]; then
+    ver=$(kubectl get crd "$crd" -o jsonpath='{.spec.versions[0].name}' 2>/dev/null || true)
+  fi
+  echo "${ver:-$fallback}"
+}
+
+# Apply CiliumL2AnnouncementPolicy if the CRD is present and no policy exists (or when creating pool).
+apply_cilium_l2_policy() {
+  if ! kubectl get crd ciliuml2announcementpolicies.cilium.io >/dev/null 2>&1; then
+    warn "CRD 'ciliuml2announcementpolicies.cilium.io' not found; skipping CiliumL2AnnouncementPolicy. Ensure Cilium is installed with l2announcements.enabled=true."
+    return 0
+  fi
+
+  local l2_ver=""
+  l2_ver="$(get_crd_api_version ciliuml2announcementpolicies.cilium.io v2alpha1)"
+  local lb_iface=""
+  lb_iface="$(detect_primary_iface)"
+
+  {
+    cat <<EOF
+apiVersion: cilium.io/${l2_ver}
+kind: CiliumL2AnnouncementPolicy
+metadata:
+  name: citadel-l2-policy
+spec:
+  externalIPs: true
+  loadBalancerIPs: true
+EOF
+    if [[ -n "$lb_iface" ]]; then
+      echo "  interfaces:"
+      echo "    - $(yaml_quote "^${lb_iface}\$")"
+    fi
+  } | kubectl apply -f -
+}
+
 # Prompt for (if needed) and configure CiliumLoadBalancerIPPool and CiliumL2AnnouncementPolicy.
 configure_cilium_lb_pool() {
   local k3s_node_ip="${1:-}"
@@ -275,6 +316,10 @@ configure_cilium_lb_pool() {
 
   if [[ -z "$CITADEL_LB_IP_RANGE" ]] && kubectl get ciliumloadbalancerippool -o name 2>/dev/null | grep -q .; then
     log "Cilium LoadBalancer IP pool already configured."
+    if kubectl get crd ciliuml2announcementpolicies.cilium.io >/dev/null 2>&1 && ! kubectl get ciliuml2announcementpolicy -o name 2>/dev/null | grep -q .; then
+      log "Configuring missing CiliumL2AnnouncementPolicy 'citadel-l2-policy'..."
+      apply_cilium_l2_policy
+    fi
     return 0
   fi
 
@@ -324,33 +369,31 @@ configure_cilium_lb_pool() {
     block_yaml=$(printf '    - start: %s\n      stop: %s' "$(yaml_quote "$CITADEL_LB_IP_RANGE")" "$(yaml_quote "$CITADEL_LB_IP_RANGE")")
   fi
 
-  local lb_iface=""
-  lb_iface="$(detect_primary_iface)"
+  # Wait briefly for Cilium LB CRDs to register after Cilium Helm install
+  local attempt=0
+  while (( attempt < 15 )); do
+    if kubectl get crd ciliumloadbalancerippools.cilium.io >/dev/null 2>&1 && kubectl get crd ciliuml2announcementpolicies.cilium.io >/dev/null 2>&1; then
+      break
+    fi
+    sleep 2
+    attempt=$((attempt + 1))
+  done
+
+  local pool_ver=""
+  pool_ver="$(get_crd_api_version ciliumloadbalancerippools.cilium.io v2)"
 
   log "Configuring Cilium L2 LoadBalancer IP pool 'citadel-pool' (${CITADEL_LB_IP_RANGE})..."
-  {
-    cat <<EOF
-apiVersion: cilium.io/v2alpha1
+  cat <<EOF | kubectl apply -f -
+apiVersion: cilium.io/${pool_ver}
 kind: CiliumLoadBalancerIPPool
 metadata:
   name: citadel-pool
 spec:
   blocks:
 ${block_yaml}
----
-apiVersion: cilium.io/v2alpha1
-kind: CiliumL2AnnouncementPolicy
-metadata:
-  name: citadel-l2-policy
-spec:
-  externalIPs: true
-  loadBalancerIPs: true
 EOF
-    if [[ -n "$lb_iface" ]]; then
-      echo "  interfaces:"
-      echo "    - $(yaml_quote "^${lb_iface}\$")"
-    fi
-  } | kubectl apply -f -
+
+  apply_cilium_l2_policy
 }
 
 apply_k3s_os_tuning() {
@@ -407,7 +450,7 @@ configure_k3s_firewall() {
       fi
     done
     local port=""
-    for port in 6443/tcp 10250/tcp 8472/udp 4240/tcp; do
+    for port in 6443/tcp 10250/tcp 8472/udp 4240/tcp 30000-32767/tcp; do
       if ! $SUDO firewall-cmd --permanent --query-port="$port" >/dev/null 2>&1; then
         $SUDO firewall-cmd --permanent --add-port="$port" >/dev/null
         changed=1
@@ -427,6 +470,7 @@ configure_k3s_firewall() {
     $SUDO ufw allow 10250/tcp >/dev/null 2>&1 || true
     $SUDO ufw allow 8472/udp >/dev/null 2>&1 || true
     $SUDO ufw allow 4240/tcp >/dev/null 2>&1 || true
+    $SUDO ufw allow 30000:32767/tcp >/dev/null 2>&1 || true
   fi
 }
 
@@ -578,6 +622,7 @@ bootstrap_k3s_and_helm() {
       --set k8sServicePort=6443 \
       --set l2announcements.enabled=true \
       --set externalIPs.enabled=true \
+      --set operator.replicas=1 \
       --set "ipam.operator.clusterPoolIPv4PodCIDRList=10.42.0.0/16" \
       --wait --timeout 5m
     log "Cilium CNI installed."
