@@ -908,4 +908,45 @@ describe('BlueprintWizardPage', () => {
         expect(mockExecuteClusterAction).not.toHaveBeenCalled();
         expect(mockExecuteProjectAction).not.toHaveBeenCalled();
     });
+
+    it('defaults resource name prefix to bp-<random> on the Configure step', async () => {
+        mockClusters = [{ id: 1, title: 'Prod Cluster', type: 'remote' }];
+        mockHookProjects = [{ id: 3, title: 'Analytics', name: 'analytics', k8s_cluster_id: 1, ingress_domain: 'apps.example.com' }];
+        mockGetProjectState.mockResolvedValue({
+            cluster: { status: 'online' },
+            integrations_status: {
+                namespace: { status: 'online' },
+                argocd_project: { status: 'online' },
+                self_signed_issuer: { status: 'online' },
+                trusted_certs: { status: 'online' },
+                container_registries: { status: 'online' },
+                envoy_gateway: { status: 'online' },
+                wildcard_certificate: { status: 'online' },
+                citadel_project_integrations: { status: 'online' },
+            },
+            ingress_ports: [{ name: 'envoy', port: 443, load_balancer_ips: ['203.0.113.10'] }],
+        });
+
+        render(
+            <MemoryRouter>
+                <BlueprintWizardPage />
+            </MemoryRouter>
+        );
+
+        await waitFor(() => {
+            expect(screen.getByText('Managed PostgreSQL')).toBeInTheDocument();
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: /Next: Target Project/i }));
+        await waitFor(() => {
+            expect(document.getElementById('wizard-next-step2')).not.toBeDisabled();
+        });
+        fireEvent.click(document.getElementById('wizard-next-step2'));
+        fireEvent.click(document.getElementById('wizard-dns-next-btn'));
+
+        await waitFor(() => {
+            expect(document.getElementById('wizard-name-prefix')).toBeInTheDocument();
+        });
+        expect(document.getElementById('wizard-name-prefix').value).toMatch(/^bp-[a-z0-9]{4}$/);
+    });
 });

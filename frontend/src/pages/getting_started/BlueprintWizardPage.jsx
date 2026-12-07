@@ -133,7 +133,7 @@ const BlueprintWizardPage = () => {
     const [savingIngressDomain, setSavingIngressDomain] = useState(false);
 
     const [namePrefix, setNamePrefix] = useState(
-        () => `starter-${Math.random().toString(36).slice(2, 6)}`
+        () => `bp-${Math.random().toString(36).slice(2, 6)}`
     );
     const [sizePreset, setSizePreset] = useState('dev');
     const [stepOverrides, setStepOverrides] = useState({});
