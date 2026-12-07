@@ -23,6 +23,7 @@ from citadel.service.system_license.views import (
 )
 from citadel.service.k8s_cluster.permission import View as K8sClusterView
 from citadel.service.project.permission import View as ProjectView
+from citadel.service.stack.model import Stack
 from citadel.fw.k8s_metrics import (
     find_alertmanager_service,
     find_prometheus_service,
@@ -429,6 +430,14 @@ async def collect_fleet_overview(
     )
     status_by_cluster = {s.k8s_cluster_id: s for s in status_rows}
 
+    stack_ids = list({c.stack_id for c in clusters if c.stack_id is not None})
+    stack_rows = (
+        list((await session.exec(select(Stack).where(Stack.id.in_(stack_ids)))).all())
+        if stack_ids
+        else []
+    )
+    stack_by_id = {s.id: s for s in stack_rows}
+
     actions_required: list[dict[str, Any]] = []
     cluster_summaries: list[dict[str, Any]] = []
 
@@ -464,6 +473,12 @@ async def collect_fleet_overview(
         ram_allocated += c_ram_alloc
 
         sync_info = _evaluate_cluster_sync(st)
+        stack = stack_by_id.get(cluster.stack_id) if cluster.stack_id else None
+        k8s_ver = st.k8s_version if st else None
+        stack_supported_versions = list(stack.supported_k8s_versions or []) if stack else []
+        stack_k8s_compatible = (
+            stack.is_k8s_version_compatible(k8s_ver) if stack else True
+        )
 
         cluster_summaries.append(
             {
@@ -473,7 +488,9 @@ async def collect_fleet_overview(
                 "type": cluster.type,
                 "status": c_status,
                 "message": st.message if st else None,
-                "k8s_version": st.k8s_version if st else None,
+                "k8s_version": k8s_ver,
+                "stack_k8s_compatible": stack_k8s_compatible,
+                "stack_supported_k8s_versions": stack_supported_versions,
                 "ready_nodes": ready_nodes,
                 "total_nodes": total_nodes,
                 "unhealthy_nodes": unhealthy_nodes,
@@ -490,6 +507,26 @@ async def collect_fleet_overview(
                 "last_update": st.last_update.isoformat() if st and st.last_update else None,
             }
         )
+
+        if stack and k8s_ver and not stack_k8s_compatible:
+            actions_required.append(
+                {
+                    "id": f"cluster-stack-compat-{cluster.id}",
+                    "severity": "warning",
+                    "category": "stack_compatibility",
+                    "title": (
+                        f"Cluster '{cluster.title}' Kubernetes {k8s_ver} is incompatible "
+                        f"with stack '{stack.title or stack.name}'"
+                    ),
+                    "detail": (
+                        f"Assigned stack supports Kubernetes: "
+                        f"{', '.join(stack_supported_versions)}"
+                    ),
+                    "target_route": f"/k8s_clusters/{cluster.id}",
+                    "cluster_name": cluster.title,
+                    "project_name": None,
+                }
+            )
 
         if c_status in ("offline", "error"):
             actions_required.append(

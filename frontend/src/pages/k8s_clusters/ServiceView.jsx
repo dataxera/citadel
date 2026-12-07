@@ -379,6 +379,25 @@ const ServiceView = ({
                 }
             />
 
+            {clusterState.stack_k8s_compatible === false && (
+                <div
+                    id="cluster-stack-k8s-incompatible-notice"
+                    role="alert"
+                    className="flex items-start sm:items-center gap-4 p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-200"
+                >
+                    <div className="p-2 rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-400 shrink-0">
+                        <AlertTriangle size={20} />
+                    </div>
+                    <div className="text-sm">
+                        <p className="font-bold">Incompatible Stack Kubernetes Version</p>
+                        <p className="opacity-90">
+                            {clusterState.stack_k8s_compatibility_message ||
+                                `Cluster Kubernetes ${clusterState.k8s_version} is not in the assigned stack's supported versions (${(clusterState.stack_supported_k8s_versions || []).join(', ')}).`}
+                        </p>
+                    </div>
+                </div>
+            )}
+
             {selectedCluster.environment === 'disaster_recovery' && (
                 <div
                     id="cluster-dr-ingress-notice"

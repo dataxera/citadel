@@ -303,10 +303,14 @@ def handle_stack_import(args):
 
                     stmt = select(Stack).where(Stack.name == data["name"])
                     stack = session.exec(stmt).first()
+                    supported_k8s = data.get("supported_k8s_versions", [])
+                    if not isinstance(supported_k8s, list):
+                        supported_k8s = []
                     if stack:
                         logger.info(f"Overriding existing stack: {data['name']}")
                         stack.title = data.get("title", stack.title)
                         stack.version = data["version"]
+                        stack.supported_k8s_versions = supported_k8s
                         stack.configuration = data.get("configuration", {})
                         session.add(stack)
                     else:
@@ -315,6 +319,7 @@ def handle_stack_import(args):
                             name=data["name"],
                             title=data.get("title", data["name"]),
                             version=data["version"],
+                            supported_k8s_versions=supported_k8s,
                             configuration=data.get("configuration", {}),
                         )
                         session.add(stack)

@@ -539,7 +539,7 @@ class K8sClusterService(Service[K8sCluster]):
 
     @before_update
     async def _validate_stack_id_on_update(self, model: K8sCluster, data: K8sCluster):
-        """Ensure stack_id cannot be cleared and references an existing Stack."""
+        """Ensure stack_id cannot be cleared, references an existing Stack, and is k8s-compatible."""
         if "stack_id" in getattr(data, "model_fields_set", set()):
             if data.stack_id is None:
                 raise FieldValidationError(
@@ -551,6 +551,23 @@ class K8sClusterService(Service[K8sCluster]):
                 raise FieldValidationError(
                     field_location=["stack_id"],
                     message=f"Stack ID {data.stack_id} not found",
+                )
+            stmt = select(K8sClusterStatus).where(
+                K8sClusterStatus.k8s_cluster_id == model.id
+            )
+            status_row = (await self.session.exec(stmt)).one_or_none()
+            if (
+                status_row
+                and status_row.k8s_version
+                and not existing.is_k8s_version_compatible(status_row.k8s_version)
+            ):
+                supported = ", ".join(existing.supported_k8s_versions)
+                raise FieldValidationError(
+                    field_location=["stack_id"],
+                    message=(
+                        f"Stack '{existing.title or existing.name}' does not support "
+                        f"Kubernetes {status_row.k8s_version} (supported: {supported})"
+                    ),
                 )
 
     async def delete(self, model_id: int):

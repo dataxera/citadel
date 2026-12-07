@@ -4,6 +4,7 @@
 from sqlmodel import select
 from citadel.crypto import decrypt_password
 from citadel.fw.state import BaseState
+from citadel.service.stack.model import Stack
 from .model import K8sClusterStatus
 
 
@@ -41,5 +42,26 @@ class K8sClusterState(BaseState):
                         **integrations,
                         "argocd": argocd_copy,
                     }
+
+        stack = None
+        if getattr(self.model, "stack_id", None):
+            stack = await self.svc.session.get(Stack, self.model.stack_id)
+
+        if stack:
+            supported_versions = list(stack.supported_k8s_versions or [])
+            k8s_ver = status_model.k8s_version if status_model else None
+            compatible = stack.is_k8s_version_compatible(k8s_ver)
+            compat_msg = None
+            if not compatible:
+                compat_msg = (
+                    f"Cluster Kubernetes version {k8s_ver} is not compatible with "
+                    f"stack '{stack.title or stack.name}' (supported: {', '.join(supported_versions)})"
+                )
+            status_data["stack_name"] = stack.name
+            status_data["stack_title"] = stack.title
+            status_data["stack_version"] = stack.version
+            status_data["stack_supported_k8s_versions"] = supported_versions
+            status_data["stack_k8s_compatible"] = compatible
+            status_data["stack_k8s_compatibility_message"] = compat_msg
 
         return status_data

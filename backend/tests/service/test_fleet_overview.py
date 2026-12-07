@@ -511,3 +511,57 @@ def test_fleet_overview_project_scoping_with_auth_enabled(
             assert data["clusters"][0]["id"] == test_cluster["id"]
     finally:
         settings.enable_auth = old_auth
+
+
+def test_fleet_overview_incompatible_stack_k8s_version(
+    client: TestClient, test_cluster: dict
+):
+    """Fleet overview flags clusters whose k8s_version is incompatible with their assigned stack."""
+    stack_resp = client.post(
+        "/api/v1/stacks",
+        json={
+            "name": "fleet-locked-stack",
+            "title": "Fleet Locked Stack",
+            "version": "0.9.1-test",
+            "supported_k8s_versions": ["1.31"],
+            "configuration": {},
+        },
+    )
+    assert stack_resp.status_code == 200, stack_resp.text
+    stack_id = stack_resp.json()["data"]["id"]
+
+    upd_resp = client.put(
+        f"/api/v1/k8s_clusters/{test_cluster['id']}",
+        json={"stack_id": stack_id},
+    )
+    assert upd_resp.status_code == 200, upd_resp.text
+
+    engine = _get_sync_engine()
+    with Session(engine) as session:
+        status = K8sClusterStatus(
+            k8s_cluster_id=test_cluster["id"],
+            status="online",
+            k8s_version="v1.29.0",
+            node_count=1,
+            nodes_status={"node-1": "Ready"},
+        )
+        session.add(status)
+        session.commit()
+
+    with patch(
+        "citadel.service.fleet.service.fetch_cluster_alerts",
+        return_value=([], False),
+    ):
+        resp = client.get("/api/v1/fleet/_overview")
+
+    assert resp.status_code == 200, resp.text
+    data = resp.json()["data"]
+    assert len(data["clusters"]) == 1
+    assert data["clusters"][0]["stack_k8s_compatible"] is False
+    assert data["clusters"][0]["stack_supported_k8s_versions"] == ["1.31"]
+    assert any(
+        a["id"] == f"cluster-stack-compat-{test_cluster['id']}"
+        and a["severity"] == "warning"
+        and a["target_route"] == f"/k8s_clusters/{test_cluster['id']}"
+        for a in data["actions_required"]
+    )

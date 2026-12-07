@@ -156,6 +156,22 @@ const StacksPage = () => {
                                             </span>
                                         </div>
                                         <p className={cn("text-sm mb-2", descColor)}>Identifier: {stack.name}</p>
+                                        <div className="flex flex-wrap items-center gap-1.5 stack-k8s-versions">
+                                            {Array.isArray(stack.supported_k8s_versions) && stack.supported_k8s_versions.length > 0 ? (
+                                                stack.supported_k8s_versions.map((ver) => (
+                                                    <span
+                                                        key={ver}
+                                                        className="text-[11px] font-mono px-2 py-0.5 rounded-md border bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25"
+                                                    >
+                                                        K8s {ver}
+                                                    </span>
+                                                ))
+                                            ) : (
+                                                <span className={cn("text-[11px] px-2 py-0.5 rounded-md border", rowBorder, descColor)}>
+                                                    Any K8s
+                                                </span>
+                                            )}
+                                        </div>
                                     </div>
                                 );
                             })}
@@ -174,6 +190,20 @@ const StacksPage = () => {
                                         <span className="text-xs px-2.5 py-1 rounded-full font-semibold border bg-slate-100 border-slate-200 text-slate-700 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300">
                                             {totalStats.componentCount} components • {totalStats.imageCount} locked images
                                         </span>
+                                        {Array.isArray(selectedStack.supported_k8s_versions) && selectedStack.supported_k8s_versions.length > 0 ? (
+                                            selectedStack.supported_k8s_versions.map((ver) => (
+                                                <span
+                                                    key={ver}
+                                                    className="text-xs font-mono px-2.5 py-1 rounded-full font-semibold border bg-emerald-500/10 border-emerald-500/25 text-emerald-600 dark:text-emerald-400"
+                                                >
+                                                    K8s {ver}
+                                                </span>
+                                            ))
+                                        ) : (
+                                            <span className="text-xs px-2.5 py-1 rounded-full font-semibold border bg-slate-100 border-slate-200 text-slate-600 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-400">
+                                                Any Kubernetes version
+                                            </span>
+                                        )}
                                     </div>
                                     <p className={descColor}>
                                         Below are the package types, Helm chart versions, and locked image repositories certified under stack version <strong className={titleColor}>{selectedStack.version}</strong>.

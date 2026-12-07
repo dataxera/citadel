@@ -37,6 +37,9 @@ const ListingView = ({ context, clustersHook, onSelectCluster }) => {
         if (state.k8s_version) {
             badges.push({ text: state.k8s_version, variant: "dxc-badge-neutral" });
         }
+        if (state.stack_k8s_compatible === false) {
+            badges.push({ text: "Stack Incompatible", variant: "dxc-badge-warning" });
+        }
         return badges;
     };
 

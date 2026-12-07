@@ -337,3 +337,57 @@ def test_default_stack_file_versions_locked():
     assert components["cert-manager"]["images"]["webhook"]["tag"] == "v1.99.0"
 
 
+def test_stack_k8s_version_compatibility():
+    """Verify Stack.is_k8s_version_compatible handles empty, minor, exact patch, and distro suffixes."""
+    unconstrained = Stack(name="unconstrained", version="0.1.0", supported_k8s_versions=[])
+    assert unconstrained.is_k8s_version_compatible("v1.31.2") is True
+    assert unconstrained.is_k8s_version_compatible(None) is True
+    assert unconstrained.is_k8s_version_compatible("") is True
+
+    minor_locked = Stack(name="minor-locked", version="0.2.0", supported_k8s_versions=["1.31"])
+    assert minor_locked.is_k8s_version_compatible("v1.31.0") is True
+    assert minor_locked.is_k8s_version_compatible("v1.31.2") is True
+    assert minor_locked.is_k8s_version_compatible("1.31.4+k3s1") is True
+    assert minor_locked.is_k8s_version_compatible("v1.31.8-eks-a1b2c3") is True
+    assert minor_locked.is_k8s_version_compatible(None) is True
+    assert minor_locked.is_k8s_version_compatible("v1.30.9") is False
+    assert minor_locked.is_k8s_version_compatible("v1.32.0") is False
+    assert minor_locked.is_k8s_version_compatible("not-a-version") is False
+
+    mixed_locked = Stack(
+        name="mixed-locked",
+        version="0.3.0",
+        supported_k8s_versions=["1.31.2", "v1.32"],
+    )
+    assert mixed_locked.is_k8s_version_compatible("v1.31.2") is True
+    assert mixed_locked.is_k8s_version_compatible("v1.31.2+k3s1") is True
+    assert mixed_locked.is_k8s_version_compatible("v1.31.3") is False
+    assert mixed_locked.is_k8s_version_compatible("v1.32.5") is True
+    assert mixed_locked.is_k8s_version_compatible("v1.30.1") is False
+
+
+def test_stack_service_supported_k8s_versions_validation(client):
+    """Verify StackService validates supported_k8s_versions format on create and update."""
+    resp_ok = client.post(
+        "/api/v1/stacks",
+        json={
+            "name": "valid-k8s-stack",
+            "title": "Valid K8s Stack",
+            "version": "1.2.3-test",
+            "supported_k8s_versions": ["1.31", "v1.32.1"],
+            "configuration": {},
+        },
+    )
+    assert resp_ok.status_code == 200, resp_ok.text
+    stack_id = resp_ok.json()["data"]["id"]
+    assert resp_ok.json()["data"]["supported_k8s_versions"] == ["1.31", "v1.32.1"]
+
+    for bad_versions in [["1.31.x"], ["invalid"], [""]]:
+        resp_bad = client.put(
+            f"/api/v1/stacks/{stack_id}",
+            json={"supported_k8s_versions": bad_versions},
+        )
+        assert resp_bad.status_code == 422, f"Expected 422 for {bad_versions}, got {resp_bad.text}"
+
+
+

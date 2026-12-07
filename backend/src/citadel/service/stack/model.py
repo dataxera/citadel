@@ -1,17 +1,78 @@
 # SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 # SPDX-License-Identifier: AGPLv3+
 
+import re
 from typing import Any
-from sqlmodel import Field
+from sqlmodel import Field, Column
+from sqlalchemy import text
 from sqlalchemy_utils import JSONType
 from citadel.fw.model import NamedBase
+
+_K8S_VERSION_SPEC_RE = re.compile(r"^v?(\d+)\.(\d+)(?:\.(\d+))?$")
+
+
+def parse_k8s_version(version_str: str | None) -> tuple[int, int, int | None] | None:
+    """Parse a Kubernetes version string into (major, minor, patch | None).
+
+    Accepts spec strings like ``1.31`` or ``v1.31.2`` as well as cluster
+    ``git_version`` strings with distro/build suffixes like ``v1.31.4+k3s1``
+    or ``v1.30.8-eks-a1b2c3``.
+    """
+    if not version_str or not isinstance(version_str, str):
+        return None
+    cleaned = version_str.strip()
+    if not cleaned:
+        return None
+    if cleaned[0] in ("v", "V"):
+        cleaned = cleaned[1:]
+    base = re.split(r"[+\-]", cleaned, maxsplit=1)[0]
+    match = _K8S_VERSION_SPEC_RE.match(base)
+    if not match:
+        return None
+    major = int(match.group(1))
+    minor = int(match.group(2))
+    patch = int(match.group(3)) if match.group(3) is not None else None
+    return major, minor, patch
 
 
 class Stack(NamedBase, table=True):
     __tablename__ = "dxc_stack"
 
     version: str = Field(sa_column_kwargs={"unique": True})
+    supported_k8s_versions: list[str] = Field(
+        default_factory=list,
+        sa_column=Column(JSONType(), nullable=False, server_default=text("'[]'")),
+    )
     configuration: dict[str, Any] = Field(default_factory=dict, sa_type=JSONType())
+
+    def is_k8s_version_compatible(self, k8s_version: str | None) -> bool:
+        """Return True if k8s_version satisfies supported_k8s_versions.
+
+        An empty ``supported_k8s_versions`` list is unconstrained and compatible
+        with any Kubernetes version. A missing/unknown ``k8s_version`` also
+        returns True because compatibility cannot be disproven yet.
+        """
+        if not self.supported_k8s_versions:
+            return True
+        if not k8s_version:
+            return True
+
+        parsed_cluster = parse_k8s_version(k8s_version)
+        if parsed_cluster is None:
+            return False
+        c_major, c_minor, c_patch = parsed_cluster
+
+        for spec in self.supported_k8s_versions:
+            parsed_spec = parse_k8s_version(spec)
+            if parsed_spec is None:
+                continue
+            s_major, s_minor, s_patch = parsed_spec
+            if s_patch is None:
+                if (c_major, c_minor) == (s_major, s_minor):
+                    return True
+            elif (c_major, c_minor, c_patch) == (s_major, s_minor, s_patch):
+                return True
+        return False
 
     def get_image_for_component(self, component_name: str, image_key: str = "main") -> tuple[str | None, str | None]:
         """

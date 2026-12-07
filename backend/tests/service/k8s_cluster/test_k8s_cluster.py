@@ -2604,6 +2604,93 @@ def test_k8s_cluster_stack_id_auto_defaults_and_cannot_be_cleared(client: TestCl
     assert widgets["stack_id"]["endpoint"] == "/api/v1/stacks"
 
 
+def test_k8s_cluster_stack_k8s_version_compatibility_enforcement(client: TestClient):
+    """Verify incompatible stack reassignment is blocked when k8s_version is known and state reports compatibility."""
+    from sqlmodel import Session, create_engine
+
+    stack_131 = client.post(
+        "/api/v1/stacks",
+        json={
+            "name": "stack-k8s-131",
+            "title": "Stack 1.31",
+            "version": "0.1.31-test",
+            "supported_k8s_versions": ["1.31"],
+            "configuration": {},
+        },
+    )
+    assert stack_131.status_code == 200, stack_131.text
+    stack_131_id = stack_131.json()["data"]["id"]
+
+    stack_130 = client.post(
+        "/api/v1/stacks",
+        json={
+            "name": "stack-k8s-130",
+            "title": "Stack 1.30",
+            "version": "0.1.30-test",
+            "supported_k8s_versions": ["1.30"],
+            "configuration": {},
+        },
+    )
+    assert stack_130.status_code == 200, stack_130.text
+    stack_130_id = stack_130.json()["data"]["id"]
+
+    cluster_resp = client.post(
+        "/api/v1/k8s_clusters",
+        json={
+            "name": "k8s-compat-cluster",
+            "title": "K8s Compat Cluster",
+            "type": "in-cluster",
+            "stack_id": stack_131_id,
+        },
+    )
+    assert cluster_resp.status_code == 200, cluster_resp.text
+    cluster_id = cluster_resp.json()["data"]["id"]
+
+    s_engine = create_engine(settings.db_uri)
+    with Session(s_engine) as session:
+        status = K8sClusterStatus(
+            k8s_cluster_id=cluster_id,
+            status="online",
+            k8s_version="v1.31.2",
+        )
+        session.add(status)
+        session.commit()
+
+    # Compatible state check
+    state_ok = client.get(f"/api/v1/k8s_clusters/{cluster_id}/_state")
+    assert state_ok.status_code == 200, state_ok.text
+    state_data = state_ok.json()
+    assert state_data["stack_k8s_compatible"] is True
+    assert state_data["stack_supported_k8s_versions"] == ["1.31"]
+    assert state_data["stack_k8s_compatibility_message"] is None
+
+    # Reassigning to stack_130 must be blocked
+    bad_update = client.put(
+        f"/api/v1/k8s_clusters/{cluster_id}",
+        json={"stack_id": stack_130_id},
+    )
+    assert bad_update.status_code == 422, bad_update.text
+
+    # Simulate cluster running an incompatible version under its current stack
+    with Session(s_engine) as session:
+        from sqlmodel import select
+
+        st = session.exec(
+            select(K8sClusterStatus).where(K8sClusterStatus.k8s_cluster_id == cluster_id)
+        ).one()
+        st.k8s_version = "v1.29.0"
+        session.add(st)
+        session.commit()
+
+    state_bad = client.get(f"/api/v1/k8s_clusters/{cluster_id}/_state")
+    assert state_bad.status_code == 200, state_bad.text
+    bad_data = state_bad.json()
+    assert bad_data["stack_k8s_compatible"] is False
+    assert bad_data["stack_supported_k8s_versions"] == ["1.31"]
+    assert bad_data["stack_k8s_compatibility_message"]
+
+
+
 
 
 

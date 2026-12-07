@@ -92,6 +92,15 @@ const ClusterHealthGrid = ({ clusters = [] }) => {
                                                         {cluster.k8s_version}
                                                     </span>
                                                 )}
+                                                {cluster.stack_k8s_compatible === false && (
+                                                    <span
+                                                        className="dxc-badge dxc-badge-warning text-[10px] inline-flex items-center gap-1"
+                                                        title={`Supported Kubernetes versions: ${(cluster.stack_supported_k8s_versions || []).join(', ')}`}
+                                                    >
+                                                        <AlertTriangle size={10} />
+                                                        Incompatible Stack
+                                                    </span>
+                                                )}
                                             </div>
                                         </div>
                                     </div>

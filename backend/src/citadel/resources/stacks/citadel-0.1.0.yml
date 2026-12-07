@@ -1,6 +1,8 @@
 name: citadel-0.1.0
 title: Citadel 0.1.0
 version: 0.1.0
+supported_k8s_versions:
+  - "1.31"
 configuration:
   components:
     pgsql:
