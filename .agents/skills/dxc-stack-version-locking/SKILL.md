@@ -69,9 +69,9 @@ Rules:
 
 ### `actions.py`
 In each `Install*Action.run`:
-1. Resolve the chart via `await self.resolve_integration_chart("<component>", "main", ...)`.
-2. Resolve **every** image role via `await self.resolve_integration_image("<component>", "<role>", ...)`.
-3. Pass all resolved chart and image variables into `self._apply_template(...)` (for ArgoCD-managed integrations) or `set_vals` in `self._install_helm_chart(...)` (for direct Helm installs like `argocd`).
+1. Resolve the chart via `await self.resolve_integration_chart("<component>", "main", ...)`. Leave `default_version=""` (do not hardcode a stack-specific chart version fallback) so Helm follows the chart's own defaults if no stack is set.
+2. Resolve **every** image role via `await self.resolve_integration_image("<component>", "<role>")` without hardcoded image/tag fallbacks.
+3. Pass all resolved chart and image variables into `self._apply_template(...)` (for ArgoCD-managed integrations) or `set_vals` in `self._install_helm_chart(...)` (for direct Helm installs like `argocd`, omitting unset keys so Helm uses the chart's `values.yaml` defaults when a stack does not specify them).
 
 ### `templates/*.yml.j2`
 - Ensure `repoURL`, `chart`, `targetRevision`, and all Helm `values` / CR `spec` image fields render the resolved variables.
