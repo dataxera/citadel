@@ -105,7 +105,7 @@ const WizardSyncSection = ({
                 />
             )}
 
-            {isReady && !needsSync && !isSyncInProgress && (
+            {isReady && !needsSync && !isSyncInProgress && !hasSyncState && (
                 <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center gap-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
                     <CheckCircle2 size={16} className="text-emerald-500 shrink-0" />
                     <span>{readyMessage}</span>

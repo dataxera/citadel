@@ -180,10 +180,10 @@ const ResourceAllocationTable = ({
                     <thead className="bg-slate-50 dark:bg-slate-900/60 text-slate-500 uppercase tracking-wider border-b border-slate-200 dark:border-slate-800">
                         <tr>
                             <th className="px-4 py-2.5 font-bold">Service</th>
-                            <th className="px-4 py-2.5 font-bold">Replicas</th>
-                            <th className="px-4 py-2.5 font-bold">CPU (Req / Limit vCPU)</th>
-                            <th className="px-4 py-2.5 font-bold">RAM (Req / Limit GiB)</th>
-                            <th className="px-4 py-2.5 font-bold">Storage</th>
+                            <th className="px-4 py-2.5 font-bold text-right">Replicas</th>
+                            <th className="px-4 py-2.5 font-bold text-right">CPU (Req / Limit vCPU)</th>
+                            <th className="px-4 py-2.5 font-bold text-right">RAM (Req / Limit GiB)</th>
+                            <th className="px-4 py-2.5 font-bold text-right">Storage</th>
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -221,11 +221,11 @@ const ResourceAllocationTable = ({
                                             {step.name_suffix}
                                         </div>
                                     </td>
-                                    <td className="px-4 py-3">
+                                    <td className="px-4 py-3 text-right">
                                         {isDoris ? (
-                                            <div className="flex flex-col gap-1.5">
-                                                <div className="flex items-center gap-1.5">
-                                                    <span className="text-[10px] font-semibold text-slate-400 w-5">FE</span>
+                                            <div className="flex flex-col items-end gap-1.5">
+                                                <div className="flex items-center justify-end gap-1.5">
+                                                    <span className="text-[10px] font-semibold text-slate-400 w-5 text-right">FE</span>
                                                     <NumberStepper
                                                         ariaLabel={`${step.label} FE replicas`}
                                                         value={cfg.fe_replicas ?? 1}
@@ -234,8 +234,8 @@ const ResourceAllocationTable = ({
                                                         onChange={(v) => onUpdateOverride(step.step_key, 'fe_replicas', v)}
                                                     />
                                                 </div>
-                                                <div className="flex items-center gap-1.5">
-                                                    <span className="text-[10px] font-semibold text-slate-400 w-5">BE</span>
+                                                <div className="flex items-center justify-end gap-1.5">
+                                                    <span className="text-[10px] font-semibold text-slate-400 w-5 text-right">BE</span>
                                                     <NumberStepper
                                                         ariaLabel={`${step.label} BE replicas`}
                                                         value={cfg.be_replicas ?? 1}
@@ -260,11 +260,11 @@ const ResourceAllocationTable = ({
                                             </span>
                                         )}
                                     </td>
-                                    <td className="px-4 py-3">
+                                    <td className="px-4 py-3 text-right">
                                         {isDoris ? (
-                                            <div className="flex flex-col gap-1.5">
-                                                <div className="flex items-center gap-1.5">
-                                                    <span className="text-[10px] font-semibold text-slate-400 w-5">FE</span>
+                                            <div className="flex flex-col items-end gap-1.5">
+                                                <div className="flex items-center justify-end gap-1.5">
+                                                    <span className="text-[10px] font-semibold text-slate-400 w-5 text-right">FE</span>
                                                     <NumberStepper
                                                         ariaLabel={`${step.label} FE CPU request`}
                                                         value={cfg.fe_cpu_request ?? 0.5}
@@ -283,8 +283,8 @@ const ResourceAllocationTable = ({
                                                         onChange={(v) => onUpdateOverride(step.step_key, 'fe_cpu_limit', v)}
                                                     />
                                                 </div>
-                                                <div className="flex items-center gap-1.5">
-                                                    <span className="text-[10px] font-semibold text-slate-400 w-5">BE</span>
+                                                <div className="flex items-center justify-end gap-1.5">
+                                                    <span className="text-[10px] font-semibold text-slate-400 w-5 text-right">BE</span>
                                                     <NumberStepper
                                                         ariaLabel={`${step.label} BE CPU request`}
                                                         value={cfg.be_cpu_request ?? 0.5}
@@ -305,7 +305,7 @@ const ResourceAllocationTable = ({
                                                 </div>
                                             </div>
                                         ) : (basePreset.cpu_request != null || basePreset.cpu_limit != null) ? (
-                                            <div className="flex items-center gap-1.5">
+                                            <div className="flex items-center justify-end gap-1.5">
                                                 <NumberStepper
                                                     id={`wizard-alloc-${step.step_key}-cpu-req`}
                                                     ariaLabel={`${step.label} CPU request`}
@@ -330,11 +330,11 @@ const ResourceAllocationTable = ({
                                             <span className="text-slate-400">—</span>
                                         )}
                                     </td>
-                                    <td className="px-4 py-3">
+                                    <td className="px-4 py-3 text-right">
                                         {isDoris ? (
-                                            <div className="flex flex-col gap-1.5">
-                                                <div className="flex items-center gap-1.5">
-                                                    <span className="text-[10px] font-semibold text-slate-400 w-5">FE</span>
+                                            <div className="flex flex-col items-end gap-1.5">
+                                                <div className="flex items-center justify-end gap-1.5">
+                                                    <span className="text-[10px] font-semibold text-slate-400 w-5 text-right">FE</span>
                                                     <NumberStepper
                                                         ariaLabel={`${step.label} FE RAM request`}
                                                         value={cfg.fe_mem_request ?? 1}
@@ -353,8 +353,8 @@ const ResourceAllocationTable = ({
                                                         onChange={(v) => onUpdateOverride(step.step_key, 'fe_mem_limit', v)}
                                                     />
                                                 </div>
-                                                <div className="flex items-center gap-1.5">
-                                                    <span className="text-[10px] font-semibold text-slate-400 w-5">BE</span>
+                                                <div className="flex items-center justify-end gap-1.5">
+                                                    <span className="text-[10px] font-semibold text-slate-400 w-5 text-right">BE</span>
                                                     <NumberStepper
                                                         ariaLabel={`${step.label} BE RAM request`}
                                                         value={cfg.be_mem_request ?? 1}
@@ -375,7 +375,7 @@ const ResourceAllocationTable = ({
                                                 </div>
                                             </div>
                                         ) : (basePreset.mem_request != null || basePreset.mem_limit != null) ? (
-                                            <div className="flex items-center gap-1.5">
+                                            <div className="flex items-center justify-end gap-1.5">
                                                 <NumberStepper
                                                     id={`wizard-alloc-${step.step_key}-mem-req`}
                                                     ariaLabel={`${step.label} RAM request`}
@@ -400,19 +400,19 @@ const ResourceAllocationTable = ({
                                             <span className="text-slate-400">—</span>
                                         )}
                                     </td>
-                                    <td className="px-4 py-3">
+                                    <td className="px-4 py-3 text-right">
                                         {isDoris ? (
-                                            <div className="flex flex-col gap-1.5">
-                                                <div className="flex items-center gap-1.5">
-                                                    <span className="text-[10px] font-semibold text-slate-400 w-5">FE</span>
+                                            <div className="flex flex-col items-end gap-1.5">
+                                                <div className="flex items-center justify-end gap-1.5">
+                                                    <span className="text-[10px] font-semibold text-slate-400 w-5 text-right">FE</span>
                                                     <StorageStepper
                                                         ariaLabel={`${step.label} FE storage`}
                                                         value={cfg.fe_storage_size ?? ''}
                                                         onChange={(v) => onUpdateOverride(step.step_key, 'fe_storage_size', v)}
                                                     />
                                                 </div>
-                                                <div className="flex items-center gap-1.5">
-                                                    <span className="text-[10px] font-semibold text-slate-400 w-5">BE</span>
+                                                <div className="flex items-center justify-end gap-1.5">
+                                                    <span className="text-[10px] font-semibold text-slate-400 w-5 text-right">BE</span>
                                                     <StorageStepper
                                                         ariaLabel={`${step.label} BE storage`}
                                                         value={cfg.be_storage_size ?? ''}
