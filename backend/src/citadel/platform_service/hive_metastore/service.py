@@ -128,7 +128,15 @@ class HiveMetastorePlatformService(PlatformService[HiveMetastorePlatform]):
                 "type": "boolean",
                 "label": "Enable IcebergREST Endpoint",
             },
-            "warehouse_dir": {"order": 40, "label": "Warehouse Directory"},
+            "warehouse_dir": {
+                "order": 40,
+                "label": "Warehouse Directory",
+                "type": "s3-location",
+                "scheme": "s3a",
+                "column_span": 2,
+                "storage_field": "s3_storage_id",
+                "merged_fields": ["s3_storage_id"],
+            },
         }
 
     async def template_vars(self, model: HiveMetastorePlatform) -> dict:

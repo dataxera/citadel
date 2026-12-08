@@ -394,4 +394,92 @@ describe('DynamicForm composite s3-location widget', () => {
         expect(backupTab).toHaveAttribute('aria-selected', 'true');
         expect(backupTab).toHaveTextContent('1');
     });
+
+    it('uses custom URI scheme (s3a) when configured on s3-location widget', async () => {
+        const hmsSchema = {
+            jsonschema: {
+                properties: {
+                    id: { type: 'integer', title: 'Id' },
+                    s3_storage_id: { type: 'integer', title: 'S3 Storage Id' },
+                    warehouse_dir: { type: 'string', title: 'Warehouse Dir', default: 's3a://metastore/warehouse/' },
+                },
+            },
+            widgets: {
+                warehouse_dir: {
+                    order: 40,
+                    label: 'Warehouse Directory',
+                    type: 's3-location',
+                    scheme: 's3a',
+                    column_span: 2,
+                    storage_field: 's3_storage_id',
+                    merged_fields: ['s3_storage_id'],
+                },
+                s3_storage_id: {
+                    order: 21,
+                    type: 'relationship',
+                    endpoint: '/api/v1/s3_storages',
+                    field: 'id',
+                    label: 'S3 Storage',
+                },
+            },
+            immutable_fields: [],
+            internal_fields: ['id'],
+            fieldsets: [],
+        };
+
+        apiClient.get.mockImplementation((url) => {
+            if (url === '/platform/hive_metastore/_create-form') {
+                return Promise.resolve({ data: { data: hmsSchema } });
+            }
+            if (url === '/s3_storages') {
+                return Promise.resolve({
+                    data: { data: [{ id: 3, name: 'hms-s3', title: 'HMS S3' }] },
+                });
+            }
+            if (url === '/s3_storages/3/_fs?action=ls') {
+                return Promise.resolve({
+                    data: { items: [{ name: 'lakehouse' }] },
+                });
+            }
+            return Promise.resolve({ data: { items: [] } });
+        });
+        apiClient.post.mockResolvedValueOnce({ data: { data: { id: 10 } } });
+
+        render(<DynamicForm entityPath="/platform/hive_metastore" mode="create" />);
+
+        await waitFor(() => {
+            expect(screen.getByText('Warehouse Directory')).toBeInTheDocument();
+        });
+
+        const storageInput = document.getElementById('s3-location-storage-warehouse_dir');
+        fireEvent.keyDown(storageInput, { key: 'ArrowDown' });
+        await waitFor(() => expect(screen.getByText('HMS S3')).toBeInTheDocument());
+        fireEvent.click(screen.getByText('HMS S3'));
+
+        await waitFor(() => {
+            expect(apiClient.get).toHaveBeenCalledWith('/s3_storages/3/_fs?action=ls');
+        });
+
+        const bucketInput = document.getElementById('s3-location-bucket-warehouse_dir');
+        fireEvent.keyDown(bucketInput, { key: 'ArrowDown' });
+        await waitFor(() => expect(screen.getByText('lakehouse')).toBeInTheDocument());
+        fireEvent.click(screen.getByText('lakehouse'));
+
+        const pathInput = document.getElementById('s3-location-path-warehouse_dir');
+        fireEvent.change(pathInput, { target: { value: 'warehouse/iceberg' } });
+
+        expect(screen.getByText('s3a://lakehouse/warehouse/iceberg')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: /Create Resource/i }));
+
+        await waitFor(() => {
+            expect(apiClient.post).toHaveBeenCalledWith(
+                '/platform/hive_metastore',
+                expect.objectContaining({
+                    s3_storage_id: 3,
+                    warehouse_dir: 's3a://lakehouse/warehouse/iceberg',
+                })
+            );
+        });
+    });
 });

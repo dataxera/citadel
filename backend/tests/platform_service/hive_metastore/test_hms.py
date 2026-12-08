@@ -429,5 +429,24 @@ async def test_hms_poller_reports_argocd_comparison_error(mock_service_dependenc
     assert "ComparisonError" in state.message
 
 
+def test_hms_warehouse_composite_widget(client):
+    """Verify Hive Metastore form exposes composite s3-location widget with s3a scheme for warehouse_dir."""
+    for endpoint in (
+        "/api/v1/platform/hive-metastore/_create-form",
+        "/api/v1/platform/hive-metastore/_edit-form",
+    ):
+        resp = client.get(endpoint)
+        assert resp.status_code == 200
+        data = resp.json()["data"]
+        widgets = data["widgets"]
+
+        assert widgets["warehouse_dir"]["type"] == "s3-location"
+        assert widgets["warehouse_dir"]["scheme"] == "s3a"
+        assert widgets["warehouse_dir"]["storage_field"] == "s3_storage_id"
+        assert widgets["warehouse_dir"]["merged_fields"] == ["s3_storage_id"]
+        assert widgets["s3_storage_id"]["type"] == "relationship"
+        assert widgets["s3_storage_id"]["endpoint"] == "/api/v1/s3_storages"
+
+
 
 

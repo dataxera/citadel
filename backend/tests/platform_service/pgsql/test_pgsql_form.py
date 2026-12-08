@@ -65,6 +65,7 @@ def test_pgsql_form_fieldsets(client: TestClient):
         # Verify composite backup S3 location widget configuration
         widgets = data["widgets"]
         assert widgets["backup_destination"]["type"] == "s3-location"
+        assert widgets["backup_destination"]["scheme"] == "s3"
         assert widgets["backup_destination"]["storage_field"] == "s3_storage_id"
         assert widgets["backup_destination"]["merged_fields"] == ["s3_storage_id"]
         assert widgets["backup_destination"]["fieldset"] == "backup"

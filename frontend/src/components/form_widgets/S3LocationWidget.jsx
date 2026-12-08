@@ -10,11 +10,12 @@ import { getSelectStyles } from './widgetStyles';
 import apiClient from '../../services/api';
 import { cn } from '../../utils/cn';
 
-const parseUri = (uri) => {
-    if (!uri || typeof uri !== 'string' || !uri.startsWith('s3://')) {
+const parseUri = (uri, scheme = 's3') => {
+    const prefix = `${scheme}://`;
+    if (!uri || typeof uri !== 'string' || !uri.startsWith(prefix)) {
         return { bucket: '', path: '' };
     }
-    const rest = uri.slice(5);
+    const rest = uri.slice(prefix.length);
     const slashIdx = rest.indexOf('/');
     if (slashIdx === -1) {
         return { bucket: rest, path: '' };
@@ -25,10 +26,10 @@ const parseUri = (uri) => {
     };
 };
 
-const buildUri = (bucket, path) => {
+const buildUri = (bucket, path, scheme = 's3') => {
     if (!bucket) return null;
     const cleanPath = (path || '').replace(/^\/+/, '');
-    return cleanPath ? `s3://${bucket}/${cleanPath}` : `s3://${bucket}`;
+    return cleanPath ? `${scheme}://${bucket}/${cleanPath}` : `${scheme}://${bucket}`;
 };
 
 /**
@@ -38,6 +39,7 @@ const buildUri = (bucket, path) => {
 const S3LocationWidget = React.memo(({
     name,
     storageField = 's3_storage_id',
+    widget,
     value,
     storageId,
     projectId,
@@ -51,7 +53,8 @@ const S3LocationWidget = React.memo(({
     destinationError,
     required,
 }) => {
-    const parsed = parseUri(value);
+    const scheme = widget?.scheme || 's3';
+    const parsed = parseUri(value, scheme);
     const [bucket, setBucket] = useState(parsed.bucket);
     const [path, setPath] = useState(parsed.path);
     const [buckets, setBuckets] = useState([]);
@@ -65,10 +68,10 @@ const S3LocationWidget = React.memo(({
 
     // Sync local bucket/path when external value changes (e.g., initial edit load)
     useEffect(() => {
-        const next = parseUri(value);
+        const next = parseUri(value, scheme);
         setBucket(prev => (prev !== next.bucket ? next.bucket : prev));
         setPath(prev => (prev !== next.path ? next.path : prev));
-    }, [value]);
+    }, [value, scheme]);
 
     // Filter S3 storage options by project_id, matching RelationshipWidget behavior
     const filteredStorageOptions = useMemo(() => {
@@ -180,20 +183,20 @@ const S3LocationWidget = React.memo(({
         const nextBucket = selected ? selected.value : '';
         setBucket(nextBucket);
         setSuggestions([]);
-        onChange(name, buildUri(nextBucket, path));
+        onChange(name, buildUri(nextBucket, path, scheme));
     };
 
     const handlePathChange = (e) => {
         const nextPath = e.target.value;
         setPath(nextPath);
         setShowSuggestions(true);
-        onChange(name, buildUri(bucket, nextPath));
+        onChange(name, buildUri(bucket, nextPath, scheme));
     };
 
     const handleSelectSuggestion = (suggestion) => {
         setPath(suggestion.path);
         setShowSuggestions(false);
-        onChange(name, buildUri(bucket, suggestion.path));
+        onChange(name, buildUri(bucket, suggestion.path, scheme));
     };
 
     const inputBg = darkMode
@@ -207,7 +210,7 @@ const S3LocationWidget = React.memo(({
         buckets.find(b => b.value === bucket) ||
         (bucket ? { label: bucket, value: bucket } : null);
 
-    const previewUri = buildUri(bucket, path);
+    const previewUri = buildUri(bucket, path, scheme);
 
     return (
         <div

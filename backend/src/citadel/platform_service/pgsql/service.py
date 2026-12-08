@@ -143,6 +143,7 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
                 "order": 18,
                 "label": "Backup S3 Location",
                 "type": "s3-location",
+                "scheme": "s3",
                 "fieldset": "backup",
                 "column_span": 2,
                 "storage_field": "s3_storage_id",
