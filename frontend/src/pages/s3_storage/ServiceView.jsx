@@ -204,50 +204,47 @@ const ServiceView = ({
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                        <button
-                            disabled={!currentBucket}
-                            onClick={handleGoUp}
-                            className={cn(
+                        {(() => {
+                            const getToolbarBtnClass = (isDisabled) => cn(
                                 "p-2 rounded-lg border transition-colors",
-                                !currentBucket
-                                    ? "bg-slate-50 text-slate-300 border-slate-100 cursor-not-allowed opacity-50"
+                                isDisabled
+                                    ? darkMode
+                                        ? "bg-slate-800/50 text-slate-500 border-slate-800 cursor-not-allowed opacity-50"
+                                        : "bg-slate-50 text-slate-300 border-slate-100 cursor-not-allowed opacity-50"
                                     : darkMode
                                         ? "bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700 hover:text-white"
                                         : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-blue-600 shadow-sm"
-                            )}
-                            title={currentBucket ? "Up one level" : "At root level"}
-                        >
-                            <ChevronUp size={18} />
-                        </button>
-                        {canWriteFs && (
-                            <button
-                                disabled={!currentBucket || uploading}
-                                onClick={handleUploadClick}
-                                className={cn(
-                                    "p-2 rounded-lg border transition-colors",
-                                    !currentBucket || uploading
-                                        ? "bg-slate-50 text-slate-300 border-slate-100 cursor-not-allowed opacity-50"
-                                        : darkMode
-                                            ? "bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700 hover:text-white"
-                                            : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-blue-600 shadow-sm"
-                                )}
-                                title={currentBucket ? "Upload File" : "Select a bucket to upload"}
-                            >
-                                {uploading ? <RotateCcw size={18} className="animate-spin" /> : <Upload size={18} />}
-                            </button>
-                        )}
-                        <button
-                            onClick={() => fetchFsItems(browsingStorage.id, currentBucket, currentPrefix)}
-                            className={cn(
-                                "p-2 rounded-lg border transition-colors",
-                                darkMode
-                                    ? "bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700 hover:text-white"
-                                    : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-blue-600 shadow-sm"
-                            )}
-                            title="Refresh"
-                        >
-                            <RotateCcw size={18} />
-                        </button>
+                            );
+                            return (
+                                <>
+                                    <button
+                                        disabled={!currentBucket}
+                                        onClick={handleGoUp}
+                                        className={getToolbarBtnClass(!currentBucket)}
+                                        title={currentBucket ? "Up one level" : "At root level"}
+                                    >
+                                        <ChevronUp size={18} />
+                                    </button>
+                                    {canWriteFs && (
+                                        <button
+                                            disabled={!currentBucket || uploading}
+                                            onClick={handleUploadClick}
+                                            className={getToolbarBtnClass(!currentBucket || uploading)}
+                                            title={currentBucket ? "Upload File" : "Select a bucket to upload"}
+                                        >
+                                            {uploading ? <RotateCcw size={18} className="animate-spin" /> : <Upload size={18} />}
+                                        </button>
+                                    )}
+                                    <button
+                                        onClick={() => fetchFsItems(browsingStorage.id, currentBucket, currentPrefix)}
+                                        className={getToolbarBtnClass(false)}
+                                        title="Refresh"
+                                    >
+                                        <RotateCcw size={18} />
+                                    </button>
+                                </>
+                            );
+                        })()}
                     </div>
                 </div>
 
