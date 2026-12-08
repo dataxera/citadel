@@ -19,7 +19,6 @@ CITADEL_RELEASE="${CITADEL_RELEASE:-citadel}"
 CITADEL_CHART_OCI="${CITADEL_CHART_OCI:-oci://ghcr.io/dataxera/citadel/charts/citadel}"
 CITADEL_ADMIN_USER="${CITADEL_ADMIN_USER:-admin}"
 CITADEL_ADMIN_PASSWORD="${CITADEL_ADMIN_PASSWORD:-}"
-CITADEL_SKIP_CNPG="${CITADEL_SKIP_CNPG:-false}"
 CITADEL_SKIP_CERT_MANAGER="${CITADEL_SKIP_CERT_MANAGER:-false}"
 CITADEL_TLS_ENABLED="${CITADEL_TLS_ENABLED:-true}"
 CITADEL_TLS_SANS="${CITADEL_TLS_SANS:-}"
@@ -34,12 +33,6 @@ CITADEL_CLUSTER="${CITADEL_CLUSTER:-false}"
 CITADEL_ASSUME_YES="${CITADEL_ASSUME_YES:-false}"
 CITADEL_DRY_RUN="${CITADEL_DRY_RUN:-false}"
 CITADEL_VERIFY="${CITADEL_VERIFY:-false}"
-CITADEL_BACKUP_DESTINATION="${CITADEL_BACKUP_DESTINATION:-}"
-CITADEL_BACKUP_ENDPOINT="${CITADEL_BACKUP_ENDPOINT:-}"
-CITADEL_BACKUP_ACCESS_KEY="${CITADEL_BACKUP_ACCESS_KEY:-}"
-CITADEL_BACKUP_SECRET_KEY="${CITADEL_BACKUP_SECRET_KEY:-}"
-CITADEL_BACKUP_SCHEDULE="${CITADEL_BACKUP_SCHEDULE:-0 0 0 * * *}"
-CITADEL_BACKUP_RETENTION="${CITADEL_BACKUP_RETENTION:-30d}"
 
 GENERATED_VALUES_FILE=""
 PORT_FORWARD_PID=""
@@ -86,17 +79,10 @@ Options:
       --lb-ip-range <range>        LoadBalancer IP range for Cilium L2 (e.g. 10.0.0.230-10.0.0.240 or 10.0.0.224/28)
       --lb-interface <iface>       Network interface for Cilium L2 announcements (auto-detected if omitted)
       --openebs-lvm-vg <vg>        Install OpenEBS lvm-localpv during K3s bootstrap using existing LVM VG <vg>
-      --skip-cnpg                  Skip installing CloudNativePG operator
       --skip-cert-manager          Skip installing cert-manager
       --no-tls                     Disable SSL/TLS and expose Citadel over plain HTTP
       --tls-san <host-or-ip>       Additional DNS/IP SAN for the TLS certificate (repeatable or comma-separated)
-      --cluster                    Deploy 3-node HA setup for PostgreSQL and Valkey
-      --backup-destination <uri>   Enable CNPG Barman backup to S3 URI (e.g. s3://bucket/path)
-      --backup-endpoint <url>      Optional S3-compatible endpoint URL for Barman backups
-      --backup-access-key <key>    S3 access key ID for Barman backups
-      --backup-secret-key <sec>    S3 secret access key for Barman backups
-      --backup-schedule <cron>     CNPG ScheduledBackup cron (default: "0 0 0 * * *")
-      --backup-retention <policy>  Barman backup retention policy (default: 30d)
+      --cluster                    Deploy 3-node HA setup for Valkey
   -f, --values <file>              Additional Helm values YAML file (overrides installer defaults)
       --dry-run                    Print generated Helm values and commands without modifying the cluster
       --verify                     Run 'helm test' and '/health' check after deployment
@@ -138,8 +124,6 @@ while [[ $# -gt 0 ]]; do
     --openebs-lvm-vg)
       require_arg "$1" "${2:-}"
       CITADEL_OPENEBS_LVM_VG="$2"; shift 2 ;;
-    --skip-cnpg)
-      CITADEL_SKIP_CNPG="true"; shift ;;
     --skip-cert-manager)
       CITADEL_SKIP_CERT_MANAGER="true"; shift ;;
     --no-tls)
@@ -154,24 +138,6 @@ while [[ $# -gt 0 ]]; do
       shift 2 ;;
     --cluster)
       CITADEL_CLUSTER="true"; shift ;;
-    --backup-destination)
-      require_arg "$1" "${2:-}"
-      CITADEL_BACKUP_DESTINATION="$2"; shift 2 ;;
-    --backup-endpoint)
-      require_arg "$1" "${2:-}"
-      CITADEL_BACKUP_ENDPOINT="$2"; shift 2 ;;
-    --backup-access-key)
-      require_arg "$1" "${2:-}"
-      CITADEL_BACKUP_ACCESS_KEY="$2"; shift 2 ;;
-    --backup-secret-key)
-      require_arg "$1" "${2:-}"
-      CITADEL_BACKUP_SECRET_KEY="$2"; shift 2 ;;
-    --backup-schedule)
-      require_arg "$1" "${2:-}"
-      CITADEL_BACKUP_SCHEDULE="$2"; shift 2 ;;
-    --backup-retention)
-      require_arg "$1" "${2:-}"
-      CITADEL_BACKUP_RETENTION="$2"; shift 2 ;;
     -f|--values)
       require_arg "$1" "${2:-}"
       CITADEL_VALUES_FILE="$2"; shift 2 ;;
@@ -197,14 +163,6 @@ CITADEL_VERSION="${CITADEL_VERSION#v}"
 
 if [[ -n "$CITADEL_VALUES_FILE" ]]; then
   [[ -f "$CITADEL_VALUES_FILE" && -r "$CITADEL_VALUES_FILE" ]] || err "Values file not found or not readable: ${CITADEL_VALUES_FILE}"
-fi
-
-if [[ -n "$CITADEL_BACKUP_ENDPOINT" || -n "$CITADEL_BACKUP_ACCESS_KEY" || -n "$CITADEL_BACKUP_SECRET_KEY" ]]; then
-  [[ -n "$CITADEL_BACKUP_DESTINATION" ]] || err "--backup-destination is required when configuring Barman S3 backups."
-fi
-
-if [[ -n "$CITADEL_BACKUP_ACCESS_KEY" && -z "$CITADEL_BACKUP_SECRET_KEY" ]] || [[ -z "$CITADEL_BACKUP_ACCESS_KEY" && -n "$CITADEL_BACKUP_SECRET_KEY" ]]; then
-  err "Both --backup-access-key and --backup-secret-key must be provided together."
 fi
 
 SUDO=""
@@ -840,31 +798,7 @@ if [[ "$CITADEL_TLS_ENABLED" == "true" && "$CITADEL_SKIP_CERT_MANAGER" == "true"
   fi
 fi
 
-# 1. Install CloudNativePG operator if needed
-if [[ "$CITADEL_SKIP_CNPG" != "true" ]]; then
-  if ! kubectl get crd clusters.postgresql.cnpg.io >/dev/null 2>&1; then
-    if [[ "$CITADEL_DRY_RUN" == "true" ]]; then
-      log "[dry-run] Would install CloudNativePG operator into namespace 'cnpg-system'."
-    else
-      log "CloudNativePG CRD not found. Installing CloudNativePG operator..."
-      helm repo add cnpg https://cloudnative-pg.github.io/charts --force-update >/dev/null
-      helm repo update cnpg >/dev/null
-      cleanup_pending_helm_release cnpg-system cnpg
-      helm upgrade --install cnpg cnpg/cloudnative-pg \
-        --namespace cnpg-system \
-        --create-namespace \
-        --wait --timeout 5m
-      log "CloudNativePG operator installed."
-    fi
-  else
-    log "CloudNativePG operator already present."
-    if [[ "$CITADEL_DRY_RUN" != "true" ]] && kubectl -n cnpg-system get deployment cnpg-cloudnative-pg >/dev/null 2>&1; then
-      kubectl -n cnpg-system rollout status deployment/cnpg-cloudnative-pg --timeout=120s
-    fi
-  fi
-fi
-
-# 1b. Install cert-manager if TLS is enabled and CRDs are not present
+# 1. Install cert-manager if TLS is enabled and CRDs are not present
 if [[ "$CITADEL_TLS_ENABLED" == "true" && "$CITADEL_SKIP_CERT_MANAGER" != "true" ]]; then
   if ! kubectl get crd certificates.cert-manager.io >/dev/null 2>&1; then
     if [[ "$CITADEL_DRY_RUN" == "true" ]]; then
@@ -1033,57 +967,12 @@ GENERATED_VALUES_FILE="$(mktemp /tmp/citadel-install-values.XXXXXX.yaml)"
   fi
 
   if [[ "$CITADEL_CLUSTER" == "true" ]]; then
-    echo "postgresql:"
-    echo "  instances: 3"
-    if [[ -n "$CITADEL_BACKUP_DESTINATION" ]]; then
-      echo "  backup:"
-      echo "    enabled: true"
-      echo "    destinationPath: $(yaml_quote "$CITADEL_BACKUP_DESTINATION")"
-      echo "    retentionPolicy: $(yaml_quote "$CITADEL_BACKUP_RETENTION")"
-      echo "    schedule: $(yaml_quote "$CITADEL_BACKUP_SCHEDULE")"
-      if [[ -n "$CITADEL_BACKUP_ENDPOINT" ]]; then
-        echo "    endpointURL: $(yaml_quote "$CITADEL_BACKUP_ENDPOINT")"
-      fi
-      if [[ -n "$CITADEL_BACKUP_ACCESS_KEY" && -n "$CITADEL_BACKUP_SECRET_KEY" ]]; then
-        BACKUP_SECRET_NAME="${CITADEL_RELEASE}-db-backup-s3"
-        echo "    s3Credentials:"
-        echo "      existingSecret: $(yaml_quote "$BACKUP_SECRET_NAME")"
-      fi
-    fi
     echo "valkey:"
     echo "  replica:"
     echo "    enabled: true"
     echo "    replicas: 2"
-  elif [[ -n "$CITADEL_BACKUP_DESTINATION" ]]; then
-    echo "postgresql:"
-    echo "  backup:"
-    echo "    enabled: true"
-    echo "    destinationPath: $(yaml_quote "$CITADEL_BACKUP_DESTINATION")"
-    echo "    retentionPolicy: $(yaml_quote "$CITADEL_BACKUP_RETENTION")"
-    echo "    schedule: $(yaml_quote "$CITADEL_BACKUP_SCHEDULE")"
-    if [[ -n "$CITADEL_BACKUP_ENDPOINT" ]]; then
-      echo "    endpointURL: $(yaml_quote "$CITADEL_BACKUP_ENDPOINT")"
-    fi
-    if [[ -n "$CITADEL_BACKUP_ACCESS_KEY" && -n "$CITADEL_BACKUP_SECRET_KEY" ]]; then
-      BACKUP_SECRET_NAME="${CITADEL_RELEASE}-db-backup-s3"
-      echo "    s3Credentials:"
-      echo "      existingSecret: $(yaml_quote "$BACKUP_SECRET_NAME")"
-    fi
   fi
 } > "$GENERATED_VALUES_FILE"
-
-if [[ -n "$CITADEL_BACKUP_DESTINATION" && -n "$CITADEL_BACKUP_ACCESS_KEY" && -n "$CITADEL_BACKUP_SECRET_KEY" ]]; then
-  BACKUP_SECRET_NAME="${CITADEL_RELEASE}-db-backup-s3"
-  if [[ "$CITADEL_DRY_RUN" == "true" ]]; then
-    log "[dry-run] Would configure Barman S3 credentials in Secret '${BACKUP_SECRET_NAME}'."
-  else
-    log "Configuring Barman S3 credentials in Secret '${BACKUP_SECRET_NAME}'..."
-    kubectl -n "$CITADEL_NAMESPACE" create secret generic "$BACKUP_SECRET_NAME" \
-      --from-literal=ACCESS_KEY_ID="$CITADEL_BACKUP_ACCESS_KEY" \
-      --from-literal=SECRET_ACCESS_KEY="$CITADEL_BACKUP_SECRET_KEY" \
-      --dry-run=client -o yaml | kubectl apply -f -
-  fi
-fi
 
 HELM_ARGS=(
   upgrade --install "$CITADEL_RELEASE" "$CITADEL_CHART_OCI"

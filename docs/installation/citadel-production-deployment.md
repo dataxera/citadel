@@ -14,10 +14,9 @@ curl -fsSL https://raw.githubusercontent.com/dataxera/citadel/main/scripts/insta
 
 The installer automatically:
 1. **Bootstraps single-node K3s + Cilium CNI + Helm** on a fresh Linux VM if no Kubernetes cluster or kubeconfig is detected (or pass `--bootstrap-k3s` explicitly, or `--no-bootstrap-k3s` to require an existing cluster). It applies the OS `sysctl` and `k3s.service.d/limits.conf` tuning, disables Flannel, `kube-proxy`, Traefik, and ServiceLB so nothing conflicts with Citadel's Envoy Gateway and Cilium L2 LoadBalancer, and installs Cilium CNI. For multi-node production clusters with OpenEBS LVM storage, see [K3s Quickstart Setup](k3s-quickstart.md) first.
-2. Installs the **CloudNativePG** operator if not already present (`--skip-cnpg` to skip).
-3. Installs **cert-manager** if not already present (`--skip-cert-manager` to skip) and provisions a self-signed CA certificate for Citadel HTTPS (`--no-tls` to disable, `--tls-san <host-or-ip>` to add extra SANs). Node `ExternalIP` and `InternalIP` addresses are automatically added to the TLS SANs.
-4. Generates `CITADEL_FERNET_KEY`, `CITADEL_JWT_SECRET`, and a random initial admin password in a persistent Kubernetes `Secret` (`citadel-secrets`) so future `helm upgrade` runs never overwrite your encryption key.
-5. Deploys Citadel, CloudNativePG PostgreSQL, and Valkey via Helm with HTTPS enabled on port `443` (`NodePort` `31280` by default, or overridden by your `--values` file).
+2. Installs **cert-manager** if not already present (`--skip-cert-manager` to skip) and provisions a self-signed CA certificate for Citadel HTTPS (`--no-tls` to disable, `--tls-san <host-or-ip>` to add extra SANs). Node `ExternalIP` and `InternalIP` addresses are automatically added to the TLS SANs.
+3. Generates `CITADEL_FERNET_KEY`, `CITADEL_JWT_SECRET`, and a random initial admin password in a persistent Kubernetes `Secret` (`citadel-secrets`) so future `helm upgrade` runs never overwrite your encryption key.
+4. Deploys Citadel, PostgreSQL (`StatefulSet`), and Valkey via Helm with HTTPS enabled on port `443` (`NodePort` `31280` by default, or overridden by your `--values` file).
 
 ### Common Installer Flags
 
@@ -44,17 +43,10 @@ curl -fsSL https://raw.githubusercontent.com/dataxera/citadel/main/scripts/insta
 | `--no-bootstrap-k3s` | `CITADEL_BOOTSTRAP_K3S=false` | `auto` | Require an existing Kubernetes cluster |
 | `--k3s-node-ip <ip>` | `CITADEL_K3S_NODE_IP` | *(auto)* | Primary node IPv4 for K3s + Cilium API endpoint |
 | `--openebs-lvm-vg <vg>` | `CITADEL_OPENEBS_LVM_VG` | *(empty)* | Install OpenEBS `lvm-localpv` during K3s bootstrap using existing LVM VG `<vg>` |
-| `--skip-cnpg` | `CITADEL_SKIP_CNPG` | `false` | Skip installing CloudNativePG operator |
 | `--skip-cert-manager` | `CITADEL_SKIP_CERT_MANAGER` | `false` | Skip installing cert-manager |
 | `--no-tls` | `CITADEL_TLS_ENABLED=false` | `true` | Disable TLS and expose Citadel over HTTP (port `80`) |
 | `--tls-san <host-or-ip>` | `CITADEL_TLS_SANS` | *(empty)* | Extra DNS/IP SANs for TLS cert (repeatable or comma-separated) |
-| `--cluster` | `CITADEL_CLUSTER` | `false` | Deploy 3-node HA PostgreSQL and Valkey |
-| `--backup-destination <uri>` | `CITADEL_BACKUP_DESTINATION` | *(empty)* | Enable CNPG Barman S3 backup (e.g. `s3://bucket/path`) |
-| `--backup-endpoint <url>` | `CITADEL_BACKUP_ENDPOINT` | *(empty)* | Optional S3-compatible endpoint URL for Barman |
-| `--backup-access-key <key>` | `CITADEL_BACKUP_ACCESS_KEY` | *(empty)* | S3 access key ID for Barman backups |
-| `--backup-secret-key <sec>` | `CITADEL_BACKUP_SECRET_KEY` | *(empty)* | S3 secret access key for Barman backups |
-| `--backup-schedule <cron>` | `CITADEL_BACKUP_SCHEDULE` | `0 0 0 * * *` | CNPG `ScheduledBackup` cron |
-| `--backup-retention <policy>` | `CITADEL_BACKUP_RETENTION` | `30d` | Barman backup retention policy |
+| `--cluster` | `CITADEL_CLUSTER` | `false` | Deploy 3-node HA Valkey |
 | `-f, --values <file>` | `CITADEL_VALUES_FILE` | *(empty)* | Custom Helm values YAML (overrides installer defaults) |
 | `--dry-run` | `CITADEL_DRY_RUN` | `false` | Print generated values & Helm command without applying |
 | `--verify` | `CITADEL_VERIFY` | `false` | Run `helm test` and `/health` check after deployment |
@@ -75,20 +67,8 @@ curl -fsSL https://raw.githubusercontent.com/dataxera/citadel/main/scripts/insta
 
 - **Kubernetes** 1.28+ (see [K3s Quickstart Setup](k3s-quickstart.md) and [Hardware Requirements](production-hardware-requirements.md))
 - **Helm** `v3.14+`
-- **CloudNativePG Operator** (required when `postgresql.enabled: true`, the default)
 - **cert-manager** (required when `tls.enabled: true`, the default; install via `helm upgrade --install cert-manager jetstack/cert-manager --namespace cert-manager --create-namespace --set crds.enabled=true --wait`)
 - **Gateway API CRDs & Envoy Gateway** (optional, required when exposing Citadel via `gateway.enabled: true` or `httpRoute.enabled: true`)
-
-Install the CloudNativePG operator if not already present:
-
-```bash
-helm repo add cnpg https://cloudnative-pg.github.io/charts
-helm repo update
-helm upgrade --install cnpg cnpg/cloudnative-pg \
-  --namespace cnpg-system \
-  --create-namespace \
-  --wait
-```
 
 ### 1. Create the Secrets
 
@@ -158,7 +138,6 @@ worker:
 
 postgresql:
   enabled: true
-  instances: 3
   storage:
     size: 20Gi
 

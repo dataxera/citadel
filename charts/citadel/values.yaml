@@ -195,31 +195,18 @@ beat:
 
 postgresql:
   enabled: true
-  instances: 1
+  image:
+    repository: postgres
+    tag: "17"
+    pullPolicy: IfNotPresent
   storage:
     size: 1Gi
+    storageClass: ""
   database: citadel
   owner: citadel
-  backup:
-    enabled: false
-    # S3 destination path, e.g. s3://my-bucket/citadel-db
-    destinationPath: ""
-    # Optional S3-compatible endpoint URL (e.g. https://minio.example.com)
-    endpointURL: ""
-    # Retention policy for Barman backups (e.g. "30d")
-    retentionPolicy: "30d"
-    # Cron schedule (6-field CNPG format with seconds) for ScheduledBackup
-    schedule: "0 0 0 * * *"
-    wal:
-      compression: gzip
-    s3Credentials:
-      # Existing Kubernetes Secret containing S3 credentials
-      existingSecret: ""
-      accessKeyIdKey: "ACCESS_KEY_ID"
-      secretAccessKeyKey: "SECRET_ACCESS_KEY"
-      # Inline credentials (ignored when existingSecret is set)
-      accessKeyId: ""
-      secretAccessKey: ""
+  # Auto-generated if empty and persisted across upgrades
+  password: ""
+  resources: {}
 
 valkey:
   enabled: true
