@@ -71,7 +71,17 @@ import ResourceCreatePage from '../components/ResourceCreatePage';
 ```
 
 ### Custom Forms
-For top-level resource creation with complex conditional logic or multi-step flows, build a dedicated `/new` page (passing custom `children` to `ResourceCreatePage` or a custom `CreateView` to `PlatformResourcePage`). Reserve `Modal` / `LargeDialog` for nested in-tab sub-resource dialogs or quick edit forms.
+For top-level resource creation with complex conditional logic or multi-step flows, build a dedicated `/new` page (passing custom `children` to `ResourceCreatePage` or a custom `CreateView` to `PlatformResourcePage`). Reserve `Modal` / `LargeDialog` for nested in-tab sub-resource dialogs, not top-level resource edit forms.
+
+## Resource Detail Pages (Overview & Configuration Tabs)
+
+Do **not** use modal dialogs for editing top-level configuration or platform resources. Instead, follow the Platform Service detail-page design language:
+- Clicking an item in a listing navigates to `/{resource-path}/:id` (defaulting to the `overview` tab).
+- Clicking the edit action in a listing navigates to `/{resource-path}/:id?tab=configure` (the `configure` tab).
+- **Platform Services**: Use `PlatformServiceView` (`src/components/PlatformServiceView.jsx`) with `PlatformResourcePage`.
+- **Configuration Resources** (e.g., S3 Storage, Git Repos, Container Registries, LDAP, SMTP, SSH Keys, Trusted Certs): Use `ConfigServiceView` (`src/components/ConfigServiceView.jsx`), which pairs `ServiceDetailHeader` and `ServiceViewTabs` with:
+  - **Overview tab**: Renders the resource's primary view (e.g., S3 storage browser, decoded certificate details, or `PanelCard` key-value summaries using `ConfigKeyValueRow`, `ConfigCopyableValue`, and `SecretStatusBadge`).
+  - **Configuration tab**: Permission-gated (`canUpdate`) `ConfigurationTab` wrapping `DynamicForm` in `edit` mode, with optional `ProbeTestControls` via `onTestConnection`.
 
 ## Custom Views and Actions
 
