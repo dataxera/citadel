@@ -28,6 +28,7 @@ const ListingView = ({ darkMode, selectedProject, projects = [], onSelectPlatfor
             createConfig={{
                 title: "Provision Trino Cluster",
                 buttonText: "New Trino",
+                to: "/platform/trino/new",
             }}
             searchPlaceholder="Search Trino clusters..."
             emptyState={{

@@ -40,6 +40,7 @@ const ListingView = ({ darkMode, selectedProject, projects = [], onSelectPlatfor
             createConfig={{
                 title: 'Deploy Custom App',
                 buttonText: 'New Custom App',
+                to: '/platform/custom-app/new',
             }}
             searchPlaceholder="Search Custom Apps..."
             emptyState={{

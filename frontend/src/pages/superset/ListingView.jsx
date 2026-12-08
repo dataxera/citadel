@@ -28,6 +28,7 @@ const ListingView = ({ darkMode, selectedProject, projects = [], onSelectPlatfor
             createConfig={{
                 title: "Provision Superset Instance",
                 buttonText: "New Superset",
+                to: "/platform/superset/new",
             }}
             searchPlaceholder="Search Superset instances..."
             emptyState={{

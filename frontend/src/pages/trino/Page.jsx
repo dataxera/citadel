@@ -1,4 +1,5 @@
 import React from 'react';
+import { Server } from 'lucide-react';
 import { useTrino } from '../../hooks/useResources';
 import PlatformResourcePage from '../../components/PlatformResourcePage';
 import ListingView from './ListingView';
@@ -11,6 +12,10 @@ const TrinoPage = () => (
         basePath="/platform/trino"
         ListingView={ListingView}
         ServiceView={ServiceView}
+        icon={Server}
+        listTitle="Trino Clusters"
+        createTitle="Provision Trino Cluster"
+        serviceLabel="Trino"
         notFoundTitle="Trino Cluster Not Found"
     />
 );

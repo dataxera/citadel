@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPLv3+
 
 import React from 'react';
+import { Network } from 'lucide-react';
 import { useNifi } from '../../hooks/useResources';
 import PlatformResourcePage from '../../components/PlatformResourcePage';
 import ListingView from './ListingView';
@@ -18,6 +19,10 @@ const NiFiPage = () => (
         basePath="/platform/nifi"
         ListingView={ListingView}
         ServiceView={ServiceView}
+        icon={Network}
+        listTitle="Apache NiFi"
+        createTitle="Provision Apache NiFi"
+        serviceLabel="Apache NiFi"
         notFoundTitle="NiFi Cluster Not Found"
     />
 );

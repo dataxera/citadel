@@ -81,28 +81,7 @@ const ListingView = ({
                 createConfig={{
                     title: "New Git Repository Connection",
                     buttonText: "New Git Repo",
-                    initialData: {},
-                    onClose: () => setTestResult(null),
-                    renderExtraActions: (formData) => (
-                        <ProbeTestControls
-                            darkMode={darkMode}
-                            selectedProject={selectedProject}
-                            testingConnection={testingConnection}
-                            onTest={runTestConnection}
-                            formData={formData}
-                        />
-                    ),
-                    extraContent: testResult && (
-                        <div className={cn(
-                            "p-4 rounded-xl border flex items-center gap-3 text-sm font-bold",
-                            testResult.success
-                                ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-600"
-                                : "bg-rose-500/10 border-rose-500/20 text-rose-600"
-                        )}>
-                            {testResult.success ? <CheckCircle2 size={18} /> : <XCircle size={18} />}
-                            {testResult.message}
-                        </div>
-                    )
+                    to: "/git-repos/new",
                 }}
                 searchPlaceholder="Search Git repositories..."
                 emptyState={{

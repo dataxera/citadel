@@ -84,6 +84,7 @@ const ListingView = ({ context, clustersHook, onSelectCluster }) => {
                 createConfig={{
                     title: "Register New Cluster",
                     buttonText: "New Cluster",
+                    to: "/k8s-clusters/new",
                 }}
                 searchPlaceholder="Search clusters by title or description..."
                 emptyState={{

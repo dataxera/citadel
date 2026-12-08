@@ -67,6 +67,10 @@ const router = createBrowserRouter([
         element: <ProjectsPage />,
       },
       {
+        path: 'projects/new',
+        element: <ProjectsPage />,
+      },
+      {
         path: 'projects/:id',
         element: <ProjectsPage />,
       },
@@ -79,6 +83,10 @@ const router = createBrowserRouter([
         element: <K8sClustersPage />,
       },
       {
+        path: 'k8s-clusters/new',
+        element: <K8sClustersPage />,
+      },
+      {
         path: 'k8s-clusters/:id',
         element: <K8sClustersPage />,
       },
@@ -88,7 +96,15 @@ const router = createBrowserRouter([
         element: <DatabaseSourcesPage />,
       },
       {
+        path: 'database-sources/new',
+        element: <DatabaseSourcesPage />,
+      },
+      {
         path: 's3-storages',
+        element: <S3StoragePage />,
+      },
+      {
+        path: 's3-storages/new',
         element: <S3StoragePage />,
       },
       {
@@ -100,7 +116,15 @@ const router = createBrowserRouter([
         element: <LdapConfigPage />,
       },
       {
+        path: 'ldap-configs/new',
+        element: <LdapConfigPage />,
+      },
+      {
         path: 'smtp-configs',
+        element: <SmtpConfigPage />,
+      },
+      {
+        path: 'smtp-configs/new',
         element: <SmtpConfigPage />,
       },
       {
@@ -108,7 +132,15 @@ const router = createBrowserRouter([
         element: <SSHKeysPage />,
       },
       {
+        path: 'ssh-keys/new',
+        element: <SSHKeysPage />,
+      },
+      {
         path: 'git-repos',
+        element: <GitReposPage />,
+      },
+      {
+        path: 'git-repos/new',
         element: <GitReposPage />,
       },
       {
@@ -116,7 +148,15 @@ const router = createBrowserRouter([
         element: <ContainerRegistriesPage />,
       },
       {
+        path: 'container-registries/new',
+        element: <ContainerRegistriesPage />,
+      },
+      {
         path: 'trusted-certs',
+        element: <TrustedCertsPage />,
+      },
+      {
+        path: 'trusted-certs/new',
         element: <TrustedCertsPage />,
       },
       {
@@ -125,6 +165,10 @@ const router = createBrowserRouter([
       },
       {
         path: 'users',
+        element: <UsersPage />,
+      },
+      {
+        path: 'users/new',
         element: <UsersPage />,
       },
       {
@@ -145,11 +189,19 @@ const router = createBrowserRouter([
         element: <PgSqlPage />,
       },
       {
+        path: 'platform/pgsql/new',
+        element: <PgSqlPage />,
+      },
+      {
         path: 'platform/pgsql/:id',
         element: <PgSqlPage />,
       },
       {
         path: 'platform/hive-metastore',
+        element: <HiveMetastorePage />,
+      },
+      {
+        path: 'platform/hive-metastore/new',
         element: <HiveMetastorePage />,
       },
       {
@@ -161,11 +213,19 @@ const router = createBrowserRouter([
         element: <TrinoPage />,
       },
       {
+        path: 'platform/trino/new',
+        element: <TrinoPage />,
+      },
+      {
         path: 'platform/trino/:id',
         element: <TrinoPage />,
       },
       {
         path: 'platform/superset',
+        element: <SupersetPage />,
+      },
+      {
+        path: 'platform/superset/new',
         element: <SupersetPage />,
       },
       {
@@ -177,11 +237,19 @@ const router = createBrowserRouter([
         element: <CustomAppPage />,
       },
       {
+        path: 'platform/custom-app/new',
+        element: <CustomAppPage />,
+      },
+      {
         path: 'platform/custom-app/:id',
         element: <CustomAppPage />,
       },
       {
         path: 'platform/airflow',
+        element: <AirflowPage />,
+      },
+      {
+        path: 'platform/airflow/new',
         element: <AirflowPage />,
       },
       {
@@ -193,6 +261,10 @@ const router = createBrowserRouter([
         element: <KafkaPage />,
       },
       {
+        path: 'platform/kafka/new',
+        element: <KafkaPage />,
+      },
+      {
         path: 'platform/kafka/:id',
         element: <KafkaPage />,
       },
@@ -201,11 +273,19 @@ const router = createBrowserRouter([
         element: <NifiPage />,
       },
       {
+        path: 'platform/nifi/new',
+        element: <NifiPage />,
+      },
+      {
         path: 'platform/nifi/:id',
         element: <NifiPage />,
       },
       {
         path: 'platform/doris',
+        element: <DorisPage />,
+      },
+      {
+        path: 'platform/doris/new',
         element: <DorisPage />,
       },
       {

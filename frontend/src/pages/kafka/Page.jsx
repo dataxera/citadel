@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPLv3+
 
 import React from 'react';
+import { RefreshCcw } from 'lucide-react';
 import { useKafka } from '../../hooks/useResources';
 import PlatformResourcePage from '../../components/PlatformResourcePage';
 import ListingView from './ListingView';
@@ -14,6 +15,10 @@ const KafkaPage = () => (
         basePath="/platform/kafka"
         ListingView={ListingView}
         ServiceView={ServiceView}
+        icon={RefreshCcw}
+        listTitle="Apache Kafka"
+        createTitle="Provision Apache Kafka"
+        serviceLabel="Apache Kafka"
         notFoundTitle="Kafka Cluster Not Found"
     />
 );

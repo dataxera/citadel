@@ -47,6 +47,7 @@ const ListingView = ({
             createConfig={{
                 title: "Provision Apache NiFi",
                 buttonText: "New NiFi",
+                to: "/platform/nifi/new",
             }}
             searchPlaceholder="Search Apache NiFi clusters..."
             emptyState={{

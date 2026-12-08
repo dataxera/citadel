@@ -47,6 +47,7 @@ const ListingView = ({
             createConfig={{
                 title: "Provision Apache Kafka",
                 buttonText: "New Kafka",
+                to: "/platform/kafka/new",
             }}
             searchPlaceholder="Search Apache Kafka clusters..."
             emptyState={{

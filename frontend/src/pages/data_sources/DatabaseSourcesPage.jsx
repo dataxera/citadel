@@ -25,6 +25,7 @@ const DatabaseSourcesPage = () => {
             title="Database Sources"
             description="Manage external databases for Trino catalogs."
             entityPath="/database-sources"
+            basePath="/database-sources"
             icon={Database}
             renderSubtitle={renderSubtitle}
         />

@@ -3,9 +3,11 @@ SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 SPDX-License-Identifier: AGPLv3+
 */
 import React from 'react';
-import { useOutletContext, useParams, useNavigate } from 'react-router-dom';
+import { useOutletContext, useParams, useNavigate, useMatch } from 'react-router-dom';
+import { ShieldCheck } from 'lucide-react';
 import { useTrustedCerts } from '../../hooks/useResources';
 import { ResourceLoading, ResourceNotFound } from '../../components/ResourceRouteState';
+import ResourceCreatePage from '../../components/ResourceCreatePage';
 import ListingView from './ListingView';
 import ServiceView from './ServiceView';
 
@@ -13,6 +15,7 @@ const TrustedCertsPage = () => {
     const { darkMode, selectedProject } = useOutletContext();
     const { id } = useParams();
     const navigate = useNavigate();
+    const isCreateRoute = Boolean(useMatch('/trusted-certs/new'));
     const certsHook = useTrustedCerts();
 
     const handleSelectCert = (cert) => {
@@ -22,6 +25,25 @@ const TrustedCertsPage = () => {
     const handleBack = () => {
         navigate('/trusted-certs');
     };
+
+    if (isCreateRoute) {
+        return (
+            <ResourceCreatePage
+                title="Import Trusted Certificate"
+                description="Import external CA and trusted certificates. Deployed platform services will automatically import them into JVM truststores."
+                breadcrumbParent="Trusted Certificates"
+                icon={ShieldCheck}
+                entityPath="/trusted_certs"
+                initialData={{ project_id: selectedProject?.id }}
+                darkMode={darkMode}
+                onBack={handleBack}
+                onSuccess={async (created) => {
+                    await certsHook.fetchCerts?.();
+                    navigate(created?.id ? `/trusted-certs/${created.id}` : '/trusted-certs');
+                }}
+            />
+        );
+    }
 
     if (id) {
         const browsingCert = certsHook.certs.find(c => String(c.id) === String(id));

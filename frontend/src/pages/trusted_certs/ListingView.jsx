@@ -38,8 +38,7 @@ const ListingView = ({
             createConfig={{
                 title: "Import Trusted Certificate",
                 buttonText: "New Certificate",
-                initialData: {},
-                onSuccess: () => {},
+                to: "/trusted-certs/new",
             }}
             searchPlaceholder="Search certificates..."
             emptyState={{

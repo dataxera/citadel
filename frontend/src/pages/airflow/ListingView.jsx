@@ -28,6 +28,7 @@ const ListingView = ({ darkMode, selectedProject, projects = [], onSelectPlatfor
             createConfig={{
                 title: "Provision Airflow Instance",
                 buttonText: "New Airflow",
+                to: "/platform/airflow/new",
             }}
             searchPlaceholder="Search Airflow instances..."
             emptyState={{

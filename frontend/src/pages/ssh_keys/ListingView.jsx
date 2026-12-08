@@ -66,11 +66,7 @@ const ListingView = ({
                 createConfig={{
                     title: "Generate New SSH Key",
                     buttonText: "New SSH Key",
-                    initialData: {
-                        algorithm: 'rsa',
-                        key_size: 4096
-                    },
-                    onSuccess: () => {},
+                    to: "/ssh-keys/new",
                 }}
                 searchPlaceholder="Search SSH Keys..."
                 emptyState={{

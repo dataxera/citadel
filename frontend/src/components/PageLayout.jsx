@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useOutletContext } from 'react-router-dom';
+import { useNavigate, useOutletContext } from 'react-router-dom';
 import { Search, Loader2, Plus } from 'lucide-react';
 import { cn } from '../utils/cn';
 import Modal from './Modal';
@@ -10,7 +10,7 @@ const PageLayout = ({
     title,
     description,
     headerActions,
-    createConfig, // { title, entityPath, buttonText, icon, initialData, onSuccess, renderExtraActions, extraContent, onClick }
+    createConfig, // { title, entityPath, buttonText, icon, initialData, onSuccess, renderExtraActions, extraContent, onClick, to }
     canCreate,
     searchQuery,
     onSearchChange,
@@ -22,6 +22,7 @@ const PageLayout = ({
     className
 }) => {
     const { darkMode } = useOutletContext() || {};
+    const navigate = useNavigate();
     const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
     const { canCreate: resolvedCanCreate } = useResourcePermissions(createConfig?.entityPath, {
         enabled: canCreate === undefined && Boolean(createConfig?.entityPath),
@@ -51,6 +52,8 @@ const PageLayout = ({
                             onClick={() => {
                                 if (createConfig.onClick) {
                                     createConfig.onClick();
+                                } else if (createConfig.to) {
+                                    navigate(createConfig.to);
                                 } else {
                                     setIsCreateModalOpen(true);
                                 }
@@ -97,7 +100,7 @@ const PageLayout = ({
                 children
             )}
 
-            {createConfig && !createConfig.onClick && effectiveCanCreate && (
+            {createConfig && !createConfig.onClick && !createConfig.to && effectiveCanCreate && (
                 <Modal
                     isOpen={isCreateModalOpen}
                     onClose={() => {

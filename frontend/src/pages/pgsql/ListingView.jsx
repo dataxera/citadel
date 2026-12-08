@@ -34,6 +34,7 @@ const ListingView = ({
             createConfig={{
                 title: "Provision PGSQL Cluster",
                 buttonText: "New PostgreSQL",
+                to: "/platform/pgsql/new",
             }}
             searchPlaceholder="Search PostgreSQL clusters..."
             emptyState={{

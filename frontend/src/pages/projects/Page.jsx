@@ -1,7 +1,9 @@
 import React from 'react';
-import { useOutletContext, useParams, useNavigate } from 'react-router-dom';
+import { useOutletContext, useParams, useNavigate, useMatch } from 'react-router-dom';
+import { Briefcase } from 'lucide-react';
 import { useProjects } from '../../hooks/useResources';
 import { ResourceLoading, ResourceNotFound } from '../../components/ResourceRouteState';
+import ResourceCreatePage from '../../components/ResourceCreatePage';
 import ListingView from './ListingView';
 import ServiceView from './ServiceView';
 
@@ -9,6 +11,7 @@ const ProjectsPage = () => {
     const context = useOutletContext();
     const { id } = useParams();
     const navigate = useNavigate();
+    const isCreateRoute = Boolean(useMatch('/projects/new'));
     const projectsHook = useProjects();
 
     const handleSelectProject = (projectId) => {
@@ -18,6 +21,25 @@ const ProjectsPage = () => {
     const handleBack = () => {
         navigate('/projects');
     };
+
+    if (isCreateRoute) {
+        return (
+            <ResourceCreatePage
+                title="Create New Project"
+                description="Tenant management and resource isolation."
+                breadcrumbParent="Project Registry"
+                icon={Briefcase}
+                entityPath="/projects"
+                darkMode={context?.darkMode}
+                onBack={handleBack}
+                onSuccess={async (created) => {
+                    await projectsHook.fetchProjects?.();
+                    context?.refreshProjects?.();
+                    navigate(created?.id ? `/projects/${created.id}` : '/projects');
+                }}
+            />
+        );
+    }
 
     if (id) {
         const selectedProject = projectsHook.projects.find(p => String(p.id) === String(id));

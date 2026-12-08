@@ -161,11 +161,7 @@ const ListingView = ({
                 createConfig={{
                     title: "Create Local User",
                     buttonText: "New User",
-                    initialData: {
-                        is_active: true,
-                        is_superadmin: false
-                    },
-                    onSuccess: () => {},
+                    to: "/users/new",
                 }}
                 searchPlaceholder="Search Users..."
                 emptyState={{

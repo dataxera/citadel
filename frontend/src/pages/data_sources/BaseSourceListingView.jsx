@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useMatch, useNavigate } from 'react-router-dom';
 import {
     Database,
     Link as LinkIcon,
@@ -18,6 +19,7 @@ import Modal from '../../components/Modal';
 import DynamicForm from '../../components/DynamicForm';
 import GenericListingView from '../../components/GenericListingView';
 import ProbeTestControls from '../../components/ProbeTestControls';
+import ResourceCreatePage from '../../components/ResourceCreatePage';
 
 const BaseSourceListingView = ({ 
     darkMode, 
@@ -25,12 +27,15 @@ const BaseSourceListingView = ({
     title, 
     description, 
     entityPath, 
+    basePath = entityPath,
     icon: DefaultIcon,
     createTitle = "Register Source",
     createButtonText = "New Source",
     searchPlaceholder = "Search sources...",
     renderSubtitle
 }) => {
+    const navigate = useNavigate();
+    const isCreateRoute = Boolean(useMatch(`${basePath}/new`));
     const { items, loading, deleteItem, testConnection, fetchItems } = hook;
     const [editItem, setEditItem] = useState(null);
     const [testingId, setTestingId] = useState(null);
@@ -129,6 +134,47 @@ const BaseSourceListingView = ({
         )
     );
 
+    if (isCreateRoute) {
+        return (
+            <ResourceCreatePage
+                title={createTitle}
+                description={description}
+                breadcrumbParent={title}
+                icon={DefaultIcon}
+                entityPath={entityPath}
+                darkMode={darkMode}
+                onBack={() => {
+                    setModalTestResult(null);
+                    navigate(basePath);
+                }}
+                onSuccess={async () => {
+                    setModalTestResult(null);
+                    await fetchItems?.();
+                    navigate(basePath);
+                }}
+                renderExtraActions={(formData) => (
+                    <ProbeTestControls
+                        darkMode={darkMode}
+                        testingConnection={testingConnection}
+                        onTest={runModalTestConnection}
+                        formData={formData}
+                    />
+                )}
+                extraContent={modalTestResult && (
+                    <div className={cn(
+                        "p-4 rounded-xl border flex items-center gap-3 text-sm font-bold",
+                        modalTestResult.success
+                            ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-600"
+                            : "bg-rose-500/10 border-rose-500/20 text-rose-600"
+                    )}>
+                        {modalTestResult.success ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
+                        {modalTestResult.message}
+                    </div>
+                )}
+            />
+        );
+    }
+
     return (
         <>
             <GenericListingView
@@ -143,26 +189,7 @@ const BaseSourceListingView = ({
                 createConfig={{
                     title: createTitle,
                     buttonText: createButtonText,
-                    onClose: () => setModalTestResult(null),
-                    renderExtraActions: (formData) => (
-                        <ProbeTestControls
-                            darkMode={darkMode}
-                            testingConnection={testingConnection}
-                            onTest={runModalTestConnection}
-                            formData={formData}
-                        />
-                    ),
-                    extraContent: modalTestResult && (
-                        <div className={cn(
-                            "p-4 rounded-xl border flex items-center gap-3 text-sm font-bold",
-                            modalTestResult.success
-                                ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-600"
-                                : "bg-rose-500/10 border-rose-500/20 text-rose-600"
-                        )}>
-                            {modalTestResult.success ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
-                            {modalTestResult.message}
-                        </div>
-                    ),
+                    to: `${basePath}/new`,
                 }}
                 searchPlaceholder={searchPlaceholder}
                 emptyState={{

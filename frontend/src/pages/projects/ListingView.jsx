@@ -5,7 +5,7 @@ import { useK8sClusters } from '../../hooks/useResources';
 import { projectNeedsIntegrationSync } from './projectIntegrations';
 
 const ListingView = ({ context, projectsHook, onSelectProject }) => {
-    const { darkMode, refreshProjects } = context;
+    const { darkMode } = context;
     const { projects, loading, fetchProjects, getProjectState } = projectsHook;
     const { clusters } = useK8sClusters();
 
@@ -65,9 +65,7 @@ const ListingView = ({ context, projectsHook, onSelectProject }) => {
                 createConfig={{
                     title: "Create New Project",
                     buttonText: "New Project",
-                    onSuccess: () => {
-                        refreshProjects?.();
-                    }
+                    to: "/projects/new",
                 }}
                 searchPlaceholder="Search projects by title or description..."
                 emptyState={{
