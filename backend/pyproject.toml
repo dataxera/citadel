@@ -1,6 +1,6 @@
 [project]
 name = "citadel"
-version = "0.3.3"
+version = "0.3.4-alpha"
 description = "Add your description here"
 readme = "README.md"
 authors = [
