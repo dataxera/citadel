@@ -81,6 +81,7 @@ def proxy_json_get(
         "GET",
         query_params=query_params or [],
         response_type="object",
+        auth_settings=["BearerToken"],
         _return_http_data_only=True,
         _request_timeout=timeout,
     )

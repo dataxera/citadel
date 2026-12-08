@@ -33,6 +33,7 @@ def test_proxy_json_get_uses_object_response_type():
     assert result == {"status": "success", "data": {"result": []}}
     call_kwargs = k8s_client.call_api.call_args.kwargs
     assert call_kwargs["response_type"] == "object"
+    assert call_kwargs["auth_settings"] == ["BearerToken"]
     assert call_kwargs["_return_http_data_only"] is True
 
 
