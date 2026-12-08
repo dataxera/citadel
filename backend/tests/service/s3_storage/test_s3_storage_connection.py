@@ -280,16 +280,17 @@ def test_s3_storage_test_connection_with_redacted_secret(
 def test_s3_storage_test_connection_routes_through_project_probe(
     client: TestClient, test_project
 ):
-    """Test S3 _test-connection delegates to citadel-probe when probe_project_id is provided."""
+    """Test S3 _test-connection delegates to citadel-probe S3 endpoint when probe_project_id is provided."""
     from unittest.mock import AsyncMock, patch
 
     mock_resp = {
         "status": "success",
-        "message": "HTTP probe to 'https://minio.internal:9000' returned 200",
+        "message": "Successfully connected to S3 in region 'us-east-1'",
         "latency_ms": 12,
+        "details": {"http_status": 200, "tls_verified": False},
     }
     with patch(
-        "citadel.service.s3_storage.views.probe_http",
+        "citadel.service.s3_storage.views.probe_s3",
         new_callable=AsyncMock,
         return_value=mock_resp,
     ) as mock_probe:
@@ -299,6 +300,7 @@ def test_s3_storage_test_connection_routes_through_project_probe(
             json={
                 "region": "us-east-1",
                 "access_key": "AKIAIOSFODNN7EXAMPLE",
+                "secret_key": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
                 "endpoint_url": "https://minio.internal:9000",
                 "verify_ssl": False,
                 "probe_project_id": test_project["id"],
@@ -308,8 +310,12 @@ def test_s3_storage_test_connection_routes_through_project_probe(
     assert resp.status_code == 200, resp.text
     assert resp.json()["status"] == "success"
     mock_probe.assert_awaited_once()
-    assert mock_probe.call_args[0][2]["url"] == "https://minio.internal:9000"
-    assert mock_probe.call_args[0][2]["verify_ssl"] is False
+    probe_payload = mock_probe.call_args[0][2]
+    assert probe_payload["region"] == "us-east-1"
+    assert probe_payload["access_key"] == "AKIAIOSFODNN7EXAMPLE"
+    assert probe_payload["secret_key"] == "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+    assert probe_payload["endpoint_url"] == "https://minio.internal:9000"
+    assert probe_payload["verify_ssl"] is False
 
 
 def test_s3_storage_test_connection_probe_failure(client: TestClient, test_project):
@@ -317,7 +323,7 @@ def test_s3_storage_test_connection_probe_failure(client: TestClient, test_proje
     from unittest.mock import AsyncMock, patch
 
     with patch(
-        "citadel.service.s3_storage.views.probe_http",
+        "citadel.service.s3_storage.views.probe_s3",
         new_callable=AsyncMock,
         return_value={"status": "error", "message": "Connection refused", "latency_ms": 5},
     ):
@@ -349,3 +355,34 @@ def test_s3_storage_test_connection_invalid_probe_project_id(
         },
     )
     assert resp.status_code == 422, resp.text
+
+
+def test_s3_storage_test_connection_probe_403_is_rejected(
+    client: TestClient, test_project
+):
+    """Test S3 _test-connection treats HTTP 403 from in-cluster probe as a failure."""
+    from unittest.mock import AsyncMock, patch
+
+    mock_resp = {
+        "status": "error",
+        "message": "Access denied (HTTP 403) connecting to S3 at 'https://s3.us-east-1.amazonaws.com/'",
+        "latency_ms": 25,
+        "details": {"http_status": 403, "tls_verified": True},
+    }
+    with patch(
+        "citadel.service.s3_storage.views.probe_s3",
+        new_callable=AsyncMock,
+        return_value=mock_resp,
+    ):
+        resp = client.post(
+            "/api/v1/s3_storages/_test-connection",
+            headers={"X-Project-Id": str(test_project["id"])},
+            json={
+                "region": "us-east-1",
+                "access_key": "AKIAIOSFODNN7EXAMPLE",
+                "probe_project_id": test_project["id"],
+            },
+        )
+
+    assert resp.status_code == 422, resp.text
+    assert "403" in resp.text

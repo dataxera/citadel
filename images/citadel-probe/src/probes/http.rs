@@ -87,7 +87,7 @@ pub async fn run_http_probe(
 
             let ok = match req.expected_status {
                 Some(expected) => status_code == expected,
-                None => status_code < 500,
+                None => status_code < 500 && status_code != 403,
             };
 
             if ok {

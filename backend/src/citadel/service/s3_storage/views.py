@@ -14,7 +14,7 @@ from citadel.crypto import decrypt_password, EncryptionError
 from citadel.fw.exc import FieldValidationError, CitadelError
 from citadel.fw.permission import require
 from citadel.service.project.probe_client import (
-    probe_http,
+    probe_s3,
     resolve_project_cluster_namespace,
 )
 from .service import S3StorageService, S3Storage
@@ -341,16 +341,22 @@ async def test_connection(
             verify_ssl = True
 
         if data.probe_project_id is not None:
-            target_url = endpoint_url or f"https://s3.{region}.amazonaws.com"
             cluster, namespace = await resolve_project_cluster_namespace(
                 svc.session, data.probe_project_id
             )
-            probe_resp = await probe_http(
+            probe_resp = await probe_s3(
                 cluster,
                 namespace,
-                {"url": target_url, "verify_ssl": verify_ssl},
+                {
+                    "region": region,
+                    "access_key": access_key,
+                    "secret_key": secret_key,
+                    "endpoint_url": endpoint_url,
+                    "verify_ssl": verify_ssl,
+                },
             )
-            if probe_resp.get("status") != "success":
+            details = probe_resp.get("details") or {}
+            if probe_resp.get("status") != "success" or details.get("http_status") == 403:
                 raise FieldValidationError(
                     message=probe_resp.get("message") or "In-cluster S3 probe failed"
                 )

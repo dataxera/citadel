@@ -5,6 +5,7 @@ import DynamicForm from '../../components/DynamicForm';
 import GenericListingView from '../../components/GenericListingView';
 import ProbeTestControls from '../../components/ProbeTestControls';
 import { cn } from '../../utils/cn';
+import { useNotification } from '../../providers/NotificationProvider';
 
 const ListingView = ({
     darkMode,
@@ -13,6 +14,7 @@ const ListingView = ({
     onSelectStorage
 }) => {
     const { storages, loading, deleteStorage, fetchStorages, testConnection } = s3Storages;
+    const { showSuccess } = useNotification();
 
     const [editItem, setEditItem] = useState(null);
     const [testResult, setTestResult] = useState(null);
@@ -30,10 +32,12 @@ const ListingView = ({
                 payload.probe_project_id = probeProjectId;
             }
             const result = await testConnection(payload);
+            const successMsg = result.message || 'Connection successful!';
             setTestResult({
                 success: true,
-                message: result.message || 'Connection successful!'
+                message: successMsg
             });
+            showSuccess(successMsg);
         } catch (err) {
             setTestResult({
                 success: false,

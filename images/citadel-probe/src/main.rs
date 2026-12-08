@@ -22,6 +22,7 @@ use metrics::ProbeMetrics;
 use probes::dns::{run_dns_probe, DnsProbeRequest};
 use probes::http::{run_http_probe, HttpProbeRequest};
 use probes::ldap::{run_ldap_probe, LdapProbeRequest};
+use probes::s3::{run_s3_probe, S3ProbeRequest};
 use probes::smtp::{run_smtp_probe, SmtpProbeRequest};
 use probes::tcp::{run_tcp_probe, TcpProbeRequest};
 use scheduler::{spawn_scheduler, StatusStore, TargetConfig, TargetList, TargetStatus};
@@ -159,6 +160,19 @@ async fn probe_dns_handler(
     Json(resp)
 }
 
+async fn probe_s3_handler(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<S3ProbeRequest>,
+) -> impl IntoResponse {
+    let resp = run_s3_probe(
+        &payload,
+        &state.config.trusted_certs_dir,
+        state.config.default_timeout_secs,
+    )
+    .await;
+    Json(resp)
+}
+
 fn build_router(state: Arc<AppState>, auth_state: Arc<AuthState>) -> Router {
     let protected = Router::new()
         .route("/api/v1/status", get(status_handler))
@@ -168,6 +182,7 @@ fn build_router(state: Arc<AppState>, auth_state: Arc<AuthState>) -> Router {
         .route("/api/v1/probe/tcp", post(probe_tcp_handler))
         .route("/api/v1/probe/http", post(probe_http_handler))
         .route("/api/v1/probe/dns", post(probe_dns_handler))
+        .route("/api/v1/probe/s3", post(probe_s3_handler))
         .route_layer(middleware::from_fn_with_state(auth_state, bearer_auth));
 
     Router::new()

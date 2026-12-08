@@ -4,6 +4,7 @@
 pub mod dns;
 pub mod http;
 pub mod ldap;
+pub mod s3;
 pub mod smtp;
 pub mod tcp;
 

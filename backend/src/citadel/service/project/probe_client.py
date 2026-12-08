@@ -181,6 +181,18 @@ async def probe_http(
     )
 
 
+async def probe_s3(
+    cluster: K8sCluster,
+    namespace: str,
+    payload: dict[str, Any],
+    token: str | None = None,
+) -> dict[str, Any]:
+    """Run an authenticated S3 connectivity probe via the project's in-cluster citadel-probe pod."""
+    return await asyncio.to_thread(
+        _call_probe_sync, cluster, namespace, "POST", "/api/v1/probe/s3", payload, 15, token
+    )
+
+
 async def get_probe_status(
     cluster: K8sCluster,
     namespace: str,
