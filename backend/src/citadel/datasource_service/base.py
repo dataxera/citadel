@@ -11,6 +11,8 @@ from citadel.service import NamedBase
 from citadel.crypto import decrypt_password, EncryptionError
 from citadel.fw.exc import FieldValidationError
 from citadel.service.project.probe_client import (
+    ProbeClientError,
+    probe_db,
     probe_tcp,
     resolve_project_cluster_namespace,
 )
@@ -69,6 +71,7 @@ class TestConnectionRequest(BaseModel):
     # Specific fields
     engine: Optional[str] = None
     database: Optional[str] = None
+    schema_name: Optional[str] = None
     url: Optional[str] = None
     base_url: Optional[str] = None
     api_type: Optional[str] = None
@@ -78,7 +81,7 @@ class TestConnectionRequest(BaseModel):
     probe_project_id: Optional[int] = None
 
 
-_DEFAULT_ENGINE_PORTS: dict[str, int] = {
+DEFAULT_ENGINE_PORTS: dict[str, int] = {
     "postgresql": 5432,
     "mysql": 3306,
     "mariadb": 3306,
@@ -87,6 +90,50 @@ _DEFAULT_ENGINE_PORTS: dict[str, int] = {
     "trino": 8080,
     "mongodb": 27017,
 }
+_DEFAULT_ENGINE_PORTS = DEFAULT_ENGINE_PORTS
+
+
+async def _run_in_cluster_db_probe(
+    svc, config: dict[str, Any], probe_project_id: int
+) -> dict[str, Any]:
+    """Run an in-cluster database probe for a data source configuration."""
+    engine_name = (config.get("engine") or "").strip().lower()
+    if not engine_name:
+        raise FieldValidationError(field_location=["engine"], message="Engine is required")
+    host = (config.get("host") or "").strip()
+    if not host:
+        raise FieldValidationError(field_location=["host"], message="Host is required")
+    port = config.get("port") or DEFAULT_ENGINE_PORTS.get(engine_name)
+    if not port:
+        raise FieldValidationError(field_location=["port"], message="Port is required")
+
+    try:
+        cluster, namespace = await resolve_project_cluster_namespace(
+            svc.session, probe_project_id
+        )
+        probe_resp = await probe_db(
+            cluster,
+            namespace,
+            {
+                "engine": engine_name,
+                "host": host,
+                "port": int(port),
+                "database": config.get("database"),
+                "schema_name": config.get("schema_name"),
+                "login": config.get("login"),
+                "password": config.get("password"),
+                "enable_ssl": bool(config.get("enable_ssl", False)),
+                "verify_ssl": bool(config.get("verify_ssl", False)),
+                "parameters": config.get("parameters") or {},
+            },
+        )
+    except ProbeClientError as exc:
+        raise FieldValidationError(message=str(exc)) from exc
+    if probe_resp.get("status") != "success":
+        raise FieldValidationError(
+            message=probe_resp.get("message") or "In-cluster data source probe failed"
+        )
+    return probe_resp
 
 
 async def _run_in_cluster_tcp_probe(
@@ -131,16 +178,18 @@ async def handle_test_connection(svc, model, data: Optional[TestConnectionReques
             if v is not None:
                 config[k] = v
 
-    if data and data.probe_project_id is not None:
-        return await _run_in_cluster_tcp_probe(svc, config, data.probe_project_id)
-
     # Decrypt password if it's from DB and hasn't been overridden
-    is_using_stored_password = not data or data.password is None
+    is_using_stored_password = (
+        not data or data.password is None or data.password == "__REDACTED__"
+    )
     if is_using_stored_password and model.password:
         try:
             config["password"] = decrypt_password(model.password)
         except EncryptionError:
             pass
+
+    if data and data.probe_project_id is not None:
+        return await _run_in_cluster_db_probe(svc, config, data.probe_project_id)
 
     return await svc.perform_test_connection(config)
 
@@ -149,5 +198,5 @@ async def handle_test_connection_no_id(svc, data: TestConnectionRequest):
     """Helper for connection test without a saved record."""
     config = data.model_dump(exclude_unset=True)
     if data.probe_project_id is not None:
-        return await _run_in_cluster_tcp_probe(svc, config, data.probe_project_id)
+        return await _run_in_cluster_db_probe(svc, config, data.probe_project_id)
     return await svc.perform_test_connection(config)

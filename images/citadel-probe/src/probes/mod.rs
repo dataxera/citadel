@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 // SPDX-License-Identifier: AGPLv3+
 
+pub mod db;
 pub mod dns;
 pub mod http;
 pub mod ldap;

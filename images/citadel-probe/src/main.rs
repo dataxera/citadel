@@ -19,6 +19,7 @@ use axum::{
 };
 use config::AgentConfig;
 use metrics::ProbeMetrics;
+use probes::db::{run_db_probe, DbProbeRequest};
 use probes::dns::{run_dns_probe, DnsProbeRequest};
 use probes::http::{run_http_probe, HttpProbeRequest};
 use probes::ldap::{run_ldap_probe, LdapProbeRequest};
@@ -173,6 +174,19 @@ async fn probe_s3_handler(
     Json(resp)
 }
 
+async fn probe_db_handler(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<DbProbeRequest>,
+) -> impl IntoResponse {
+    let resp = run_db_probe(
+        &payload,
+        &state.config.trusted_certs_dir,
+        state.config.default_timeout_secs,
+    )
+    .await;
+    Json(resp)
+}
+
 fn build_router(state: Arc<AppState>, auth_state: Arc<AuthState>) -> Router {
     let protected = Router::new()
         .route("/api/v1/status", get(status_handler))
@@ -183,6 +197,7 @@ fn build_router(state: Arc<AppState>, auth_state: Arc<AuthState>) -> Router {
         .route("/api/v1/probe/http", post(probe_http_handler))
         .route("/api/v1/probe/dns", post(probe_dns_handler))
         .route("/api/v1/probe/s3", post(probe_s3_handler))
+        .route("/api/v1/probe/db", post(probe_db_handler))
         .route_layer(middleware::from_fn_with_state(auth_state, bearer_auth));
 
     Router::new()

@@ -34,6 +34,11 @@ dependencies = [
     "watchdog>=6.0.0",
     "passlib>=1.7.4",
     "bcrypt>=5.0.0",
+    "pymysql>=1.2.4",
+    "trino>=0.340.0",
+    "pymssql>=2.4.7",
+    "oracledb>=26.2.0",
+    "pymongo>=4.20.2",
 ]
 
 [project.scripts]

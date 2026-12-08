@@ -11,8 +11,10 @@ from citadel.service.k8s_cluster.model import K8sCluster, K8sClusterType
 from citadel.service.project.probe_client import (
     ProbeClientError,
     get_probe_status,
+    probe_db,
     probe_http,
     probe_ldap,
+    probe_s3,
     probe_smtp,
     probe_tcp,
 )
@@ -118,6 +120,12 @@ async def test_probe_ldap_and_tcp_and_http_paths():
 
         await probe_http(cluster, "ns1", {"url": "https://minio.internal/minio/health/live"})
         assert mock_api_client.call_api.call_args[0][0].endswith("/proxy/api/v1/probe/http")
+
+        await probe_s3(cluster, "ns1", {"region": "us-east-1", "access_key": "ak", "secret_key": "sk"})
+        assert mock_api_client.call_api.call_args[0][0].endswith("/proxy/api/v1/probe/s3")
+
+        await probe_db(cluster, "ns1", {"engine": "postgresql", "host": "db.internal", "port": 5432})
+        assert mock_api_client.call_api.call_args[0][0].endswith("/proxy/api/v1/probe/db")
 
 
 @pytest.mark.asyncio

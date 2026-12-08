@@ -85,4 +85,49 @@ test.describe('Citadel Real-System E2E', () => {
     });
     expect(testConnResp.ok()).toBeTruthy();
   });
+
+  test('verifies DatabaseSource CRUD, __REDACTED__ masking, and real PostgreSQL connection', async ({ page, request }) => {
+    await loginAsAdmin(page);
+    const token = await page.evaluate(() => localStorage.getItem('citadel-token'));
+    const headers = { Authorization: `Bearer ${token}` };
+
+    const testConnResp = await request.post('/api/v1/database-sources/_test-connection', {
+      headers,
+      data: {
+        engine: 'postgresql',
+        host: 'db',
+        port: 5432,
+        database: 'citadel_e2e',
+        login: 'postgres',
+        password: 'password',
+      },
+    });
+    expect(testConnResp.ok()).toBeTruthy();
+
+    const dbName = `e2e-pg-${Date.now()}`;
+    const createResp = await request.post('/api/v1/database-sources', {
+      headers,
+      data: {
+        name: dbName,
+        title: `E2E PostgreSQL ${Date.now()}`,
+        engine: 'postgresql',
+        host: 'db',
+        port: 5432,
+        database: 'citadel_e2e',
+        login: 'postgres',
+        password: 'password',
+      },
+    });
+    expect(createResp.ok()).toBeTruthy();
+    const created = await createResp.json();
+    expect(created.data.id).toBeTruthy();
+    const passVal = created.data.attributes?.password ?? created.data.password;
+    expect(passVal).toBe('__REDACTED__');
+
+    const byIdResp = await request.post(`/api/v1/database-sources/${created.data.id}/_test-connection`, {
+      headers,
+      data: { password: '__REDACTED__' },
+    });
+    expect(byIdResp.ok()).toBeTruthy();
+  });
 });
