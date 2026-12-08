@@ -123,11 +123,11 @@ configuration:
           version: "25.8.0"
       images:
         fe:
-          repository: selectdb/doris.fe-ubuntu
-          tag: "2.1.8"
+          repository: apache/doris
+          tag: "fe-4.1.5"
         be:
-          repository: selectdb/doris.be-ubuntu
-          tag: "2.1.8"
+          repository: apache/doris
+          tag: "be-4.1.5"
 
     # Core Kubernetes integrations
     argocd:

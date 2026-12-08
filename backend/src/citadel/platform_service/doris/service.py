@@ -205,11 +205,11 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
 
         # Resolve FE image & tag
         vars["fe_image"], vars["fe_image_tag"] = await self.resolve_image(
-            model, "doris", "selectdb/doris.fe-ubuntu", "2.1.8", image_key="fe"
+            model, "doris", "apache/doris", "fe-4.1.5", image_key="fe"
         )
         # Resolve BE image & tag
         vars["be_image"], vars["be_image_tag"] = await self.resolve_image(
-            model, "doris", "selectdb/doris.be-ubuntu", "2.1.8", image_key="be"
+            model, "doris", "apache/doris", "be-4.1.5", image_key="be"
         )
 
         chart_repo, chart_name, chart_version = await self.resolve_chart(
