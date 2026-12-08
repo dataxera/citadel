@@ -3,11 +3,12 @@ SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 SPDX-License-Identifier: AGPLv3+
 */
 import React from 'react';
-import { useOutletContext, useParams, useNavigate, useMatch } from 'react-router-dom';
+import { useOutletContext, useParams, useNavigate, useMatch, useSearchParams } from 'react-router-dom';
 import { ShieldCheck } from 'lucide-react';
 import { useTrustedCerts } from '../../hooks/useResources';
 import { ResourceLoading, ResourceNotFound } from '../../components/ResourceRouteState';
 import ResourceCreatePage from '../../components/ResourceCreatePage';
+import { DEFAULT_SERVICE_TAB } from '../../components/service_tabs';
 import ListingView from './ListingView';
 import ServiceView from './ServiceView';
 
@@ -15,11 +16,13 @@ const TrustedCertsPage = () => {
     const { darkMode, selectedProject } = useOutletContext();
     const { id } = useParams();
     const navigate = useNavigate();
+    const [searchParams] = useSearchParams();
     const isCreateRoute = Boolean(useMatch('/trusted-certs/new'));
     const certsHook = useTrustedCerts();
 
-    const handleSelectCert = (cert) => {
-        navigate(`/trusted-certs/${cert.id}`);
+    const handleSelectCert = (cert, tab = DEFAULT_SERVICE_TAB) => {
+        const suffix = tab && tab !== DEFAULT_SERVICE_TAB ? `?tab=${encodeURIComponent(tab)}` : '';
+        navigate(`/trusted-certs/${cert.id}${suffix}`);
     };
 
     const handleBack = () => {
@@ -64,7 +67,9 @@ const TrustedCertsPage = () => {
         return (
             <ServiceView
                 darkMode={darkMode}
+                selectedProject={selectedProject}
                 browsingCert={browsingCert}
+                initialTab={searchParams.get('tab') || DEFAULT_SERVICE_TAB}
                 onBack={handleBack}
                 certsHook={certsHook}
             />

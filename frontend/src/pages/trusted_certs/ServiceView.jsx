@@ -3,10 +3,9 @@ SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 SPDX-License-Identifier: AGPLv3+
 */
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Shield, Calendar, ShieldCheck, ShieldAlert, Award, FileText, Copy, Check, Edit3 } from 'lucide-react';
-import PageLayout from '../../components/PageLayout';
-import Modal from '../../components/Modal';
-import DynamicForm from '../../components/DynamicForm';
+import { Shield, Calendar, ShieldCheck, ShieldAlert, Award, FileText, Copy, Check } from 'lucide-react';
+import ConfigServiceView from '../../components/ConfigServiceView';
+import { DEFAULT_SERVICE_TAB } from '../../components/service_tabs';
 import { cn } from '../../utils/cn';
 
 const KeyValueRow = ({ label, value }) => {
@@ -21,14 +20,15 @@ const KeyValueRow = ({ label, value }) => {
 
 const ServiceView = ({
     darkMode,
+    selectedProject,
     browsingCert,
     onBack,
-    certsHook
+    certsHook,
+    initialTab = DEFAULT_SERVICE_TAB,
 }) => {
     const { decodeCert, fetchCerts } = certsHook;
     const [details, setDetails] = useState(null);
     const [loading, setLoading] = useState(false);
-    const [showEditModal, setShowEditModal] = useState(false);
     const [copied, setCopied] = useState(false);
 
     useEffect(() => {
@@ -54,32 +54,8 @@ const ServiceView = ({
         setTimeout(() => setCopied(false), 2000);
     };
 
-    return (
+    const renderOverviewTab = () => (
         <div className="space-y-6">
-            <div className="flex items-center gap-4">
-                <button
-                    onClick={onBack}
-                    className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors text-slate-500"
-                    title="Back to list"
-                >
-                    <ArrowLeft size={20} />
-                </button>
-                <div className="flex-1">
-                    <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                        <Shield className="text-blue-500" size={24} />
-                        {browsingCert.title || browsingCert.name}
-                    </h2>
-                    <p className="text-xs text-slate-500 font-mono mt-0.5">Resource Name: {browsingCert.name}</p>
-                </div>
-                <button
-                    onClick={() => setShowEditModal(true)}
-                    className="dxc-btn-secondary px-4 py-2.5 flex items-center gap-2 text-sm"
-                >
-                    <Edit3 size={16} />
-                    EDIT CERTIFICATE
-                </button>
-            </div>
-
             {loading ? (
                 <div className="flex items-center justify-center p-12 text-slate-500 font-medium">
                     <Shield className="animate-spin text-blue-500 mr-2" size={24} />
@@ -222,28 +198,23 @@ const ServiceView = ({
                     {browsingCert.certificate}
                 </pre>
             </div>
-
-            {/* Edit Modal */}
-            <Modal
-                isOpen={showEditModal}
-                onClose={() => setShowEditModal(false)}
-                title="Edit Trusted Certificate"
-                darkMode={darkMode}
-            >
-                <DynamicForm
-                    entityPath="/trusted_certs"
-                    mode="edit"
-                    darkMode={darkMode}
-                    initialData={browsingCert}
-                    onSuccess={() => {
-                        fetchCerts();
-                        setShowEditModal(false);
-                        onBack();
-                    }}
-                    onCancel={() => setShowEditModal(false)}
-                />
-            </Modal>
         </div>
+    );
+
+    return (
+        <ConfigServiceView
+            darkMode={darkMode}
+            item={browsingCert}
+            entityPath="/trusted_certs"
+            icon={Shield}
+            iconClassName="text-blue-500"
+            selectedProject={selectedProject}
+            onBack={onBack}
+            initialTab={initialTab}
+            configurationTitle="Trusted Certificate Configuration"
+            renderOverviewTab={renderOverviewTab}
+            onRefreshData={() => fetchCerts?.()}
+        />
     );
 };
 

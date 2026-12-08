@@ -31,8 +31,8 @@ const ListingView = ({
             loading={loading}
             fetchItems={fetchCerts}
             deleteItem={deleteCert}
-            onSelectItem={onSelectCert}
-            onEditItem={onSelectCert}
+            onSelectItem={(cert) => onSelectCert(cert)}
+            onEditItem={(cert) => onSelectCert(cert, 'configure')}
             icon={ShieldCheck}
             entityPath="/trusted_certs"
             createConfig={{

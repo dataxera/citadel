@@ -120,11 +120,19 @@ const router = createBrowserRouter([
         element: <LdapConfigPage />,
       },
       {
+        path: 'ldap-configs/:id',
+        element: <LdapConfigPage />,
+      },
+      {
         path: 'smtp-configs',
         element: <SmtpConfigPage />,
       },
       {
         path: 'smtp-configs/new',
+        element: <SmtpConfigPage />,
+      },
+      {
+        path: 'smtp-configs/:id',
         element: <SmtpConfigPage />,
       },
       {
@@ -136,6 +144,10 @@ const router = createBrowserRouter([
         element: <SSHKeysPage />,
       },
       {
+        path: 'ssh-keys/:id',
+        element: <SSHKeysPage />,
+      },
+      {
         path: 'git-repos',
         element: <GitReposPage />,
       },
@@ -144,11 +156,19 @@ const router = createBrowserRouter([
         element: <GitReposPage />,
       },
       {
+        path: 'git-repos/:id',
+        element: <GitReposPage />,
+      },
+      {
         path: 'container-registries',
         element: <ContainerRegistriesPage />,
       },
       {
         path: 'container-registries/new',
+        element: <ContainerRegistriesPage />,
+      },
+      {
+        path: 'container-registries/:id',
         element: <ContainerRegistriesPage />,
       },
       {

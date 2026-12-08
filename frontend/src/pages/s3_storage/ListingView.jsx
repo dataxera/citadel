@@ -1,143 +1,56 @@
-import React, { useState } from 'react';
-import { HardDrive, CheckCircle2, XCircle } from 'lucide-react';
-import Modal from '../../components/Modal';
-import DynamicForm from '../../components/DynamicForm';
+import React from 'react';
+import { HardDrive } from 'lucide-react';
 import GenericListingView from '../../components/GenericListingView';
-import ProbeTestControls from '../../components/ProbeTestControls';
-import { cn } from '../../utils/cn';
-import { useNotification } from '../../providers/NotificationProvider';
 
 const ListingView = ({
     darkMode,
     selectedProject,
     s3Storages,
-    onSelectStorage
+    onSelectStorage,
 }) => {
-    const { storages, loading, deleteStorage, fetchStorages, testConnection } = s3Storages;
-    const { showSuccess } = useNotification();
-
-    const [editItem, setEditItem] = useState(null);
-    const [testResult, setTestResult] = useState(null);
-    const [testingConnection, setTestingConnection] = useState(false);
-
-    const runTestConnection = async (formData, probeProjectId = null) => {
-        setTestingConnection(true);
-        setTestResult(null);
-        try {
-            const payload = {
-                ...formData,
-                storage_id: editItem?.id
-            };
-            if (probeProjectId) {
-                payload.probe_project_id = probeProjectId;
-            }
-            const result = await testConnection(payload);
-            const successMsg = result.message || 'Connection successful!';
-            setTestResult({
-                success: true,
-                message: successMsg
-            });
-            showSuccess(successMsg);
-        } catch (err) {
-            setTestResult({
-                success: false,
-                message: err.response?.data?.detail?.msg || err.message || 'Connection failed'
-            });
-        } finally {
-            setTestingConnection(false);
-        }
-    };
+    const { storages, loading, deleteStorage, fetchStorages } = s3Storages;
 
     const renderSubtitle = (storage) => (
         <span>{storage.bucket}</span>
     );
 
     const renderBadges = (storage) => ([
-        { text: storage.region, variant: "dxc-badge-neutral" }
+        { text: storage.region, variant: 'dxc-badge-neutral' },
     ]);
 
     return (
-        <>
-            <GenericListingView
-                title="S3 Object Storage"
-                description="Manage S3-compatible object storage connections for your data platform."
-                items={storages}
-                loading={loading}
-                fetchItems={fetchStorages}
-                deleteItem={deleteStorage}
-                onSelectItem={(storage) => onSelectStorage(storage)}
-                onEditItem={(storage) => setEditItem(storage)}
-                icon={HardDrive}
-                entityPath="/s3_storages"
-                createConfig={{
-                    title: "New S3 Storage",
-                    buttonText: "New Storage",
-                    to: "/s3-storages/new",
-                }}
-                searchPlaceholder="Search storages..."
-                emptyState={{
-                    title: "No storage buckets found",
-                    description: 'Create your first S3 storage connection to get started.',
-                    icon: <HardDrive size={48} className="text-slate-700" />
-                }}
-                renderSubtitle={renderSubtitle}
-                renderBadges={renderBadges}
-                deleteModalConfig={{
-                    title: "Delete S3 Storage",
-                    message: "Are you sure you want to delete this S3 storage connection? Any projects using it will lose access to the associated bucket."
-                }}
-                darkMode={darkMode}
-                selectedProject={selectedProject}
-                searchFields={["name", "title", "region"]}
-            />
-
-            <Modal
-                isOpen={!!editItem}
-                onClose={() => {
-                    setEditItem(null);
-                    setTestResult(null);
-                }}
-                title="Edit S3 Storage"
-                darkMode={darkMode}
-            >
-                <div className="space-y-4">
-                    {testResult && (
-                        <div className={cn(
-                            "p-4 rounded-xl border flex items-center gap-3 text-sm font-bold",
-                            testResult.success
-                                ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-600"
-                                : "bg-rose-500/10 border-rose-500/20 text-rose-600"
-                        )}
-                        >
-                            {testResult.success ? <CheckCircle2 size={18} /> : <XCircle size={18} />}
-                            {testResult.message}
-                        </div>
-                    )}
-                    {editItem && (
-                        <DynamicForm
-                            entityPath="/s3_storages"
-                            mode="edit"
-                            darkMode={darkMode}
-                            initialData={editItem}
-                            onSuccess={() => {
-                                fetchStorages();
-                                setEditItem(null);
-                            }}
-                            onCancel={() => setEditItem(null)}
-                            renderExtraActions={(formData) => (
-                                <ProbeTestControls
-                                    darkMode={darkMode}
-                                    selectedProject={selectedProject}
-                                    testingConnection={testingConnection}
-                                    onTest={runTestConnection}
-                                    formData={formData}
-                                />
-                            )}
-                        />
-                    )}
-                </div>
-            </Modal >
-        </>
+        <GenericListingView
+            title="S3 Object Storage"
+            description="Manage S3-compatible object storage connections for your data platform."
+            items={storages}
+            loading={loading}
+            fetchItems={fetchStorages}
+            deleteItem={deleteStorage}
+            onSelectItem={(storage) => onSelectStorage(storage)}
+            onEditItem={(storage) => onSelectStorage(storage, 'configure')}
+            icon={HardDrive}
+            entityPath="/s3_storages"
+            createConfig={{
+                title: 'New S3 Storage',
+                buttonText: 'New Storage',
+                to: '/s3-storages/new',
+            }}
+            searchPlaceholder="Search storages..."
+            emptyState={{
+                title: 'No storage buckets found',
+                description: 'Create your first S3 storage connection to get started.',
+                icon: <HardDrive size={48} className="text-slate-700" />,
+            }}
+            renderSubtitle={renderSubtitle}
+            renderBadges={renderBadges}
+            deleteModalConfig={{
+                title: 'Delete S3 Storage',
+                message: 'Are you sure you want to delete this S3 storage connection? Any projects using it will lose access to the associated bucket.',
+            }}
+            darkMode={darkMode}
+            selectedProject={selectedProject}
+            searchFields={['name', 'title', 'region']}
+        />
     );
 };
 

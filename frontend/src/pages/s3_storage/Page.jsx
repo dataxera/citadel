@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { useOutletContext, useParams, useNavigate, useMatch } from 'react-router-dom';
+import { useOutletContext, useParams, useNavigate, useMatch, useSearchParams } from 'react-router-dom';
 import { HardDrive, CheckCircle2, XCircle } from 'lucide-react';
 import { useS3Storages } from '../../hooks/useResources';
 import { ResourceLoading, ResourceNotFound } from '../../components/ResourceRouteState';
 import ResourceCreatePage from '../../components/ResourceCreatePage';
 import ProbeTestControls from '../../components/ProbeTestControls';
+import { DEFAULT_SERVICE_TAB } from '../../components/service_tabs';
 import { cn } from '../../utils/cn';
 import { useNotification } from '../../providers/NotificationProvider';
 import ListingView from './ListingView';
@@ -14,14 +15,16 @@ const S3StoragePage = () => {
     const { darkMode, selectedProject } = useOutletContext();
     const { id } = useParams();
     const navigate = useNavigate();
+    const [searchParams] = useSearchParams();
     const isCreateRoute = Boolean(useMatch('/s3-storages/new'));
     const s3Storages = useS3Storages();
     const { showSuccess } = useNotification();
     const [testResult, setTestResult] = useState(null);
     const [testingConnection, setTestingConnection] = useState(false);
 
-    const handleSelectStorage = (storage) => {
-        navigate(`/s3-storages/${storage.id}`);
+    const handleSelectStorage = (storage, tab = DEFAULT_SERVICE_TAB) => {
+        const suffix = tab && tab !== DEFAULT_SERVICE_TAB ? `?tab=${encodeURIComponent(tab)}` : '';
+        navigate(`/s3-storages/${storage.id}${suffix}`);
     };
 
     const handleBack = () => {
@@ -113,7 +116,9 @@ const S3StoragePage = () => {
         return (
             <ServiceView
                 darkMode={darkMode}
+                selectedProject={selectedProject}
                 browsingStorage={browsingStorage}
+                initialTab={searchParams.get('tab') || DEFAULT_SERVICE_TAB}
                 onBack={handleBack}
                 s3Storages={s3Storages}
             />

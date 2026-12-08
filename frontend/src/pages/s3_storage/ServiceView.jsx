@@ -1,23 +1,27 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react';
 import {
-    HardDrive, Server, Folder, File, ChevronRight, ArrowLeft,
-    RotateCcw, Upload, ChevronUp, Search, Download, Trash2
+    HardDrive, Server, Folder, File, ChevronRight,
+    RotateCcw, Upload, ChevronUp, Search, Download, Trash2, Globe
 } from 'lucide-react';
 import { useNotification } from '../../providers/NotificationProvider';
 import { useResourcePermissions } from '../../hooks/usePermissions';
 import PageLayout from '../../components/PageLayout';
 import ResourceConfirmModal from '../../components/ResourceConfirmModal';
+import ConfigServiceView from '../../components/ConfigServiceView';
+import { DEFAULT_SERVICE_TAB } from '../../components/service_tabs';
 import { cn } from '../../utils/cn';
 
 const ServiceView = ({
     darkMode,
+    selectedProject,
     browsingStorage,
     s3Storages,
     onBack,
+    initialTab = DEFAULT_SERVICE_TAB,
 }) => {
-    const { browseStorage, uploadFile, downloadFile, deleteFile } = s3Storages;
+    const { browseStorage, uploadFile, downloadFile, deleteFile, fetchStorages, testConnection } = s3Storages;
     const { showSuccess, showError } = useNotification();
-    const { canUpdate, canDelete, canExecute } = useResourcePermissions('/s3-storages', {
+    const { canUpdate, canDelete, canExecute } = useResourcePermissions('/s3_storages', {
         resourceId: browsingStorage?.id,
     });
     const canWriteFs = canUpdate || canExecute;
@@ -119,25 +123,24 @@ const ServiceView = ({
 
     if (!browsingStorage) return null;
 
-    return (
+    const handleTestConnection = (formData, probeProjectId = null) => {
+        const payload = {
+            ...formData,
+            storage_id: browsingStorage.id,
+        };
+        if (probeProjectId) {
+            payload.probe_project_id = probeProjectId;
+        }
+        return testConnection(payload);
+    };
+
+    const renderStorageBrowser = () => (
         <>
-            <PageLayout
-                title={browsingStorage.title}
-                description={`Browsing S3 storage: ${browsingStorage.region}`}
-                headerActions={
-                    <button
-                        onClick={onBack}
-                        className="dxc-btn-secondary px-4 py-2"
-                    >
-                        <ArrowLeft size={16} /> BACK TO LIST
-                    </button>
-                }
-            >
-                {/* Browser Navigation Panel */}
-                <div className={cn(
-                    "border rounded-2xl p-4 mb-4 flex flex-col md:flex-row md:items-center justify-between gap-4",
-                    darkMode ? "bg-slate-900/50 border-slate-700/50" : "bg-white border-slate-200 shadow-sm"
-                )}>
+            {/* Browser Navigation Panel */}
+            <div className={cn(
+                "border rounded-2xl p-4 mb-4 flex flex-col md:flex-row md:items-center justify-between gap-4",
+                darkMode ? "bg-slate-900/50 border-slate-700/50" : "bg-white border-slate-200 shadow-sm"
+            )}>
                     <div className="flex items-center gap-2 overflow-hidden">
                         <div className="flex items-center gap-1 overflow-hidden">
                             <button
@@ -384,7 +387,6 @@ const ServiceView = ({
                         )}
                     </div>
                 </div>
-            </PageLayout>
             <input
                 type="file"
                 ref={fileInputRef}
@@ -406,6 +408,30 @@ const ServiceView = ({
                 icon={Trash2}
             />
         </>
+    );
+
+    return (
+        <ConfigServiceView
+            darkMode={darkMode}
+            item={browsingStorage}
+            entityPath="/s3_storages"
+            icon={HardDrive}
+            iconClassName="text-orange-400"
+            selectedProject={selectedProject}
+            onBack={onBack}
+            initialTab={initialTab}
+            configurationTitle="S3 Storage Configuration"
+            metaContent={
+                browsingStorage.region ? (
+                    <span className="flex items-center gap-1.5 text-sm text-slate-500 font-mono shrink-0">
+                        <Globe size={14} /> {browsingStorage.region}
+                    </span>
+                ) : null
+            }
+            renderOverviewTab={renderStorageBrowser}
+            onRefreshData={() => fetchStorages?.()}
+            onTestConnection={handleTestConnection}
+        />
     );
 };
 
