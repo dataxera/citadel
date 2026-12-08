@@ -5,5 +5,5 @@ apiVersion: v2
 name: citadel-project-integrations
 description: Auxiliary project-level services for Citadel projects (probe agent and future services)
 type: application
-version: 0.1.5
-appVersion: "0.1.5"
+version: 0.1.6-alpha
+appVersion: "0.1.6-alpha"
