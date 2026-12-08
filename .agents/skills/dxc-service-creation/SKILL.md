@@ -44,14 +44,14 @@ Inherit from `PlatformService`.
 - Implement CRUD operations and state/action fetching.
 
 ### Page Components (`Page.jsx`, `ListingView.jsx`, `ServiceView.jsx`)
-- **Page**: Main container managing view state (listing vs detail).
-- **ListingView**: Use `ListingItem` with a horizontal layout.
+- **Page**: Main container using `PlatformResourcePage` to manage routing between listing (`basePath`), create (`basePath/new`), and detail (`basePath/:id`). Pass `icon`, `listTitle`, `createTitle`, and `serviceLabel` (plus an optional `CreateView` if a custom complex create form is needed).
+- **ListingView**: Use `GenericListingView` / `ListingItem` with a horizontal layout, and set `createConfig.to` to `/platform/<service>/new` so creation opens a dedicated page instead of a modal.
 - **ServiceView**: Use `DynamicForm` for configuration and show connection info (URIs, credentials).
 
 ## 3. Integration & Navigation
 
 ### Routing (`main.jsx`)
-- Lazy load the new page and add the route to the main router.
+- Lazy load the new page and add `platform/<service>`, `platform/<service>/new`, and `platform/<service>/:id` routes to the main router.
 
 ### Sidebar (`Sidebar.jsx`)
 - Add the new service to `INFRA_ITEMS` with a relevant `lucide-react` icon.

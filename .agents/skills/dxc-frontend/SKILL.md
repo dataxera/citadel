@@ -41,24 +41,37 @@ const ProjectList = () => {
 
 ## Form Handling
 
+### Top-Level Resource Create Pages (`/new` Routes)
+Top-level resource creation (platform services, clusters, projects, S3 storages, data sources, configs, etc.) MUST use a dedicated `/new` page instead of a floating `Modal`, so complex or multi-step create forms have full-page layout space:
+
+1. **Routing (`src/main.jsx`)**: Register `<resource>/new` before `<resource>/:id` (e.g., `projects/new`, `platform/pgsql/new`).
+2. **Listing Navigation (`ListingView.jsx`)**: Pass `to: '/<resource>/new'` in `PageLayout` / `GenericListingView`'s `createConfig` instead of relying on the modal fallback.
+3. **Create Page (`Page.jsx` / `PlatformResourcePage.jsx`)**:
+   - Match the `/new` route with `useMatch('/<resource>/new')` and render `ResourceCreatePage` (`src/components/ResourceCreatePage.jsx`), which provides breadcrumb navigation, header, permission guard, optional `banner`, and `PanelCard` wrapping `DynamicForm` (`mode="create"`).
+   - For platform services using `PlatformResourcePage`, pass `icon`, `listTitle`, `createTitle`, and `serviceLabel` — or pass a custom `CreateView` prop when a complex create flow is needed.
+   - For non-platform custom create forms, pass custom form `children` inside `ResourceCreatePage` instead of `DynamicForm`.
+4. **Post-Create Navigation**: Navigate to `${basePath}/${created.id}` for resources with a `ServiceView`, or back to `${basePath}` for listing-only resources.
+
 ### Dynamic Forms
-Use `DynamicForm` for standard CRUD. It fetches column metadata and widget types from the backend.
+Use `DynamicForm` for standard CRUD (inside `ResourceCreatePage` for creation, or `ConfigurationTab` / `Modal` for editing). It fetches column metadata and widget types from the backend.
 
 ```jsx
-import DynamicForm from '../components/DynamicForm';
+import ResourceCreatePage from '../components/ResourceCreatePage';
 
-<DynamicForm
+<ResourceCreatePage
+    title="Create My Resource"
+    breadcrumbParent="My Resources"
     entityPath="/api/v1/my_models"
-    mode="create" // or "edit"
+    onBack={() => navigate('/my-models')}
     onSuccess={(data) => {
         showSuccess('Created successfully');
-        onClose();
+        navigate(`/my-models/${data.id}`);
     }}
 />
 ```
 
 ### Custom Forms
-Use a custom form if you need complex conditional logic or multi-step flows. Prefer `LargeDialog` for consistent layout.
+For top-level resource creation with complex conditional logic or multi-step flows, build a dedicated `/new` page (passing custom `children` to `ResourceCreatePage` or a custom `CreateView` to `PlatformResourcePage`). Reserve `Modal` / `LargeDialog` for nested in-tab sub-resource dialogs or quick edit forms.
 
 ## Custom Views and Actions
 
