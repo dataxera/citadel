@@ -673,6 +673,7 @@ def test_project_state_detects_citadel_project_integrations_drift(
     info = resp.json()["integrations_status"]["citadel_project_integrations"]
     assert info["status"] == "outdated"
     assert info["drifted"] is True
+    assert info["version"] == "0.0.1"
     assert "outdated" in info["message"].lower()
 
 
@@ -727,6 +728,53 @@ async def test_project_state_no_drift_when_citadel_project_integrations_matches(
     info = resp.json()["integrations_status"]["citadel_project_integrations"]
     assert info["status"] == "online"
     assert info["drifted"] is False
+    assert info["version"] == expected_source["targetRevision"]
+
+
+def test_project_state_citadel_project_integrations_prefers_sync_revision(
+    client: TestClient,
+):
+    """Verify citadel_project_integrations reports status.sync.revision as version when present."""
+    _, project = _make_project_and_cluster_sync(client, "syncrev")
+
+    mock_core_v1 = MagicMock()
+    mock_core_v1.read_namespace.return_value = SimpleNamespace(
+        status=SimpleNamespace(phase="Active")
+    )
+    mock_core_v1.list_namespaced_service.return_value = SimpleNamespace(items=[])
+    mock_core_v1.list_namespaced_secret.return_value = SimpleNamespace(items=[])
+
+    def _get_custom_object(group, version, namespace, plural, name):
+        if plural == "applications" and name.endswith("-citadel-project-integrations"):
+            return {
+                "spec": {
+                    "source": {
+                        "repoURL": "ghcr.io/dataxera/citadel/charts",
+                        "chart": "citadel-project-integrations",
+                        "targetRevision": "0.1.0",
+                    }
+                },
+                "status": {
+                    "sync": {"status": "Synced", "revision": "0.2.0"},
+                    "health": {"status": "Healthy"},
+                },
+            }
+        raise ApiException(status=404)
+
+    mock_custom_api = MagicMock()
+    mock_custom_api.get_namespaced_custom_object.side_effect = _get_custom_object
+
+    with (
+        patch("kubernetes.config.load_incluster_config"),
+        patch("kubernetes.client.ApiClient"),
+        patch("kubernetes.client.CoreV1Api", return_value=mock_core_v1),
+        patch("kubernetes.client.CustomObjectsApi", return_value=mock_custom_api),
+    ):
+        resp = client.get(f"/api/v1/projects/{project['id']}/_state")
+
+    assert resp.status_code == 200
+    info = resp.json()["integrations_status"]["citadel_project_integrations"]
+    assert info["version"] == "0.2.0"
 
 
 @pytest.mark.asyncio

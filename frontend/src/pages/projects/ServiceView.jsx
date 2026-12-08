@@ -498,6 +498,7 @@ const ServiceView = ({
                             {PROJECT_INTEGRATIONS_CONFIG.map((item) => {
                                 const info = projectState?.integrations_status?.[item.key];
                                 const status = info?.status || 'offline';
+                                const version = info?.version;
                                 const message = info?.message || (
                                     item.requiresIngressDomain && !selectedProject.ingress_domain
                                         ? 'Ingress domain not configured'
@@ -526,7 +527,9 @@ const ServiceView = ({
                                                 </div>
                                                 <div className="min-w-0">
                                                     <p className="text-sm font-semibold text-slate-700 dark:text-white truncate">{item.name}</p>
-                                                    <p className="text-xs font-mono text-slate-500 dark:text-slate-400 truncate">{item.resource}</p>
+                                                    <p className="text-xs font-mono text-slate-500 dark:text-slate-400 truncate">
+                                                        {[item.resource, version].filter(Boolean).join(' • ')}
+                                                    </p>
                                                 </div>
                                             </div>
                                             <IntegrationStatusBadge status={status} />

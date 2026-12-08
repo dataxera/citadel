@@ -310,30 +310,39 @@ def check_project_integrations(
         sync_status = (
             (app_obj or {}).get("status", {}).get("sync", {}).get("status", "Unknown")
         )
+        version = (
+            (app_obj or {}).get("status", {}).get("sync", {}).get("revision")
+            or (app_obj or {}).get("spec", {}).get("source", {}).get("targetRevision")
+        )
+        version_payload = {"version": str(version)} if version else {}
         drifted = has_argo_source_drift(expected_integrations_source, app_obj)
         if health_status == "Healthy" and drifted:
             integrations["citadel_project_integrations"] = {
                 "status": "outdated",
                 "message": f"Config outdated (Sync: {sync_status}, Health: {health_status})",
                 "drifted": True,
+                **version_payload,
             }
         elif health_status == "Healthy":
             integrations["citadel_project_integrations"] = {
                 "status": "online",
                 "message": f"Sync: {sync_status}, Health: {health_status}",
                 "drifted": False,
+                **version_payload,
             }
         elif health_status in ("Progressing", "Unknown"):
             integrations["citadel_project_integrations"] = {
                 "status": "pending",
                 "message": f"Sync: {sync_status}, Health: {health_status}",
                 "drifted": drifted,
+                **version_payload,
             }
         else:
             integrations["citadel_project_integrations"] = {
                 "status": "error",
                 "message": f"Sync: {sync_status}, Health: {health_status}",
                 "drifted": drifted,
+                **version_payload,
             }
     except Exception as exc:
         if _is_not_found_error(exc):
