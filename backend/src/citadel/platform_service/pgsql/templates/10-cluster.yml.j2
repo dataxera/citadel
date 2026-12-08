@@ -57,7 +57,7 @@ spec:
               {% endif %}
             retentionPolicy: {{ backup_retention_policy }}
           {% endif %}
-          {% if enable_backup and backup_schedule %}
+          {% if enable_backup and backup_schedule and backup_destination %}
           scheduledBackups:
             - name: {{ name }}-scheduled-backup
               schedule: "{{ backup_schedule }}"

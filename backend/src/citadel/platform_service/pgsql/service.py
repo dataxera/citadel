@@ -139,7 +139,15 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
                 "label": "Backup Schedule (Cron)",
                 "fieldset": "backup",
             },
-            "backup_destination": {"order": 18, "fieldset": "backup"},
+            "backup_destination": {
+                "order": 18,
+                "label": "Backup S3 Location",
+                "type": "s3-location",
+                "fieldset": "backup",
+                "column_span": 2,
+                "storage_field": "s3_storage_id",
+                "merged_fields": ["s3_storage_id"],
+            },
             "backup_retention_policy": {"order": 19, "fieldset": "backup"},
             "s3_storage_id": {"order": 20, "fieldset": "backup"},
             "pgbouncer_pool_mode": {

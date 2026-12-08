@@ -14,6 +14,7 @@ import PasswordWidget from './form_widgets/PasswordWidget';
 import TextAreaWidget from './form_widgets/TextAreaWidget';
 import InputWidget from './form_widgets/InputWidget';
 import S3PathWidget from './form_widgets/S3PathWidget';
+import S3LocationWidget from './form_widgets/S3LocationWidget';
 import DataPlatformServicesWidget from './form_widgets/DataPlatformServicesWidget';
 
 
@@ -286,6 +287,19 @@ const DynamicForm = ({
         setFormData(prev => ({ ...prev, [name]: value }));
     }, []);
 
+    // Collect fields consumed by composite widgets so they aren't rendered standalone
+    const mergedFields = useMemo(() => {
+        const set = new Set();
+        if (schema?.widgets) {
+            Object.values(schema.widgets).forEach(w => {
+                if (Array.isArray(w?.merged_fields)) {
+                    w.merged_fields.forEach(f => set.add(f));
+                }
+            });
+        }
+        return set;
+    }, [schema]);
+
     // Filter out internal fields
     const properties = useMemo(() => {
         if (!schema) return [];
@@ -498,6 +512,30 @@ const DynamicForm = ({
             );
         }
 
+        // -- Widget Type: S3-Location (Composite: S3 Storage + Bucket + Path) --
+        if (widget.type === 's3-location') {
+            const storageField = widget.storage_field || 's3_storage_id';
+            return (
+                <S3LocationWidget
+                    name={name}
+                    storageField={storageField}
+                    widget={widget}
+                    value={formData[name]}
+                    storageId={formData[storageField]}
+                    projectId={formData.project_id}
+                    storageOptions={relationshipOptions[storageField] || []}
+                    onChange={handleChange}
+                    darkMode={darkMode}
+                    isImmutable={isImmutable}
+                    isStorageImmutable={mode === 'edit' && (schema.immutable_fields || []).includes(storageField)}
+                    hasError={hasError}
+                    storageError={fieldErrors[storageField]}
+                    destinationError={fieldErrors[name]}
+                    required={!!prop.required}
+                />
+            );
+        }
+
         // -- Widget Type: S3-Path --
         if (widget.type === 's3-path') {
             return (
@@ -589,17 +627,18 @@ const DynamicForm = ({
     };
 
     const renderPropertyGrid = (propsList) => {
+        const visibleProps = propsList.filter(([name]) => !mergedFields.has(name));
         let colCursor = 0;
         return (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {propsList.map(([name, prop], idx) => {
+                {visibleProps.map(([name, prop], idx) => {
                     const widget = schema.widgets?.[name] || DEFAULT_WIDGET;
                     const colSpan = widget.column_span ?? 2;
                     let isFullWidth = colSpan === 2;
 
                     // Prevent an awkward half-empty row when a colSpan=1 field precedes a full-width field or is last in row
                     if (!isFullWidth) {
-                        const nextProp = propsList[idx + 1];
+                        const nextProp = visibleProps[idx + 1];
                         const nextColSpan = nextProp ? (schema.widgets?.[nextProp[0]]?.column_span ?? 2) : 2;
                         if (colCursor === 0 && nextColSpan === 2) {
                             isFullWidth = true;
@@ -609,7 +648,9 @@ const DynamicForm = ({
                     colCursor = isFullWidth ? 0 : (colCursor + 1) % 2;
 
                     const label = widget.label || prop.title || name.charAt(0).toUpperCase() + name.slice(1).replace(/_/g, ' ');
-                    const hasError = !!fieldErrors[name];
+                    const compositeErrorFields = [name, ...(Array.isArray(widget.merged_fields) ? widget.merged_fields : [])];
+                    const compositeErrors = compositeErrorFields.map(f => fieldErrors[f]).filter(Boolean);
+                    const hasError = compositeErrors.length > 0;
 
                     return (
                         <div key={name} className={cn(
@@ -625,9 +666,9 @@ const DynamicForm = ({
 
                             {renderField(name, prop, widget)}
 
-                            {hasError && (
-                                <p className="text-sm text-rose-500 px-1 font-medium">{fieldErrors[name]}</p>
-                            )}
+                            {compositeErrors.map((errMsg, errIdx) => (
+                                <p key={errIdx} className="text-sm text-rose-500 px-1 font-medium">{errMsg}</p>
+                            ))}
                             {prop.description && (
                                 <p className="text-sm text-slate-600 dark:text-slate-400 px-1 italic">{prop.description}</p>
                             )}

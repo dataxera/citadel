@@ -61,3 +61,13 @@ def test_pgsql_form_fieldsets(client: TestClient):
         schema_fields = set(data["jsonschema"]["properties"].keys()) - internal
         assigned_fields = {f for fs in fieldsets for f in fs["fields"]}
         assert schema_fields.issubset(assigned_fields)
+
+        # Verify composite backup S3 location widget configuration
+        widgets = data["widgets"]
+        assert widgets["backup_destination"]["type"] == "s3-location"
+        assert widgets["backup_destination"]["storage_field"] == "s3_storage_id"
+        assert widgets["backup_destination"]["merged_fields"] == ["s3_storage_id"]
+        assert widgets["backup_destination"]["fieldset"] == "backup"
+        assert widgets["s3_storage_id"]["type"] == "relationship"
+        assert widgets["s3_storage_id"]["endpoint"] == "/api/v1/s3_storages"
+        assert widgets["s3_storage_id"]["fieldset"] == "backup"

@@ -222,3 +222,176 @@ describe('DynamicForm fieldsets & tabs', () => {
         ).toBeTruthy();
     });
 });
+
+describe('DynamicForm composite s3-location widget', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
+    const buildCompositeBackupSchema = () => ({
+        jsonschema: {
+            properties: {
+                id: { type: 'integer', title: 'Id' },
+                project_id: { type: 'integer', title: 'Project Id' },
+                name: { type: 'string', title: 'Name' },
+                enable_backup: { type: 'boolean', title: 'Enable Backup', default: false },
+                s3_storage_id: { type: 'integer', title: 'S3 Storage Id' },
+                backup_destination: { type: 'string', title: 'Backup Destination' },
+            },
+        },
+        widgets: {
+            project_id: { order: 0, column_span: 1, type: 'text', label: 'Project' },
+            name: { order: 1, column_span: 1, type: 'text' },
+            enable_backup: { order: 16, type: 'boolean', fieldset: 'backup' },
+            backup_destination: {
+                order: 18,
+                label: 'Backup S3 Location',
+                type: 's3-location',
+                fieldset: 'backup',
+                column_span: 2,
+                storage_field: 's3_storage_id',
+                merged_fields: ['s3_storage_id'],
+            },
+            s3_storage_id: {
+                order: 20,
+                type: 'relationship',
+                endpoint: '/api/v1/s3_storages',
+                field: 'id',
+                label: 'S3 Storage',
+                fieldset: 'backup',
+            },
+        },
+        immutable_fields: ['name'],
+        internal_fields: ['id'],
+        fieldsets: [
+            { id: 'general', label: 'General', order: 0, fields: ['project_id', 'name'] },
+            {
+                id: 'backup',
+                label: 'Backup',
+                order: 1,
+                fields: ['enable_backup', 'backup_destination', 's3_storage_id'],
+            },
+        ],
+    });
+
+    it('merges s3_storage_id into Backup S3 Location and submits both fields', async () => {
+        apiClient.get.mockImplementation((url) => {
+            if (url === '/platform/pgsql/_create-form') {
+                return Promise.resolve({ data: { data: buildCompositeBackupSchema() } });
+            }
+            if (url === '/s3_storages') {
+                return Promise.resolve({
+                    data: {
+                        data: [
+                            { id: 7, name: 'minio-primary', title: 'MinIO Primary' },
+                        ],
+                    },
+                });
+            }
+            if (url === '/s3_storages/7/_fs?action=ls') {
+                return Promise.resolve({
+                    data: {
+                        items: [{ name: 'pg-backups' }, { name: 'other-bucket' }],
+                    },
+                });
+            }
+            return Promise.resolve({ data: { items: [] } });
+        });
+        apiClient.post.mockResolvedValueOnce({ data: { data: { id: 1 } } });
+
+        render(<DynamicForm entityPath="/platform/pgsql" mode="create" />);
+
+        await waitFor(() => {
+            expect(screen.getByRole('tab', { name: /Backup/i })).toBeInTheDocument();
+        });
+
+        fireEvent.click(screen.getByRole('tab', { name: /Backup/i }));
+
+        // Standalone S3 Storage label should not be rendered as a separate DynamicForm field;
+        // instead the composite Backup S3 Location widget renders S3 Storage, Bucket, and Backup Path.
+        expect(screen.getByText('Backup S3 Location')).toBeInTheDocument();
+        expect(screen.getAllByText('S3 Storage')).toHaveLength(1);
+
+        // Select S3 storage
+        const storageInput = document.getElementById('s3-location-storage-backup_destination');
+        fireEvent.keyDown(storageInput, { key: 'ArrowDown' });
+        await waitFor(() => {
+            expect(screen.getByText('MinIO Primary')).toBeInTheDocument();
+        });
+        fireEvent.click(screen.getByText('MinIO Primary'));
+
+        // Buckets are fetched for storage 7
+        await waitFor(() => {
+            expect(apiClient.get).toHaveBeenCalledWith('/s3_storages/7/_fs?action=ls');
+        });
+
+        // Select bucket
+        const bucketInput = document.getElementById('s3-location-bucket-backup_destination');
+        fireEvent.keyDown(bucketInput, { key: 'ArrowDown' });
+        await waitFor(() => {
+            expect(screen.getByText('pg-backups')).toBeInTheDocument();
+        });
+        fireEvent.click(screen.getByText('pg-backups'));
+
+        // Key in path
+        const pathInput = document.getElementById('s3-location-path-backup_destination');
+        fireEvent.change(pathInput, { target: { value: 'prod/cluster-1' } });
+
+        expect(screen.getByText('s3://pg-backups/prod/cluster-1')).toBeInTheDocument();
+
+        // Submit form and verify both s3_storage_id and backup_destination are sent
+        fireEvent.click(screen.getByRole('button', { name: /Create Resource/i }));
+
+        await waitFor(() => {
+            expect(apiClient.post).toHaveBeenCalledWith(
+                '/platform/pgsql',
+                expect.objectContaining({
+                    s3_storage_id: 7,
+                    backup_destination: 's3://pg-backups/prod/cluster-1',
+                })
+            );
+        });
+    });
+
+    it('displays validation error on merged s3_storage_id field and switches to Backup tab', async () => {
+        apiClient.get.mockImplementation((url) => {
+            if (url === '/platform/pgsql/_create-form') {
+                return Promise.resolve({ data: { data: buildCompositeBackupSchema() } });
+            }
+            if (url === '/s3_storages') {
+                return Promise.resolve({ data: { data: [] } });
+            }
+            return Promise.resolve({ data: {} });
+        });
+        apiClient.post.mockRejectedValueOnce({
+            response: {
+                status: 422,
+                data: {
+                    detail: [
+                        {
+                            loc: ['body', 's3_storage_id'],
+                            msg: 'S3 storage is required when backup is enabled',
+                            type: 'value_error',
+                        },
+                    ],
+                },
+            },
+        });
+
+        render(<DynamicForm entityPath="/platform/pgsql" mode="create" />);
+
+        await waitFor(() => {
+            expect(screen.getByRole('tab', { name: /General/i })).toBeInTheDocument();
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: /Create Resource/i }));
+
+        await waitFor(() => {
+            expect(screen.getByText('S3 storage is required when backup is enabled')).toBeInTheDocument();
+        });
+
+        const backupTab = screen.getByRole('tab', { name: /Backup/i });
+        expect(backupTab).toHaveAttribute('aria-selected', 'true');
+        expect(backupTab).toHaveTextContent('1');
+    });
+});
