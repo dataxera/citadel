@@ -81,6 +81,9 @@ def test_list_blueprints(client: TestClient):
     assert data_eng["requires_git_repo"] is True
     assert data[0]["id"] == "data-engineering"
 
+    batch_wf = next(bp for bp in data if bp["id"] == "batch-orchestration")
+    assert batch_wf["requires_git_repo"] is True
+
 
 def test_blueprints_never_share_postgresql_across_metadata_services(client: TestClient):
     """Ensure airflow, superset, and hive_metastore never reference the same pgsql step."""
@@ -432,7 +435,8 @@ def test_provision_blueprint_step_overrides_ignores_non_resource_fields(
 def test_provision_blueprint_batch_workflow_wires_fks(
     client: TestClient, test_project: dict
 ):
-    """Provisioning batch-workflow-starter creates dedicated PostgreSQL and wires Airflow to it."""
+    """Provisioning batch-orchestration creates dedicated PostgreSQL and wires Airflow with git-sync."""
+    git_repo_id = _create_git_repo(client, name="wf-dags-repo")
     resp = client.post(
         "/api/v1/fleet/_provision-blueprint",
         json={
@@ -441,6 +445,9 @@ def test_provision_blueprint_batch_workflow_wires_fks(
             "name_prefix": "wf",
             "size_preset": "dev",
             "deploy_immediately": False,
+            "git_repo_id": git_repo_id,
+            "dags_git_branch": "production",
+            "dags_git_subpath": "airflow/dags",
         },
     )
     assert resp.status_code == 200, resp.text
@@ -458,6 +465,45 @@ def test_provision_blueprint_batch_workflow_wires_fks(
         assert airflow.platform_pgsql_id == by_key["pgsql_airflow"]
         assert airflow.cpu_request == 0.5
         assert airflow.mem_request == 2.0
+        assert airflow.dags_git_sync_enabled is True
+        assert airflow.git_repo_id == git_repo_id
+        assert airflow.dags_git_branch == "production"
+        assert airflow.dags_git_subpath == "airflow/dags"
+
+
+def test_provision_blueprint_batch_workflow_requires_git_repo(
+    client: TestClient, test_project: dict
+):
+    """Provisioning batch-orchestration without git_repo_id returns 422."""
+    resp = client.post(
+        "/api/v1/fleet/_provision-blueprint",
+        json={
+            "blueprint_id": "batch-orchestration",
+            "project_id": test_project["id"],
+            "name_prefix": "wfnogit",
+            "size_preset": "dev",
+            "deploy_immediately": False,
+        },
+    )
+    assert resp.status_code == 422, resp.text
+
+
+def test_provision_blueprint_batch_workflow_missing_git_repo_returns_404(
+    client: TestClient, test_project: dict
+):
+    """Provisioning batch-orchestration with a non-existent git_repo_id returns 404."""
+    resp = client.post(
+        "/api/v1/fleet/_provision-blueprint",
+        json={
+            "blueprint_id": "batch-orchestration",
+            "project_id": test_project["id"],
+            "name_prefix": "wfbadgit",
+            "size_preset": "dev",
+            "deploy_immediately": False,
+            "git_repo_id": 999999,
+        },
+    )
+    assert resp.status_code == 404, resp.text
 
 
 def _create_git_repo(client: TestClient, name: str = "de-dags-repo") -> int:

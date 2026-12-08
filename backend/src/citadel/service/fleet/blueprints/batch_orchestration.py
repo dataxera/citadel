@@ -9,6 +9,7 @@ BATCH_ORCHESTRATION = BlueprintDefinition(
     description="Managed Apache Airflow paired with a dedicated CloudNativePG PostgreSQL metadata database for scheduling and orchestrating batch pipelines.",
     category="Orchestration",
     recommended=False,
+    requires_git_repo=True,
     estimated_resources={
         "dev": BlueprintResourceEstimate(
             cpu="1.75–7 vCPU",

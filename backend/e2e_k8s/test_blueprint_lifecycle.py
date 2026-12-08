@@ -60,7 +60,7 @@ BLUEPRINT_SPECS = [
             "requires_strimzi": False,
             "requires_doris": False,
             "requires_s3": False,
-            "requires_git": False,
+            "requires_git": True,
             "timeout": 600,
             "step_overrides": {"airflow": {"cpu_request": 0.1, "mem_request": 0.5}},
         },
