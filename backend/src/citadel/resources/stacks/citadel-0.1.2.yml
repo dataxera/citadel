@@ -257,8 +257,8 @@ configuration:
         main:
           repo: ghcr.io/dataxera/citadel/charts
           chart: citadel-project-integrations
-          version: "0.1.2"
+          version: "0.1.4"
       images:
         main:
           repository: ghcr.io/dataxera/citadel/citadel-probe
-          tag: "0.1.2"
+          tag: "0.1.4"

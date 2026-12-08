@@ -13,7 +13,7 @@ probeAgent:
   image:
     repository: ghcr.io/dataxera/citadel/citadel-probe
     pullPolicy: IfNotPresent
-    tag: "0.1.4"
+    tag: "0.1.5"
   service:
     name: citadel-probe
     port: 8080
