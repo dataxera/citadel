@@ -14,9 +14,8 @@ curl -fsSL https://raw.githubusercontent.com/dataxera/citadel/main/scripts/insta
 
 The installer automatically:
 1. **Bootstraps single-node K3s + Cilium CNI + Helm** on a fresh Linux VM if no Kubernetes cluster or kubeconfig is detected (or pass `--bootstrap-k3s` explicitly, or `--no-bootstrap-k3s` to require an existing cluster). It applies the OS `sysctl` and `k3s.service.d/limits.conf` tuning, disables Flannel, `kube-proxy`, Traefik, and ServiceLB so nothing conflicts with Citadel's Envoy Gateway and Cilium L2 LoadBalancer, and installs Cilium CNI. For multi-node production clusters with OpenEBS LVM storage, see [K3s Quickstart Setup](k3s-quickstart.md) first.
-2. Installs **cert-manager** if not already present (`--skip-cert-manager` to skip) and provisions a self-signed CA certificate for Citadel HTTPS (`--no-tls` to disable, `--tls-san <host-or-ip>` to add extra SANs). Node `ExternalIP` and `InternalIP` addresses are automatically added to the TLS SANs.
-3. Generates `CITADEL_FERNET_KEY`, `CITADEL_JWT_SECRET`, and a random initial admin password in a persistent Kubernetes `Secret` (`citadel-secrets`) so future `helm upgrade` runs never overwrite your encryption key.
-4. Deploys Citadel, PostgreSQL (`StatefulSet`), and Valkey via Helm with HTTPS enabled on port `443` (`NodePort` `31280` by default, or overridden by your `--values` file).
+2. Generates `CITADEL_FERNET_KEY`, `CITADEL_JWT_SECRET`, and a random initial admin password in a persistent Kubernetes `Secret` (`citadel-secrets`) so future `helm upgrade` runs never overwrite your encryption key.
+3. Deploys Citadel, PostgreSQL (`StatefulSet`), and Valkey via Helm over HTTP (`NodePort` `31280` on port `80` by default, without requiring `cert-manager`, or overridden by your `--values` file).
 
 ### Common Installer Flags
 
@@ -43,9 +42,6 @@ curl -fsSL https://raw.githubusercontent.com/dataxera/citadel/main/scripts/insta
 | `--no-bootstrap-k3s` | `CITADEL_BOOTSTRAP_K3S=false` | `auto` | Require an existing Kubernetes cluster |
 | `--k3s-node-ip <ip>` | `CITADEL_K3S_NODE_IP` | *(auto)* | Primary node IPv4 for K3s + Cilium API endpoint |
 | `--openebs-lvm-vg <vg>` | `CITADEL_OPENEBS_LVM_VG` | *(empty)* | Install OpenEBS `lvm-localpv` during K3s bootstrap using existing LVM VG `<vg>` |
-| `--skip-cert-manager` | `CITADEL_SKIP_CERT_MANAGER` | `false` | Skip installing cert-manager |
-| `--no-tls` | `CITADEL_TLS_ENABLED=false` | `true` | Disable TLS and expose Citadel over HTTP (port `80`) |
-| `--tls-san <host-or-ip>` | `CITADEL_TLS_SANS` | *(empty)* | Extra DNS/IP SANs for TLS cert (repeatable or comma-separated) |
 | `--cluster` | `CITADEL_CLUSTER` | `false` | Deploy 3-node HA Valkey |
 | `-f, --values <file>` | `CITADEL_VALUES_FILE` | *(empty)* | Custom Helm values YAML (overrides installer defaults) |
 | `--dry-run` | `CITADEL_DRY_RUN` | `false` | Print generated values & Helm command without applying |

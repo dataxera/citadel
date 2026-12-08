@@ -19,9 +19,6 @@ CITADEL_RELEASE="${CITADEL_RELEASE:-citadel}"
 CITADEL_CHART_OCI="${CITADEL_CHART_OCI:-oci://ghcr.io/dataxera/citadel/charts/citadel}"
 CITADEL_ADMIN_USER="${CITADEL_ADMIN_USER:-admin}"
 CITADEL_ADMIN_PASSWORD="${CITADEL_ADMIN_PASSWORD:-}"
-CITADEL_SKIP_CERT_MANAGER="${CITADEL_SKIP_CERT_MANAGER:-false}"
-CITADEL_TLS_ENABLED="${CITADEL_TLS_ENABLED:-true}"
-CITADEL_TLS_SANS="${CITADEL_TLS_SANS:-}"
 CITADEL_BOOTSTRAP_K3S="${CITADEL_BOOTSTRAP_K3S:-auto}"
 CITADEL_K3S_VERSION="${CITADEL_K3S_VERSION:-${INSTALL_K3S_VERSION:-v1.31.2+k3s1}}"
 CITADEL_K3S_NODE_IP="${CITADEL_K3S_NODE_IP:-}"
@@ -79,9 +76,6 @@ Options:
       --lb-ip-range <range>        LoadBalancer IP range for Cilium L2 (e.g. 10.0.0.230-10.0.0.240 or 10.0.0.224/28)
       --lb-interface <iface>       Network interface for Cilium L2 announcements (auto-detected if omitted)
       --openebs-lvm-vg <vg>        Install OpenEBS lvm-localpv during K3s bootstrap using existing LVM VG <vg>
-      --skip-cert-manager          Skip installing cert-manager
-      --no-tls                     Disable SSL/TLS and expose Citadel over plain HTTP
-      --tls-san <host-or-ip>       Additional DNS/IP SAN for the TLS certificate (repeatable or comma-separated)
       --cluster                    Deploy 3-node HA setup for Valkey
   -f, --values <file>              Additional Helm values YAML file (overrides installer defaults)
       --dry-run                    Print generated Helm values and commands without modifying the cluster
@@ -124,18 +118,6 @@ while [[ $# -gt 0 ]]; do
     --openebs-lvm-vg)
       require_arg "$1" "${2:-}"
       CITADEL_OPENEBS_LVM_VG="$2"; shift 2 ;;
-    --skip-cert-manager)
-      CITADEL_SKIP_CERT_MANAGER="true"; shift ;;
-    --no-tls)
-      CITADEL_TLS_ENABLED="false"; shift ;;
-    --tls-san)
-      require_arg "$1" "${2:-}"
-      if [[ -n "$CITADEL_TLS_SANS" ]]; then
-        CITADEL_TLS_SANS="${CITADEL_TLS_SANS},$2"
-      else
-        CITADEL_TLS_SANS="$2"
-      fi
-      shift 2 ;;
     --cluster)
       CITADEL_CLUSTER="true"; shift ;;
     -f|--values)
@@ -788,42 +770,11 @@ fi
 if [[ "$CITADEL_CLUSTER" == "true" ]]; then
   NODE_COUNT=$(kubectl get nodes --no-headers 2>/dev/null | wc -l | tr -d '[:space:]' || echo "0")
   if [[ "$NODE_COUNT" =~ ^[0-9]+$ ]] && (( NODE_COUNT < 3 )); then
-    warn "--cluster deploys 3 PostgreSQL instances and 3 Valkey pods, but only ${NODE_COUNT} node(s) were detected. Ensure your cluster has sufficient resources and scheduling rules."
+    warn "--cluster deploys 3 Valkey pods, but only ${NODE_COUNT} node(s) were detected. Ensure your cluster has sufficient resources and scheduling rules."
   fi
 fi
 
-if [[ "$CITADEL_TLS_ENABLED" == "true" && "$CITADEL_SKIP_CERT_MANAGER" == "true" ]]; then
-  if ! kubectl get crd certificates.cert-manager.io >/dev/null 2>&1 && [[ -z "$CITADEL_VALUES_FILE" ]]; then
-    warn "--skip-cert-manager was passed, TLS is enabled, and cert-manager CRDs were not found. Helm install will fail unless cert-manager is installed or tls.certManager.enabled is false."
-  fi
-fi
-
-# 1. Install cert-manager if TLS is enabled and CRDs are not present
-if [[ "$CITADEL_TLS_ENABLED" == "true" && "$CITADEL_SKIP_CERT_MANAGER" != "true" ]]; then
-  if ! kubectl get crd certificates.cert-manager.io >/dev/null 2>&1; then
-    if [[ "$CITADEL_DRY_RUN" == "true" ]]; then
-      log "[dry-run] Would install cert-manager (with CRDs) into namespace 'cert-manager'."
-    else
-      log "cert-manager CRD not found. Installing cert-manager..."
-      helm repo add jetstack https://charts.jetstack.io --force-update >/dev/null
-      helm repo update jetstack >/dev/null
-      cleanup_pending_helm_release cert-manager cert-manager
-      helm upgrade --install cert-manager jetstack/cert-manager \
-        --namespace cert-manager \
-        --create-namespace \
-        --set crds.enabled=true \
-        --wait --timeout 5m
-      log "cert-manager installed."
-    fi
-  else
-    log "cert-manager already present."
-    if [[ "$CITADEL_DRY_RUN" != "true" ]] && kubectl -n cert-manager get deployment cert-manager-webhook >/dev/null 2>&1; then
-      kubectl -n cert-manager rollout status deployment/cert-manager-webhook --timeout=120s
-    fi
-  fi
-fi
-
-# 2. Ensure namespace exists
+# 1. Ensure namespace exists
 if [[ "$CITADEL_DRY_RUN" != "true" ]]; then
   kubectl get namespace "$CITADEL_NAMESPACE" >/dev/null 2>&1 || kubectl create namespace "$CITADEL_NAMESPACE"
 fi
@@ -884,10 +835,9 @@ else
   [[ -n "$HAS_JWT" ]] || err "Existing secret '${SECRET_NAME}' is missing required key 'CITADEL_JWT_SECRET'."
 fi
 
-# 4. Build generated Helm values file (layered BEFORE -f CITADEL_VALUES_FILE so user values win)
+# 3. Build generated Helm values file (layered BEFORE -f CITADEL_VALUES_FILE so user values win)
 EXTERNAL_IPS=$(kubectl get nodes -o jsonpath='{.items[*].status.addresses[?(@.type=="ExternalIP")].address}' 2>/dev/null || true)
 INTERNAL_IPS=$(kubectl get nodes -o jsonpath='{.items[*].status.addresses[?(@.type=="InternalIP")].address}' 2>/dev/null || true)
-ALL_NODE_IPS="${EXTERNAL_IPS} ${INTERNAL_IPS}"
 
 NODE_IP=""
 for ip in $EXTERNAL_IPS $INTERNAL_IPS; do
@@ -909,62 +859,11 @@ GENERATED_VALUES_FILE="$(mktemp /tmp/citadel-install-values.XXXXXX.yaml)"
 {
   echo "service:"
   echo "  type: NodePort"
-  if [[ "$CITADEL_TLS_ENABLED" != "true" ]]; then
-    echo "  port: 80"
-  fi
+  echo "  port: 80"
+  echo "tls:"
+  echo "  enabled: false"
   echo "secret:"
   echo "  existingSecret: $(yaml_quote "$SECRET_NAME")"
-
-  if [[ "$CITADEL_TLS_ENABLED" == "true" ]]; then
-    TLS_IPS=()
-    TLS_DNS=()
-    ADDED_IPS=""
-
-    for ip in $ALL_NODE_IPS; do
-      [[ -z "$ip" ]] && continue
-      case " $ADDED_IPS " in
-        *" $ip "*) continue ;;
-      esac
-      ADDED_IPS="$ADDED_IPS $ip"
-      TLS_IPS+=("$ip")
-    done
-
-    if [[ -n "$CITADEL_TLS_SANS" ]]; then
-      IFS=',' read -ra SAN_LIST <<< "$CITADEL_TLS_SANS"
-      for san in "${SAN_LIST[@]}"; do
-        san="${san//[[:space:]]/}"
-        [[ -z "$san" ]] && continue
-        if [[ "$san" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ || "$san" == *:* ]]; then
-          case " $ADDED_IPS " in
-            *" $san "*) continue ;;
-          esac
-          ADDED_IPS="$ADDED_IPS $san"
-          TLS_IPS+=("$san")
-        else
-          TLS_DNS+=("$san")
-        fi
-      done
-    fi
-
-    if [[ ${#TLS_IPS[@]} -gt 0 || ${#TLS_DNS[@]} -gt 0 ]]; then
-      echo "tls:"
-      if [[ ${#TLS_IPS[@]} -gt 0 ]]; then
-        echo "  ipAddresses:"
-        for ip in "${TLS_IPS[@]}"; do
-          echo "    - $(yaml_quote "$ip")"
-        done
-      fi
-      if [[ ${#TLS_DNS[@]} -gt 0 ]]; then
-        echo "  dnsNames:"
-        for dns in "${TLS_DNS[@]}"; do
-          echo "    - $(yaml_quote "$dns")"
-        done
-      fi
-    fi
-  else
-    echo "tls:"
-    echo "  enabled: false"
-  fi
 
   if [[ "$CITADEL_CLUSTER" == "true" ]]; then
     echo "valkey:"
@@ -1003,15 +902,15 @@ helm "${HELM_ARGS[@]}"
 # 5. Optional post-install verification
 SERVICE_NAME=$(kubectl -n "$CITADEL_NAMESPACE" get svc -l "app.kubernetes.io/instance=${CITADEL_RELEASE},app.kubernetes.io/name=citadel,app.kubernetes.io/component=api" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || echo "${CITADEL_RELEASE}")
 SVC_TYPE=$(kubectl -n "$CITADEL_NAMESPACE" get svc "$SERVICE_NAME" -o jsonpath='{.spec.type}' 2>/dev/null || echo "NodePort")
-SVC_PORT=$(kubectl -n "$CITADEL_NAMESPACE" get svc "$SERVICE_NAME" -o jsonpath='{.spec.ports[0].port}' 2>/dev/null || echo "443")
+SVC_PORT=$(kubectl -n "$CITADEL_NAMESPACE" get svc "$SERVICE_NAME" -o jsonpath='{.spec.ports[0].port}' 2>/dev/null || echo "80")
 NODE_PORT=$(kubectl -n "$CITADEL_NAMESPACE" get svc "$SERVICE_NAME" -o jsonpath='{.spec.ports[0].nodePort}' 2>/dev/null || true)
 LB_IP=$(kubectl -n "$CITADEL_NAMESPACE" get svc "$SERVICE_NAME" -o jsonpath='{.status.loadBalancer.ingress[0].ip}{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || true)
 
-SCHEME="https"
-LOCAL_PORT="8443"
-if [[ "$SVC_PORT" == "80" || "$CITADEL_TLS_ENABLED" != "true" ]]; then
-  SCHEME="http"
-  LOCAL_PORT="8080"
+SCHEME="http"
+LOCAL_PORT="8080"
+if [[ "$SVC_PORT" == "443" ]]; then
+  SCHEME="https"
+  LOCAL_PORT="8443"
 fi
 
 if [[ "$CITADEL_VERIFY" == "true" ]]; then
