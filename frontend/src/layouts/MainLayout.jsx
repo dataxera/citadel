@@ -172,6 +172,16 @@ const MainLayout = () => {
             };
         }
 
+        const systemUpdateActions = actionsRequired.filter(
+            (a) => a.category === 'system_update'
+        );
+        if (systemUpdateActions.length > 0 && user?.is_superadmin) {
+            map['/system/updates'] = {
+                count: systemUpdateActions.length,
+                severity: systemUpdateActions.some((a) => a.severity === 'critical') ? 'critical' : 'warning',
+            };
+        }
+
         return map;
     }, [fleetOverview, user?.is_superadmin]);
 

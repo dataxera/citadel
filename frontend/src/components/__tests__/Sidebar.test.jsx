@@ -138,4 +138,35 @@ describe('Sidebar platform alert pills', () => {
         expect(licPill).toHaveTextContent('1');
         expect(licPill.className).toContain('text-amber-600');
     });
+
+    it('renders alert pill on Administration section and System Updates nav item when updates are available', () => {
+        render(
+            <MemoryRouter>
+                <Sidebar
+                    darkMode={true}
+                    isCollapsed={false}
+                    toggleSidebar={vi.fn()}
+                    platformAlerts={{
+                        '/system/updates': { count: 1, severity: 'warning' },
+                    }}
+                />
+            </MemoryRouter>
+        );
+
+        // Administration is collapsed by default, so section header shows the alert pill
+        const sectionPill = screen.getByLabelText('1 alert');
+        expect(sectionPill).toBeInTheDocument();
+        expect(sectionPill).toHaveTextContent('1');
+        expect(sectionPill.className).toContain('text-amber-600');
+
+        // Expanding Administration reveals System Updates with its alert pill
+        const adminToggle = screen.getByRole('button', { name: /Administration/i });
+        fireEvent.click(adminToggle);
+
+        expect(screen.getByText('System Updates')).toBeInTheDocument();
+        const navPill = screen.getByLabelText('1 alert');
+        expect(navPill).toBeInTheDocument();
+        expect(navPill).toHaveTextContent('1');
+        expect(navPill.className).toContain('text-amber-600');
+    });
 });

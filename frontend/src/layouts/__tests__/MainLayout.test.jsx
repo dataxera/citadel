@@ -113,6 +113,12 @@ describe('MainLayout', () => {
                             category: 'integration_sync',
                             target_route: '/projects/5',
                         },
+                        {
+                            id: 'system-update-0.2.0',
+                            severity: 'warning',
+                            category: 'system_update',
+                            target_route: '/system/updates',
+                        },
                     ],
                 },
             },
@@ -140,6 +146,7 @@ describe('MainLayout', () => {
                 '/platform/kafka': { count: 2, severity: 'warning' },
                 '/k8s-clusters': { count: 2, severity: 'critical' },
                 '/projects': { count: 1, severity: 'warning' },
+                '/system/updates': { count: 1, severity: 'warning' },
             });
         });
     });

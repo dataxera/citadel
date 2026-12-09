@@ -39,6 +39,16 @@ async def _get_cached_check(channel: str) -> Optional[dict[str, Any]]:
         return None
 
 
+async def get_cached_release_check(
+    channel: Optional[str] = None,
+) -> Optional[dict[str, Any]]:
+    """Return cached release check payload without making network requests."""
+    if not settings.update_check_enabled:
+        return None
+    resolved_channel = channel or settings.update_channel
+    return await _get_cached_check(resolved_channel)
+
+
 async def _set_cached_check(channel: str, payload: dict[str, Any]) -> None:
     """Store version check payload in Redis with configured TTL."""
     try:

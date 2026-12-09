@@ -232,4 +232,42 @@ describe('HomePage Fleet Overview', () => {
         });
         expect(screen.getByText('Stack: Analytics')).toBeInTheDocument();
     });
+
+    it('renders system update alert in Action Required and navigates to /system/updates', async () => {
+        const updateOverview = {
+            ...HEALTHY_OVERVIEW,
+            summary: {
+                ...HEALTHY_OVERVIEW.summary,
+                health: 'degraded',
+                actions_required_count: 1,
+            },
+            actions_required: [
+                {
+                    id: 'system-update-0.2.0',
+                    severity: 'warning',
+                    category: 'system_update',
+                    title: 'Citadel update available: v0.2.0',
+                    detail: 'A newer Citadel release (v0.2.0) is available (currently running v0.1.0).',
+                    target_route: '/system/updates',
+                    cluster_name: null,
+                    project_name: null,
+                },
+            ],
+        };
+        apiClient.get.mockResolvedValueOnce({ data: { data: updateOverview } });
+
+        render(
+            <MemoryRouter>
+                <HomePage />
+            </MemoryRouter>
+        );
+
+        await waitFor(() => {
+            expect(screen.getByText('Citadel update available: v0.2.0')).toBeInTheDocument();
+        });
+
+        const viewUpdatesBtn = screen.getByRole('button', { name: /View Updates/i });
+        fireEvent.click(viewUpdatesBtn);
+        expect(mockNavigate).toHaveBeenCalledWith('/system/updates');
+    });
 });

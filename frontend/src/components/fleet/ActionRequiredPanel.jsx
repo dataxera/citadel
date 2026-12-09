@@ -9,6 +9,7 @@ import {
     AlertOctagon,
     AlertTriangle,
     ArrowRight,
+    ArrowUpCircle,
     Bell,
     CheckCircle2,
     HardDrive,
@@ -24,6 +25,7 @@ const CATEGORY_ICON = {
     integration_sync: RefreshCw,
     platform_service: Layers,
     alert: Bell,
+    system_update: ArrowUpCircle,
 };
 
 const ACTION_CTA = {
@@ -32,6 +34,7 @@ const ACTION_CTA = {
     integration_sync: 'Review Sync',
     platform_service: 'View Service',
     alert: 'Inspect Cluster',
+    system_update: 'View Updates',
 };
 
 /**

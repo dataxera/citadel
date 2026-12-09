@@ -713,3 +713,94 @@ def test_fleet_overview_drifted_project_integration_needs_sync(
         and a["target_route"] == f"/projects/{test_project['id']}"
         for a in data["actions_required"]
     )
+
+
+def test_fleet_overview_system_update_available_for_superadmin(client: TestClient):
+    """Cached system update availability adds a system_update action for superadmins."""
+    cached_update = {
+        "check_status": "ok",
+        "update_available": True,
+        "latest_release": {
+            "version": "99.0.0",
+            "tag_name": "99.0.0",
+            "channel": "stable",
+            "prerelease": False,
+            "chart_verified": True,
+        },
+        "available_releases": [],
+        "checked_at": "2026-12-09T12:00:00+00:00",
+        "error": None,
+    }
+
+    with patch(
+        "citadel.service.fleet.service.get_cached_release_check",
+        new_callable=AsyncMock,
+        return_value=cached_update,
+    ):
+        resp = client.get("/api/v1/fleet/_overview")
+
+    assert resp.status_code == 200, resp.text
+    data = resp.json()["data"]
+    assert any(
+        a["id"] == "system-update-99.0.0"
+        and a["category"] == "system_update"
+        and a["severity"] == "warning"
+        and a["target_route"] == "/system/updates"
+        and "99.0.0" in a["title"]
+        for a in data["actions_required"]
+    )
+
+
+def test_fleet_overview_system_update_hidden_for_non_superadmin(client: TestClient):
+    """Non-superadmin users do not see system_update actions in fleet overview."""
+    old_auth = settings.enable_auth
+    settings.enable_auth = True
+    try:
+        with client as c:
+            admin_login = c.post(
+                "/api/v1/auth/login",
+                json={"username": "admin", "password": "password123"},
+            )
+            assert admin_login.status_code == 200
+            admin_headers = {"Authorization": f"Bearer {admin_login.json()['access_token']}"}
+
+            user_resp = c.post(
+                "/api/v1/users",
+                json={
+                    "name": "regular_fleet_user",
+                    "title": "Regular User",
+                    "email": "regular_fleet_user@example.com",
+                    "password": "Password123!",
+                    "display_name": "Regular User",
+                    "is_superadmin": False,
+                },
+                headers=admin_headers,
+            )
+            assert user_resp.status_code == 200, user_resp.text
+
+            user_login = c.post(
+                "/api/v1/auth/login",
+                json={"username": "regular_fleet_user", "password": "Password123!"},
+            )
+            assert user_login.status_code == 200
+            user_headers = {"Authorization": f"Bearer {user_login.json()['access_token']}"}
+
+            cached_update = {
+                "check_status": "ok",
+                "update_available": True,
+                "latest_release": {"version": "99.0.0", "tag_name": "99.0.0"},
+            }
+            with patch(
+                "citadel.service.fleet.service.get_cached_release_check",
+                new_callable=AsyncMock,
+                return_value=cached_update,
+            ):
+                resp = c.get("/api/v1/fleet/_overview", headers=user_headers)
+
+            assert resp.status_code == 200, resp.text
+            data = resp.json()["data"]
+            assert not any(
+                a["category"] == "system_update" for a in data["actions_required"]
+            )
+    finally:
+        settings.enable_auth = old_auth

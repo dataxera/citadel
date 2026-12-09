@@ -12,7 +12,7 @@ from kubernetes import client
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from citadel.config import settings
+from citadel.config import get_current_version, settings
 from citadel.fw.argocd_drift import extract_argo_app_sources, has_argo_source_drift
 from citadel.fw.auth.service import get_current_user
 from citadel.fw.auth.license_crypto import LicenseValidationError, verify_license_document
@@ -23,6 +23,9 @@ from citadel.service.system_license.views import (
     compute_cluster_compliance,
     get_or_create_installation_id,
 )
+from citadel.service.system_update.checker import get_cached_release_check
+from citadel.service.system_update.model import SystemUpdateConfig
+from citadel.service.system_update.semver import parse_semver
 from citadel.service.k8s_cluster.permission import View as K8sClusterView
 from citadel.service.project.permission import View as ProjectView
 from citadel.service.stack.model import Stack
@@ -1025,6 +1028,37 @@ async def collect_fleet_overview(
                             "detail": f"Cluster UID {comp.cluster_uid} is not covered by any active license.",
                             "target_route": "/system/license",
                             "cluster_name": comp.title or comp.name,
+                            "project_name": None,
+                        }
+                    )
+
+        # System update availability alert (from cached check, never blocks fleet overview)
+        update_cfg = (await session.exec(select(SystemUpdateConfig).limit(1))).first()
+        update_channel = update_cfg.channel if update_cfg is not None else settings.update_channel
+        cached_update = await get_cached_release_check(channel=update_channel)
+        if cached_update and cached_update.get("update_available"):
+            latest_release = cached_update.get("latest_release") or {}
+            latest_version = str(latest_release.get("version") or "").lstrip("v")
+            current_version = get_current_version().lstrip("v")
+            if latest_version:
+                is_newer = True
+                try:
+                    is_newer = parse_semver(latest_version) > parse_semver(current_version)
+                except ValueError:
+                    is_newer = latest_version != current_version
+                if is_newer:
+                    actions_required.append(
+                        {
+                            "id": f"system-update-{latest_version}",
+                            "severity": "warning",
+                            "category": "system_update",
+                            "title": f"Citadel update available: v{latest_version}",
+                            "detail": (
+                                f"A newer Citadel release (v{latest_version}) is available "
+                                f"(currently running v{current_version})."
+                            ),
+                            "target_route": "/system/updates",
+                            "cluster_name": None,
                             "project_name": None,
                         }
                     )
