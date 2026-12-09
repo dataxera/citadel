@@ -1,42 +1,131 @@
 {{- if .Values.postgresql.enabled -}}
-apiVersion: postgresql.cnpg.io/v1
-kind: Cluster
+{{- $secretName := printf "%s-db-app" (include "citadel.fullname" .) -}}
+{{- $existingSecret := lookup "v1" "Secret" .Release.Namespace $secretName -}}
+{{- $dbPassword := "" -}}
+{{- if and $existingSecret $existingSecret.data (index $existingSecret.data "password") -}}
+  {{- $dbPassword = index $existingSecret.data "password" -}}
+{{- else -}}
+  {{- $dbPassword = (.Values.postgresql.password | default (randAlphaNum 24)) | b64enc -}}
+{{- end -}}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $secretName }}
+  labels:
+    {{- include "citadel.labels" . | nindent 4 }}
+    app.kubernetes.io/component: postgresql
+type: Opaque
+data:
+  host: {{ printf "%s-db" (include "citadel.fullname" .) | b64enc | quote }}
+  port: {{ "5432" | b64enc | quote }}
+  dbname: {{ (.Values.postgresql.database | default "citadel") | b64enc | quote }}
+  user: {{ (.Values.postgresql.owner | default "citadel") | b64enc | quote }}
+  password: {{ $dbPassword | quote }}
+---
+apiVersion: v1
+kind: Service
 metadata:
   name: {{ include "citadel.fullname" . }}-db
   labels:
     {{- include "citadel.labels" . | nindent 4 }}
+    app.kubernetes.io/component: postgresql
 spec:
-  instances: {{ .Values.postgresql.instances }}
-
-  bootstrap:
-    initdb:
-      database: {{ .Values.postgresql.database | default "citadel" }}
-      owner: {{ .Values.postgresql.owner | default "citadel" }}
-
-  storage:
-    size: {{ .Values.postgresql.storage.size }}
-  {{- if and .Values.postgresql.backup.enabled .Values.postgresql.backup.destinationPath }}
-  backup:
-    barmanObjectStore:
-      destinationPath: {{ .Values.postgresql.backup.destinationPath | quote }}
-      {{- if .Values.postgresql.backup.endpointURL }}
-      endpointURL: {{ .Values.postgresql.backup.endpointURL | quote }}
-      {{- end }}
-      {{- if or .Values.postgresql.backup.s3Credentials.existingSecret (and .Values.postgresql.backup.s3Credentials.accessKeyId .Values.postgresql.backup.s3Credentials.secretAccessKey) }}
-      s3Credentials:
-        accessKeyId:
-          name: {{ .Values.postgresql.backup.s3Credentials.existingSecret | default (printf "%s-db-backup-s3" (include "citadel.fullname" .)) }}
-          key: {{ .Values.postgresql.backup.s3Credentials.accessKeyIdKey | default "ACCESS_KEY_ID" }}
-        secretAccessKey:
-          name: {{ .Values.postgresql.backup.s3Credentials.existingSecret | default (printf "%s-db-backup-s3" (include "citadel.fullname" .)) }}
-          key: {{ .Values.postgresql.backup.s3Credentials.secretAccessKeyKey | default "SECRET_ACCESS_KEY" }}
-      {{- end }}
-      {{- if and .Values.postgresql.backup.wal .Values.postgresql.backup.wal.compression }}
-      wal:
-        compression: {{ .Values.postgresql.backup.wal.compression }}
-      {{- end }}
-    {{- if .Values.postgresql.backup.retentionPolicy }}
-    retentionPolicy: {{ .Values.postgresql.backup.retentionPolicy | quote }}
-    {{- end }}
-  {{- end }}
+  type: ClusterIP
+  ports:
+    - name: postgresql
+      port: 5432
+      targetPort: postgresql
+      protocol: TCP
+  selector:
+    {{- include "citadel.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: postgresql
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "citadel.fullname" . }}-db
+  labels:
+    {{- include "citadel.labels" . | nindent 4 }}
+    app.kubernetes.io/component: postgresql
+spec:
+  serviceName: {{ include "citadel.fullname" . }}-db
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "citadel.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: postgresql
+  template:
+    metadata:
+      labels:
+        {{- include "citadel.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: postgresql
+    spec:
+      containers:
+        - name: postgresql
+          image: "{{ .Values.postgresql.image.repository }}:{{ .Values.postgresql.image.tag }}"
+          imagePullPolicy: {{ .Values.postgresql.image.pullPolicy | default "IfNotPresent" }}
+          ports:
+            - name: postgresql
+              containerPort: 5432
+              protocol: TCP
+          env:
+            - name: POSTGRES_DB
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: dbname
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: user
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: password
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          livenessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          {{- with .Values.postgresql.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          {{- include "citadel.labels" . | nindent 10 }}
+          app.kubernetes.io/component: postgresql
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        {{- if .Values.postgresql.storage.storageClass }}
+        storageClassName: {{ .Values.postgresql.storage.storageClass | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.postgresql.storage.size }}
 {{- end }}

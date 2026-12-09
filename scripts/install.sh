@@ -19,10 +19,6 @@ CITADEL_RELEASE="${CITADEL_RELEASE:-citadel}"
 CITADEL_CHART_OCI="${CITADEL_CHART_OCI:-oci://ghcr.io/dataxera/citadel/charts/citadel}"
 CITADEL_ADMIN_USER="${CITADEL_ADMIN_USER:-admin}"
 CITADEL_ADMIN_PASSWORD="${CITADEL_ADMIN_PASSWORD:-}"
-CITADEL_SKIP_CNPG="${CITADEL_SKIP_CNPG:-false}"
-CITADEL_SKIP_CERT_MANAGER="${CITADEL_SKIP_CERT_MANAGER:-false}"
-CITADEL_TLS_ENABLED="${CITADEL_TLS_ENABLED:-true}"
-CITADEL_TLS_SANS="${CITADEL_TLS_SANS:-}"
 CITADEL_BOOTSTRAP_K3S="${CITADEL_BOOTSTRAP_K3S:-auto}"
 CITADEL_K3S_VERSION="${CITADEL_K3S_VERSION:-${INSTALL_K3S_VERSION:-v1.31.2+k3s1}}"
 CITADEL_K3S_NODE_IP="${CITADEL_K3S_NODE_IP:-}"
@@ -34,12 +30,6 @@ CITADEL_CLUSTER="${CITADEL_CLUSTER:-false}"
 CITADEL_ASSUME_YES="${CITADEL_ASSUME_YES:-false}"
 CITADEL_DRY_RUN="${CITADEL_DRY_RUN:-false}"
 CITADEL_VERIFY="${CITADEL_VERIFY:-false}"
-CITADEL_BACKUP_DESTINATION="${CITADEL_BACKUP_DESTINATION:-}"
-CITADEL_BACKUP_ENDPOINT="${CITADEL_BACKUP_ENDPOINT:-}"
-CITADEL_BACKUP_ACCESS_KEY="${CITADEL_BACKUP_ACCESS_KEY:-}"
-CITADEL_BACKUP_SECRET_KEY="${CITADEL_BACKUP_SECRET_KEY:-}"
-CITADEL_BACKUP_SCHEDULE="${CITADEL_BACKUP_SCHEDULE:-0 0 0 * * *}"
-CITADEL_BACKUP_RETENTION="${CITADEL_BACKUP_RETENTION:-30d}"
 
 GENERATED_VALUES_FILE=""
 PORT_FORWARD_PID=""
@@ -86,17 +76,7 @@ Options:
       --lb-ip-range <range>        LoadBalancer IP range for Cilium L2 (e.g. 10.0.0.230-10.0.0.240 or 10.0.0.224/28)
       --lb-interface <iface>       Network interface for Cilium L2 announcements (auto-detected if omitted)
       --openebs-lvm-vg <vg>        Install OpenEBS lvm-localpv during K3s bootstrap using existing LVM VG <vg>
-      --skip-cnpg                  Skip installing CloudNativePG operator
-      --skip-cert-manager          Skip installing cert-manager
-      --no-tls                     Disable SSL/TLS and expose Citadel over plain HTTP
-      --tls-san <host-or-ip>       Additional DNS/IP SAN for the TLS certificate (repeatable or comma-separated)
-      --cluster                    Deploy 3-node HA setup for PostgreSQL and Valkey
-      --backup-destination <uri>   Enable CNPG Barman backup to S3 URI (e.g. s3://bucket/path)
-      --backup-endpoint <url>      Optional S3-compatible endpoint URL for Barman backups
-      --backup-access-key <key>    S3 access key ID for Barman backups
-      --backup-secret-key <sec>    S3 secret access key for Barman backups
-      --backup-schedule <cron>     CNPG ScheduledBackup cron (default: "0 0 0 * * *")
-      --backup-retention <policy>  Barman backup retention policy (default: 30d)
+      --cluster                    Deploy 3-node HA setup for Valkey
   -f, --values <file>              Additional Helm values YAML file (overrides installer defaults)
       --dry-run                    Print generated Helm values and commands without modifying the cluster
       --verify                     Run 'helm test' and '/health' check after deployment
@@ -138,40 +118,8 @@ while [[ $# -gt 0 ]]; do
     --openebs-lvm-vg)
       require_arg "$1" "${2:-}"
       CITADEL_OPENEBS_LVM_VG="$2"; shift 2 ;;
-    --skip-cnpg)
-      CITADEL_SKIP_CNPG="true"; shift ;;
-    --skip-cert-manager)
-      CITADEL_SKIP_CERT_MANAGER="true"; shift ;;
-    --no-tls)
-      CITADEL_TLS_ENABLED="false"; shift ;;
-    --tls-san)
-      require_arg "$1" "${2:-}"
-      if [[ -n "$CITADEL_TLS_SANS" ]]; then
-        CITADEL_TLS_SANS="${CITADEL_TLS_SANS},$2"
-      else
-        CITADEL_TLS_SANS="$2"
-      fi
-      shift 2 ;;
     --cluster)
       CITADEL_CLUSTER="true"; shift ;;
-    --backup-destination)
-      require_arg "$1" "${2:-}"
-      CITADEL_BACKUP_DESTINATION="$2"; shift 2 ;;
-    --backup-endpoint)
-      require_arg "$1" "${2:-}"
-      CITADEL_BACKUP_ENDPOINT="$2"; shift 2 ;;
-    --backup-access-key)
-      require_arg "$1" "${2:-}"
-      CITADEL_BACKUP_ACCESS_KEY="$2"; shift 2 ;;
-    --backup-secret-key)
-      require_arg "$1" "${2:-}"
-      CITADEL_BACKUP_SECRET_KEY="$2"; shift 2 ;;
-    --backup-schedule)
-      require_arg "$1" "${2:-}"
-      CITADEL_BACKUP_SCHEDULE="$2"; shift 2 ;;
-    --backup-retention)
-      require_arg "$1" "${2:-}"
-      CITADEL_BACKUP_RETENTION="$2"; shift 2 ;;
     -f|--values)
       require_arg "$1" "${2:-}"
       CITADEL_VALUES_FILE="$2"; shift 2 ;;
@@ -197,14 +145,6 @@ CITADEL_VERSION="${CITADEL_VERSION#v}"
 
 if [[ -n "$CITADEL_VALUES_FILE" ]]; then
   [[ -f "$CITADEL_VALUES_FILE" && -r "$CITADEL_VALUES_FILE" ]] || err "Values file not found or not readable: ${CITADEL_VALUES_FILE}"
-fi
-
-if [[ -n "$CITADEL_BACKUP_ENDPOINT" || -n "$CITADEL_BACKUP_ACCESS_KEY" || -n "$CITADEL_BACKUP_SECRET_KEY" ]]; then
-  [[ -n "$CITADEL_BACKUP_DESTINATION" ]] || err "--backup-destination is required when configuring Barman S3 backups."
-fi
-
-if [[ -n "$CITADEL_BACKUP_ACCESS_KEY" && -z "$CITADEL_BACKUP_SECRET_KEY" ]] || [[ -z "$CITADEL_BACKUP_ACCESS_KEY" && -n "$CITADEL_BACKUP_SECRET_KEY" ]]; then
-  err "Both --backup-access-key and --backup-secret-key must be provided together."
 fi
 
 SUDO=""
@@ -830,66 +770,11 @@ fi
 if [[ "$CITADEL_CLUSTER" == "true" ]]; then
   NODE_COUNT=$(kubectl get nodes --no-headers 2>/dev/null | wc -l | tr -d '[:space:]' || echo "0")
   if [[ "$NODE_COUNT" =~ ^[0-9]+$ ]] && (( NODE_COUNT < 3 )); then
-    warn "--cluster deploys 3 PostgreSQL instances and 3 Valkey pods, but only ${NODE_COUNT} node(s) were detected. Ensure your cluster has sufficient resources and scheduling rules."
+    warn "--cluster deploys 3 Valkey pods, but only ${NODE_COUNT} node(s) were detected. Ensure your cluster has sufficient resources and scheduling rules."
   fi
 fi
 
-if [[ "$CITADEL_TLS_ENABLED" == "true" && "$CITADEL_SKIP_CERT_MANAGER" == "true" ]]; then
-  if ! kubectl get crd certificates.cert-manager.io >/dev/null 2>&1 && [[ -z "$CITADEL_VALUES_FILE" ]]; then
-    warn "--skip-cert-manager was passed, TLS is enabled, and cert-manager CRDs were not found. Helm install will fail unless cert-manager is installed or tls.certManager.enabled is false."
-  fi
-fi
-
-# 1. Install CloudNativePG operator if needed
-if [[ "$CITADEL_SKIP_CNPG" != "true" ]]; then
-  if ! kubectl get crd clusters.postgresql.cnpg.io >/dev/null 2>&1; then
-    if [[ "$CITADEL_DRY_RUN" == "true" ]]; then
-      log "[dry-run] Would install CloudNativePG operator into namespace 'cnpg-system'."
-    else
-      log "CloudNativePG CRD not found. Installing CloudNativePG operator..."
-      helm repo add cnpg https://cloudnative-pg.github.io/charts --force-update >/dev/null
-      helm repo update cnpg >/dev/null
-      cleanup_pending_helm_release cnpg-system cnpg
-      helm upgrade --install cnpg cnpg/cloudnative-pg \
-        --namespace cnpg-system \
-        --create-namespace \
-        --wait --timeout 5m
-      log "CloudNativePG operator installed."
-    fi
-  else
-    log "CloudNativePG operator already present."
-    if [[ "$CITADEL_DRY_RUN" != "true" ]] && kubectl -n cnpg-system get deployment cnpg-cloudnative-pg >/dev/null 2>&1; then
-      kubectl -n cnpg-system rollout status deployment/cnpg-cloudnative-pg --timeout=120s
-    fi
-  fi
-fi
-
-# 1b. Install cert-manager if TLS is enabled and CRDs are not present
-if [[ "$CITADEL_TLS_ENABLED" == "true" && "$CITADEL_SKIP_CERT_MANAGER" != "true" ]]; then
-  if ! kubectl get crd certificates.cert-manager.io >/dev/null 2>&1; then
-    if [[ "$CITADEL_DRY_RUN" == "true" ]]; then
-      log "[dry-run] Would install cert-manager (with CRDs) into namespace 'cert-manager'."
-    else
-      log "cert-manager CRD not found. Installing cert-manager..."
-      helm repo add jetstack https://charts.jetstack.io --force-update >/dev/null
-      helm repo update jetstack >/dev/null
-      cleanup_pending_helm_release cert-manager cert-manager
-      helm upgrade --install cert-manager jetstack/cert-manager \
-        --namespace cert-manager \
-        --create-namespace \
-        --set crds.enabled=true \
-        --wait --timeout 5m
-      log "cert-manager installed."
-    fi
-  else
-    log "cert-manager already present."
-    if [[ "$CITADEL_DRY_RUN" != "true" ]] && kubectl -n cert-manager get deployment cert-manager-webhook >/dev/null 2>&1; then
-      kubectl -n cert-manager rollout status deployment/cert-manager-webhook --timeout=120s
-    fi
-  fi
-fi
-
-# 2. Ensure namespace exists
+# 1. Ensure namespace exists
 if [[ "$CITADEL_DRY_RUN" != "true" ]]; then
   kubectl get namespace "$CITADEL_NAMESPACE" >/dev/null 2>&1 || kubectl create namespace "$CITADEL_NAMESPACE"
 fi
@@ -950,10 +835,9 @@ else
   [[ -n "$HAS_JWT" ]] || err "Existing secret '${SECRET_NAME}' is missing required key 'CITADEL_JWT_SECRET'."
 fi
 
-# 4. Build generated Helm values file (layered BEFORE -f CITADEL_VALUES_FILE so user values win)
+# 3. Build generated Helm values file (layered BEFORE -f CITADEL_VALUES_FILE so user values win)
 EXTERNAL_IPS=$(kubectl get nodes -o jsonpath='{.items[*].status.addresses[?(@.type=="ExternalIP")].address}' 2>/dev/null || true)
 INTERNAL_IPS=$(kubectl get nodes -o jsonpath='{.items[*].status.addresses[?(@.type=="InternalIP")].address}' 2>/dev/null || true)
-ALL_NODE_IPS="${EXTERNAL_IPS} ${INTERNAL_IPS}"
 
 NODE_IP=""
 for ip in $EXTERNAL_IPS $INTERNAL_IPS; do
@@ -975,115 +859,19 @@ GENERATED_VALUES_FILE="$(mktemp /tmp/citadel-install-values.XXXXXX.yaml)"
 {
   echo "service:"
   echo "  type: NodePort"
-  if [[ "$CITADEL_TLS_ENABLED" != "true" ]]; then
-    echo "  port: 80"
-  fi
+  echo "  port: 80"
+  echo "tls:"
+  echo "  enabled: false"
   echo "secret:"
   echo "  existingSecret: $(yaml_quote "$SECRET_NAME")"
 
-  if [[ "$CITADEL_TLS_ENABLED" == "true" ]]; then
-    TLS_IPS=()
-    TLS_DNS=()
-    ADDED_IPS=""
-
-    for ip in $ALL_NODE_IPS; do
-      [[ -z "$ip" ]] && continue
-      case " $ADDED_IPS " in
-        *" $ip "*) continue ;;
-      esac
-      ADDED_IPS="$ADDED_IPS $ip"
-      TLS_IPS+=("$ip")
-    done
-
-    if [[ -n "$CITADEL_TLS_SANS" ]]; then
-      IFS=',' read -ra SAN_LIST <<< "$CITADEL_TLS_SANS"
-      for san in "${SAN_LIST[@]}"; do
-        san="${san//[[:space:]]/}"
-        [[ -z "$san" ]] && continue
-        if [[ "$san" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ || "$san" == *:* ]]; then
-          case " $ADDED_IPS " in
-            *" $san "*) continue ;;
-          esac
-          ADDED_IPS="$ADDED_IPS $san"
-          TLS_IPS+=("$san")
-        else
-          TLS_DNS+=("$san")
-        fi
-      done
-    fi
-
-    if [[ ${#TLS_IPS[@]} -gt 0 || ${#TLS_DNS[@]} -gt 0 ]]; then
-      echo "tls:"
-      if [[ ${#TLS_IPS[@]} -gt 0 ]]; then
-        echo "  ipAddresses:"
-        for ip in "${TLS_IPS[@]}"; do
-          echo "    - $(yaml_quote "$ip")"
-        done
-      fi
-      if [[ ${#TLS_DNS[@]} -gt 0 ]]; then
-        echo "  dnsNames:"
-        for dns in "${TLS_DNS[@]}"; do
-          echo "    - $(yaml_quote "$dns")"
-        done
-      fi
-    fi
-  else
-    echo "tls:"
-    echo "  enabled: false"
-  fi
-
   if [[ "$CITADEL_CLUSTER" == "true" ]]; then
-    echo "postgresql:"
-    echo "  instances: 3"
-    if [[ -n "$CITADEL_BACKUP_DESTINATION" ]]; then
-      echo "  backup:"
-      echo "    enabled: true"
-      echo "    destinationPath: $(yaml_quote "$CITADEL_BACKUP_DESTINATION")"
-      echo "    retentionPolicy: $(yaml_quote "$CITADEL_BACKUP_RETENTION")"
-      echo "    schedule: $(yaml_quote "$CITADEL_BACKUP_SCHEDULE")"
-      if [[ -n "$CITADEL_BACKUP_ENDPOINT" ]]; then
-        echo "    endpointURL: $(yaml_quote "$CITADEL_BACKUP_ENDPOINT")"
-      fi
-      if [[ -n "$CITADEL_BACKUP_ACCESS_KEY" && -n "$CITADEL_BACKUP_SECRET_KEY" ]]; then
-        BACKUP_SECRET_NAME="${CITADEL_RELEASE}-db-backup-s3"
-        echo "    s3Credentials:"
-        echo "      existingSecret: $(yaml_quote "$BACKUP_SECRET_NAME")"
-      fi
-    fi
     echo "valkey:"
     echo "  replica:"
     echo "    enabled: true"
     echo "    replicas: 2"
-  elif [[ -n "$CITADEL_BACKUP_DESTINATION" ]]; then
-    echo "postgresql:"
-    echo "  backup:"
-    echo "    enabled: true"
-    echo "    destinationPath: $(yaml_quote "$CITADEL_BACKUP_DESTINATION")"
-    echo "    retentionPolicy: $(yaml_quote "$CITADEL_BACKUP_RETENTION")"
-    echo "    schedule: $(yaml_quote "$CITADEL_BACKUP_SCHEDULE")"
-    if [[ -n "$CITADEL_BACKUP_ENDPOINT" ]]; then
-      echo "    endpointURL: $(yaml_quote "$CITADEL_BACKUP_ENDPOINT")"
-    fi
-    if [[ -n "$CITADEL_BACKUP_ACCESS_KEY" && -n "$CITADEL_BACKUP_SECRET_KEY" ]]; then
-      BACKUP_SECRET_NAME="${CITADEL_RELEASE}-db-backup-s3"
-      echo "    s3Credentials:"
-      echo "      existingSecret: $(yaml_quote "$BACKUP_SECRET_NAME")"
-    fi
   fi
 } > "$GENERATED_VALUES_FILE"
-
-if [[ -n "$CITADEL_BACKUP_DESTINATION" && -n "$CITADEL_BACKUP_ACCESS_KEY" && -n "$CITADEL_BACKUP_SECRET_KEY" ]]; then
-  BACKUP_SECRET_NAME="${CITADEL_RELEASE}-db-backup-s3"
-  if [[ "$CITADEL_DRY_RUN" == "true" ]]; then
-    log "[dry-run] Would configure Barman S3 credentials in Secret '${BACKUP_SECRET_NAME}'."
-  else
-    log "Configuring Barman S3 credentials in Secret '${BACKUP_SECRET_NAME}'..."
-    kubectl -n "$CITADEL_NAMESPACE" create secret generic "$BACKUP_SECRET_NAME" \
-      --from-literal=ACCESS_KEY_ID="$CITADEL_BACKUP_ACCESS_KEY" \
-      --from-literal=SECRET_ACCESS_KEY="$CITADEL_BACKUP_SECRET_KEY" \
-      --dry-run=client -o yaml | kubectl apply -f -
-  fi
-fi
 
 HELM_ARGS=(
   upgrade --install "$CITADEL_RELEASE" "$CITADEL_CHART_OCI"
@@ -1114,15 +902,15 @@ helm "${HELM_ARGS[@]}"
 # 5. Optional post-install verification
 SERVICE_NAME=$(kubectl -n "$CITADEL_NAMESPACE" get svc -l "app.kubernetes.io/instance=${CITADEL_RELEASE},app.kubernetes.io/name=citadel,app.kubernetes.io/component=api" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || echo "${CITADEL_RELEASE}")
 SVC_TYPE=$(kubectl -n "$CITADEL_NAMESPACE" get svc "$SERVICE_NAME" -o jsonpath='{.spec.type}' 2>/dev/null || echo "NodePort")
-SVC_PORT=$(kubectl -n "$CITADEL_NAMESPACE" get svc "$SERVICE_NAME" -o jsonpath='{.spec.ports[0].port}' 2>/dev/null || echo "443")
+SVC_PORT=$(kubectl -n "$CITADEL_NAMESPACE" get svc "$SERVICE_NAME" -o jsonpath='{.spec.ports[0].port}' 2>/dev/null || echo "80")
 NODE_PORT=$(kubectl -n "$CITADEL_NAMESPACE" get svc "$SERVICE_NAME" -o jsonpath='{.spec.ports[0].nodePort}' 2>/dev/null || true)
 LB_IP=$(kubectl -n "$CITADEL_NAMESPACE" get svc "$SERVICE_NAME" -o jsonpath='{.status.loadBalancer.ingress[0].ip}{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || true)
 
-SCHEME="https"
-LOCAL_PORT="8443"
-if [[ "$SVC_PORT" == "80" || "$CITADEL_TLS_ENABLED" != "true" ]]; then
-  SCHEME="http"
-  LOCAL_PORT="8080"
+SCHEME="http"
+LOCAL_PORT="8080"
+if [[ "$SVC_PORT" == "443" ]]; then
+  SCHEME="https"
+  LOCAL_PORT="8443"
 fi
 
 if [[ "$CITADEL_VERIFY" == "true" ]]; then

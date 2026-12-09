@@ -8,7 +8,7 @@ This section covers deploying **Citadel** and setting up a production-ready **K3
    - Recommended hardware, NVMe/SSD endurance, and LACP networking specs for **Standard (Converged)** and **Separate Control Plane** production clusters.
    - Disk partitioning layouts for OS/`etcd`, ephemeral & logs (`kubelet`/`containerd`/`/var/log`), and OpenEBS `lvm-localpv` PVCs.
 2. **[Citadel Production Deployment (Kubernetes & Helm)](citadel-production-deployment.md)**
-   - One-line `curl` installer (`scripts/install.sh`) and official OCI Helm chart (`oci://ghcr.io/dataxera/citadel/charts/citadel`) deployment with CloudNativePG, Valkey, and Gateway API (`HTTPRoute`).
+   - One-line `curl` installer (`scripts/install.sh`) and official OCI Helm chart (`oci://ghcr.io/dataxera/citadel/charts/citadel`) deployment with PostgreSQL, Valkey, and Gateway API (`HTTPRoute`).
 3. **[Citadel Quickstart (Single-Node Docker)](citadel-quickstart.md)**
    - Run the Citadel control plane (PostgreSQL, Redis, API, Celery Worker/Scheduler, and UI) on a single host using Docker / Docker Compose for local evaluation.
 4. **[K3s Quickstart Setup](k3s-quickstart.md)**
