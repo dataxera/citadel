@@ -90,7 +90,7 @@ describe('PlatformServiceView sync UI', () => {
         expect(headerSyncBtn.className).toContain('bg-amber-500');
     });
 
-    it('does not render out-of-sync alert box when status is online or offline', () => {
+    it('does not render out-of-sync alert box or sync button when status is online or offline', () => {
         const { rerender } = render(
             <MemoryRouter>
                 <PlatformServiceView
@@ -102,9 +102,7 @@ describe('PlatformServiceView sync UI', () => {
         );
 
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-        const headerSyncBtn = document.getElementById('platform-service-sync-btn');
-        expect(headerSyncBtn).toBeInTheDocument();
-        expect(headerSyncBtn.className).toContain('dxc-btn-secondary');
+        expect(document.getElementById('platform-service-sync-btn')).not.toBeInTheDocument();
 
         rerender(
             <MemoryRouter>

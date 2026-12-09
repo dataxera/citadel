@@ -92,7 +92,8 @@ const PlatformServiceView = ({
         canExecute &&
         onToggleActive &&
         platformState?.active &&
-        platformState?.status !== 'decommissioning'
+        platformState?.status !== 'decommissioning' &&
+        (isOutdated || isSyncing)
     );
     const hasActionsDrawer = Boolean(
         canExecute &&

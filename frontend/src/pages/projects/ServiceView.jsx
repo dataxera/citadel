@@ -865,20 +865,17 @@ const ServiceView = ({
                 isRefreshing={isRefreshing}
                 onBack={onBack}
                 extraActions={
-                    <button
-                        onClick={handleSyncIntegrations}
-                        disabled={isSyncInProgress || !selectedProject.k8s_cluster_id}
-                        className={cn(
-                            "px-4 py-2 text-sm flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed",
-                            needsProjectSync
-                                ? "bg-amber-500 hover:bg-amber-600 text-white font-bold rounded-xl shadow-lg shadow-amber-500/25 transition-all"
-                                : "dxc-btn-secondary"
-                        )}
-                        id="project-sync-integrations-btn"
-                    >
-                        <RefreshCw size={16} className={isSyncInProgress ? "animate-spin" : ""} />
-                        {isSyncInProgress ? 'Syncing...' : 'Sync Integrations'}
-                    </button>
+                    (needsProjectSync || isSyncInProgress) ? (
+                        <button
+                            onClick={handleSyncIntegrations}
+                            disabled={isSyncInProgress || !selectedProject.k8s_cluster_id}
+                            className="px-4 py-2 text-sm flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed bg-amber-500 hover:bg-amber-600 text-white font-bold rounded-xl shadow-lg shadow-amber-500/25 transition-all"
+                            id="project-sync-integrations-btn"
+                        >
+                            <RefreshCw size={16} className={isSyncInProgress ? "animate-spin" : ""} />
+                            {isSyncInProgress ? 'Syncing...' : 'Sync Integrations'}
+                        </button>
+                    ) : null
                 }
             />
 
