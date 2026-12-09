@@ -117,7 +117,7 @@ spec:
     - metadata:
         name: data
         labels:
-          {{- include "citadel.labels" . | nindent 10 }}
+          {{- include "citadel.selectorLabels" . | nindent 10 }}
           app.kubernetes.io/component: postgresql
       spec:
         accessModes:

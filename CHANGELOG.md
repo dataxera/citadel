@@ -12,6 +12,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.3.8-alpha] - Unreleased
 
+### Fixed
+- Use immutable `citadel.selectorLabels` instead of `citadel.labels` in the `citadel-db` `StatefulSet` `volumeClaimTemplates` metadata so chart version bumps no longer fail Helm upgrades with `StatefulSet.apps "citadel-db" is invalid: spec: Forbidden`.
+
+### Upgrade Notes
+- **Upgrading from `0.3.6` or `0.3.7`**: Existing `citadel-db` `StatefulSet` resources created by `0.3.6` or `0.3.7` still carry versioned `helm.sh/chart` / `app.kubernetes.io/version` labels in `spec.volumeClaimTemplates`, which Kubernetes forbids patching. Before running `helm upgrade`, orphan-delete only the `StatefulSet` controller (this preserves the running pod and PVC data):
+  ```bash
+  kubectl delete statefulset citadel-db -n <namespace> --cascade=orphan
+  ```
+  Then run `helm upgrade` as usual.
+
 ## [0.3.7] - 2026-12-09
 
 ### Added
