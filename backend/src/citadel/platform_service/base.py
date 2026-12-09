@@ -45,6 +45,7 @@ from citadel.fw.service import (
 from citadel.fw.state import BaseState
 from citadel.fw.cert_manager import reconcile_manifest_certificates
 from citadel.fw.permission import Execute, View, require
+from urllib.parse import quote
 import base64
 import inspect
 import os
@@ -1873,6 +1874,34 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
         )
         return result.one_or_none()
 
+    async def get_argocd_url(self, model: T) -> str | None:
+        """Return the ArgoCD UI URL for this platform service's Application, if available."""
+        if not getattr(model, "name", None):
+            return None
+        cluster = await self.k8s_cluster(model)
+        if not cluster:
+            return None
+        result = await self.session.exec(
+            select(K8sClusterStatus).where(
+                K8sClusterStatus.k8s_cluster_id == cluster.id
+            )
+        )
+        cluster_status = result.one_or_none()
+        if not cluster_status or not isinstance(
+            cluster_status.integrations_status, dict
+        ):
+            return None
+        argocd_info = cluster_status.integrations_status.get("argocd")
+        if not isinstance(argocd_info, dict):
+            return None
+        base_url = argocd_info.get("url")
+        if not isinstance(base_url, str) or not base_url.strip():
+            return None
+        return (
+            f"{base_url.strip().rstrip('/')}/applications/argocd/"
+            f"{quote(model.name, safe='')}"
+        )
+
     async def _resolve_cluster_stack(self, model: T):
         """Resolve the Stack linked to the model's target K8sCluster."""
         cluster = await self.k8s_cluster(model)
@@ -2115,12 +2144,22 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
 @PlatformService.with_state()
 class DefaultPlatformState(BaseState):
     async def get(self):
+        """Return the serialized platform state enriched with ArgoCD URL when active."""
         state = await self.svc.platform_state(self.model)
         if hasattr(state, "model_dump"):
-            return state.model_dump()
-        if not state:
+            state_dict = state.model_dump()
+        elif not state:
             return {}
-        return state
+        else:
+            state_dict = state
+
+        if isinstance(state_dict, dict) and state_dict.get("active"):
+            get_argocd_url = getattr(self.svc, "get_argocd_url", None)
+            if callable(get_argocd_url):
+                argocd_url = await get_argocd_url(self.model)
+                if isinstance(argocd_url, str) and argocd_url:
+                    state_dict["argocd_url"] = argocd_url
+        return state_dict
 
     async def clear(self):
         """Clears base platform state attributes on decommission."""

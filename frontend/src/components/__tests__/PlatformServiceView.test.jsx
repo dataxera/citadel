@@ -185,3 +185,107 @@ describe('PlatformServiceView sync UI', () => {
         expect(document.getElementById('platform-service-sync-btn')).not.toBeInTheDocument();
     });
 });
+
+describe('PlatformServiceView ArgoCD action', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        useResourcePermissions.mockReturnValue({
+            canUpdate: true,
+            canDelete: true,
+            canExecute: true,
+        });
+    });
+
+    it('renders Open in ArgoCD link in Actions menu when argocd_url is present and service is active', () => {
+        renderView({
+            platformState: {
+                active: true,
+                status: 'online',
+                argocd_url: 'https://argocd.example.com/applications/argocd/pg-main',
+            },
+            availableActions: ['restart_service'],
+        });
+
+        const actionsBtn = document.getElementById('platform-service-actions-btn');
+        expect(actionsBtn).toBeInTheDocument();
+        fireEvent.click(actionsBtn);
+
+        const argoLink = document.getElementById('platform-service-argocd-link');
+        expect(argoLink).toBeInTheDocument();
+        expect(argoLink).toHaveAttribute(
+            'href',
+            'https://argocd.example.com/applications/argocd/pg-main'
+        );
+        expect(argoLink).toHaveAttribute('target', '_blank');
+        expect(argoLink).toHaveAttribute('rel', 'noopener noreferrer');
+        expect(screen.getByText('Open in ArgoCD')).toBeInTheDocument();
+        expect(screen.getByText('Restart Service')).toBeInTheDocument();
+    });
+
+    it('renders Actions menu with only Open in ArgoCD when user lacks execute permission', () => {
+        useResourcePermissions.mockReturnValue({
+            canUpdate: false,
+            canDelete: false,
+            canExecute: false,
+        });
+
+        renderView({
+            platformState: {
+                active: true,
+                status: 'online',
+                argocd_url: 'https://argocd.example.com/applications/argocd/pg-main',
+            },
+            availableActions: ['restart_service'],
+        });
+
+        const actionsBtn = document.getElementById('platform-service-actions-btn');
+        expect(actionsBtn).toBeInTheDocument();
+        fireEvent.click(actionsBtn);
+
+        expect(document.getElementById('platform-service-argocd-link')).toBeInTheDocument();
+        expect(screen.queryByText('Restart Service')).not.toBeInTheDocument();
+    });
+
+    it('hides Open in ArgoCD link when argocd_url is missing or service is inactive/decommissioning', () => {
+        const { rerender } = render(
+            <MemoryRouter>
+                <PlatformServiceView
+                    {...baseProps}
+                    platformState={{ active: true, status: 'online' }}
+                    availableActions={[]}
+                />
+            </MemoryRouter>
+        );
+        expect(document.getElementById('platform-service-actions-btn')).not.toBeInTheDocument();
+
+        rerender(
+            <MemoryRouter>
+                <PlatformServiceView
+                    {...baseProps}
+                    platformState={{
+                        active: false,
+                        status: 'offline',
+                        argocd_url: 'https://argocd.example.com/applications/argocd/pg-main',
+                    }}
+                    availableActions={['restart_service']}
+                />
+            </MemoryRouter>
+        );
+        expect(document.getElementById('platform-service-actions-btn')).not.toBeInTheDocument();
+
+        rerender(
+            <MemoryRouter>
+                <PlatformServiceView
+                    {...baseProps}
+                    platformState={{
+                        active: true,
+                        status: 'decommissioning',
+                        argocd_url: 'https://argocd.example.com/applications/argocd/pg-main',
+                    }}
+                    availableActions={['restart_service']}
+                />
+            </MemoryRouter>
+        );
+        expect(document.getElementById('platform-service-actions-btn')).not.toBeInTheDocument();
+    });
+});

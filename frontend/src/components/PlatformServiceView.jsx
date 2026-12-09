@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useOutletContext } from 'react-router-dom';
-import { Terminal, Zap, Loader2, Activity, Clock, Copy, Check, AlertTriangle, RefreshCw } from 'lucide-react';
+import { Terminal, Zap, Loader2, Activity, Clock, Copy, Check, AlertTriangle, RefreshCw, ExternalLink } from 'lucide-react';
 import { cn } from '../utils/cn';
 import { useNotification } from '../providers/NotificationProvider';
 import { useResourcePermissions } from '../hooks/usePermissions';
@@ -95,11 +95,19 @@ const PlatformServiceView = ({
         platformState?.status !== 'decommissioning' &&
         (isOutdated || isSyncing)
     );
-    const hasActionsDrawer = Boolean(
-        canExecute &&
-        availableActions.length > 0 &&
+    const argocdUrl = platformState?.argocd_url;
+    const canOpenArgoCd = Boolean(
+        argocdUrl &&
+        platformState?.active &&
         platformState?.status !== 'decommissioning'
     );
+    const hasExecuteActions = Boolean(
+        canExecute &&
+        availableActions.length > 0 &&
+        platformState?.active &&
+        platformState?.status !== 'decommissioning'
+    );
+    const hasActionsDrawer = hasExecuteActions || canOpenArgoCd;
 
     const handleSyncConfig = async () => {
         if (!onToggleActive || isSyncing) return;
@@ -201,17 +209,20 @@ const PlatformServiceView = ({
                                 <Drawer
                                     darkMode={darkMode}
                                     trigger={({ isOpen }) => (
-                                        <button className={cn(
-                                            "dxc-btn-secondary px-4 py-2 text-sm flex items-center gap-2",
-                                            isOpen && "bg-slate-100 dark:bg-slate-800"
-                                        )}>
+                                        <button
+                                            id="platform-service-actions-btn"
+                                            className={cn(
+                                                "dxc-btn-secondary px-4 py-2 text-sm flex items-center gap-2",
+                                                isOpen && "bg-slate-100 dark:bg-slate-800"
+                                            )}
+                                        >
                                             <Zap size={15} className="text-blue-500" />
                                             <span>Actions</span>
                                         </button>
                                     )}
                                 >
                                     <div className="flex flex-col min-w-[200px]">
-                                        {availableActions.map(action => (
+                                        {hasExecuteActions && availableActions.map(action => (
                                             <button
                                                 key={action}
                                                 onClick={() => handleActionClick(action)}
@@ -226,6 +237,18 @@ const PlatformServiceView = ({
                                                 )}
                                             </button>
                                         ))}
+                                        {canOpenArgoCd && (
+                                            <a
+                                                id="platform-service-argocd-link"
+                                                href={argocdUrl}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="w-full text-left px-4 py-3 text-sm font-medium hover:bg-slate-100/50 dark:hover:bg-slate-800/50 transition-all flex items-center justify-between group first:rounded-t-lg last:rounded-b-lg border-b last:border-b-0 border-slate-100 dark:border-slate-800/50"
+                                            >
+                                                <span className="text-slate-700 dark:text-slate-300 group-hover:text-blue-500">Open in ArgoCD</span>
+                                                <ExternalLink size={14} className="text-slate-400 group-hover:text-blue-500 opacity-60 group-hover:opacity-100 transition-all" />
+                                            </a>
+                                        )}
                                     </div>
                                 </Drawer>
                             )}
