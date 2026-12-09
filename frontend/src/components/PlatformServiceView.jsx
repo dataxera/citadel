@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useOutletContext } from 'react-router-dom';
-import { Terminal, Zap, Loader2, Activity, Clock, Copy, Check } from 'lucide-react';
+import { Terminal, Zap, Loader2, Activity, Clock, Copy, Check, AlertTriangle, RefreshCw } from 'lucide-react';
 import { cn } from '../utils/cn';
 import { useNotification } from '../providers/NotificationProvider';
 import { useResourcePermissions } from '../hooks/usePermissions';
@@ -68,6 +68,7 @@ const PlatformServiceView = ({
     const [copied, setCopied] = useState(false);
     const [fetchedActions, setFetchedActions] = useState([]);
     const [internalExecutingAction, setInternalExecutingAction] = useState(null);
+    const [isSyncing, setIsSyncing] = useState(false);
     const { showSuccess, showError } = useNotification();
 
     const platformId = selectedPlatformId ?? selectedPlatform?.id;
@@ -86,6 +87,28 @@ const PlatformServiceView = ({
 
     const availableActions = availableActionsProp ?? fetchedActions;
     const isExecutingAction = isExecutingActionProp !== undefined ? isExecutingActionProp : internalExecutingAction;
+    const isOutdated = platformState?.status === 'outdated';
+    const canSync = Boolean(
+        canExecute &&
+        onToggleActive &&
+        platformState?.active &&
+        platformState?.status !== 'decommissioning'
+    );
+    const hasActionsDrawer = Boolean(
+        canExecute &&
+        availableActions.length > 0 &&
+        platformState?.status !== 'decommissioning'
+    );
+
+    const handleSyncConfig = async () => {
+        if (!onToggleActive || isSyncing) return;
+        setIsSyncing(true);
+        try {
+            await onToggleActive();
+        } finally {
+            setIsSyncing(false);
+        }
+    };
 
     const handleActionClick = async (actionName) => {
         if (onExecuteActionProp) {
@@ -154,40 +177,95 @@ const PlatformServiceView = ({
                     </>
                 }
                 extraActions={
-                    canExecute && availableActions.length > 0 && platformState?.status !== 'decommissioning' ? (
-                        <Drawer
-                            darkMode={darkMode}
-                            trigger={({ isOpen }) => (
-                                <button className={cn(
-                                    "dxc-btn-secondary px-4 py-2 text-sm flex items-center gap-2",
-                                    isOpen && "bg-slate-100 dark:bg-slate-800"
-                                )}>
-                                    <Zap size={15} className="text-blue-500" />
-                                    <span>Actions</span>
+                    (canSync || hasActionsDrawer) ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                            {canSync && (
+                                <button
+                                    id="platform-service-sync-btn"
+                                    type="button"
+                                    onClick={handleSyncConfig}
+                                    disabled={isSyncing}
+                                    className={cn(
+                                        "px-4 py-2 text-sm flex items-center gap-2 disabled:opacity-60",
+                                        isOutdated
+                                            ? "bg-amber-500 hover:bg-amber-600 text-white font-bold rounded-xl shadow-lg shadow-amber-500/25 transition-all"
+                                            : "dxc-btn-secondary"
+                                    )}
+                                >
+                                    <RefreshCw size={15} className={isSyncing ? 'animate-spin' : ''} />
+                                    <span>{isSyncing ? 'Syncing...' : 'Sync Config'}</span>
                                 </button>
                             )}
-                        >
-                            <div className="flex flex-col min-w-[200px]">
-                                {availableActions.map(action => (
-                                    <button
-                                        key={action}
-                                        onClick={() => handleActionClick(action)}
-                                        disabled={isExecutingAction === action}
-                                        className="w-full text-left px-4 py-3 text-sm font-medium hover:bg-slate-100/50 dark:hover:bg-slate-800/50 transition-all flex items-center justify-between group first:rounded-t-lg last:rounded-b-lg border-b last:border-b-0 border-slate-100 dark:border-slate-800/50"
-                                    >
-                                        <span className="text-slate-700 dark:text-slate-300 group-hover:text-blue-500">{formatActionLabel(action)}</span>
-                                        {isExecutingAction === action ? (
-                                            <Loader2 size={14} className="animate-spin text-blue-500" />
-                                        ) : (
-                                            <Zap size={14} className="text-slate-400 group-hover:text-blue-500 opacity-60 group-hover:opacity-100 transition-all" />
-                                        )}
-                                    </button>
-                                ))}
-                            </div>
-                        </Drawer>
+                            {hasActionsDrawer && (
+                                <Drawer
+                                    darkMode={darkMode}
+                                    trigger={({ isOpen }) => (
+                                        <button className={cn(
+                                            "dxc-btn-secondary px-4 py-2 text-sm flex items-center gap-2",
+                                            isOpen && "bg-slate-100 dark:bg-slate-800"
+                                        )}>
+                                            <Zap size={15} className="text-blue-500" />
+                                            <span>Actions</span>
+                                        </button>
+                                    )}
+                                >
+                                    <div className="flex flex-col min-w-[200px]">
+                                        {availableActions.map(action => (
+                                            <button
+                                                key={action}
+                                                onClick={() => handleActionClick(action)}
+                                                disabled={isExecutingAction === action}
+                                                className="w-full text-left px-4 py-3 text-sm font-medium hover:bg-slate-100/50 dark:hover:bg-slate-800/50 transition-all flex items-center justify-between group first:rounded-t-lg last:rounded-b-lg border-b last:border-b-0 border-slate-100 dark:border-slate-800/50"
+                                            >
+                                                <span className="text-slate-700 dark:text-slate-300 group-hover:text-blue-500">{formatActionLabel(action)}</span>
+                                                {isExecutingAction === action ? (
+                                                    <Loader2 size={14} className="animate-spin text-blue-500" />
+                                                ) : (
+                                                    <Zap size={14} className="text-slate-400 group-hover:text-blue-500 opacity-60 group-hover:opacity-100 transition-all" />
+                                                )}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </Drawer>
+                            )}
+                        </div>
                     ) : null
                 }
             />
+
+            {isOutdated && (
+                <div
+                    id="platform-service-drift-alert"
+                    role="alert"
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-200 animate-in fade-in duration-300"
+                >
+                    <div className="flex items-start sm:items-center gap-4">
+                        <div className="p-2.5 rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-400 shrink-0">
+                            <AlertTriangle size={22} />
+                        </div>
+                        <div>
+                            <h4 className="text-sm font-bold uppercase tracking-wide text-amber-800 dark:text-amber-300">
+                                Configuration Out of Sync
+                            </h4>
+                            <p className="text-sm text-amber-700 dark:text-amber-200/80 mt-0.5">
+                                The live deployment on Kubernetes has drifted from the expected configuration or stack version. Sync to apply the latest configuration.
+                            </p>
+                        </div>
+                    </div>
+                    {canSync && (
+                        <button
+                            id="alert-platform-service-sync-btn"
+                            type="button"
+                            onClick={handleSyncConfig}
+                            disabled={isSyncing}
+                            className="bg-amber-500 hover:bg-amber-600 text-white font-bold px-5 py-2.5 rounded-xl text-xs flex items-center gap-2 shrink-0 shadow-md shadow-amber-500/20 transition-all disabled:opacity-60"
+                        >
+                            <RefreshCw size={14} className={isSyncing ? 'animate-spin' : ''} />
+                            <span>{isSyncing ? 'Syncing...' : 'Sync Config'}</span>
+                        </button>
+                    )}
+                </div>
+            )}
 
             <ServiceViewTabs
                 darkMode={darkMode}
