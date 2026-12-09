@@ -12,19 +12,97 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.3.8-alpha] - Unreleased
 
-## [0.3.7-alpha] - Unreleased
+## [0.3.7] - 2026-12-09
 
-## [0.3.6-alpha] - Unreleased
+### Added
+- OOM-safe resource defaults, JVM/engine memory tunables, and per-component fieldsets across Airflow, Doris, Hive Metastore, Kafka, NiFi, PostgreSQL, Superset, and Trino.
+- Separate CPU and memory configuration for Superset web, worker, and scheduler components (including blueprint resource allocation tables).
+- Per-component resource configuration, web/worker replica scaling, and worker storage options for Airflow.
+- Operator conflict detection to block Kubernetes cluster integration sync when conflicting or newer operators are already installed.
+- **Sync Config** button and out-of-sync alert on `PlatformServiceView`.
+- **Open in ArgoCD** link in the platform service actions menu.
+- System update alerts in the sidebar and Fleet Overview.
 
-## [0.3.5-alpha] - Unreleased
+### Changed
+- Removed `cert-manager` dependency from `scripts/install.sh` and defaulted to HTTP NodePort.
 
-## [0.3.4-alpha] - Unreleased
+### Fixed
+- Only display sync buttons on service views when a sync is needed or in progress.
+- Report `Terminating` state for pods with a `deletion_timestamp` in platform service overview.
+- Schedule hourly non-retriable system update check and filter for newer releases.
 
-## [0.3.3-alpha] - Unreleased
+## [0.3.6] - 2026-12-08
 
-## [0.3.2-alpha] - Unreleased
+### Changed
+- Use a standard PostgreSQL `StatefulSet` instead of CloudNativePG in the Citadel Helm chart and `scripts/install.sh`.
 
-## [0.3.1-alpha] - Unreleased
+## [0.3.5] - 2026-12-08
+
+### Added
+- Composite S3 location widget for PostgreSQL backup configuration and Hive Metastore (with backend-driven scheme).
+
+### Changed
+- Converted resource create forms from modals to dedicated `/new` pages.
+- Converted configuration edit modals to tabbed Overview & Configuration pages.
+- Upgraded Apache Doris FE/BE images to `4.1.5`.
+
+### Fixed
+- Styled disabled S3 toolbar buttons properly in dark mode.
+
+## [0.3.4] - 2026-12-08
+
+### Fixed
+- Passed `BearerToken` `auth_settings` in `proxy_json_get` for Kubernetes metrics requests.
+
+## [0.3.3] - 2026-12-08
+
+### Added
+- Direct and in-cluster `citadel-probe` support for all database engines.
+- Displayed version in the project integrations overview widget.
+- Added `--image-version` and renamed `--next-version` to `--next-image-version` in `releaser`.
+
+### Changed
+- Required Git repository configuration for the `batch-orchestration` blueprint.
+- Polished quickstart wizard sync alert and resource table alignment.
+
+### Fixed
+- Added authenticated S3 probe support, rejected `403` responses, and displayed a success toaster.
+- Stored explicit `Project.probe_token` and fixed Kubernetes proxy authentication for probes.
+
+## [0.3.2] - 2026-12-08
+
+### Added
+- Added `citadel-0.1.1` stack with ArgoCD `v3.3.19` and locked stacks to compatible Kubernetes versions.
+- Unified test connection controls with in-cluster probe support for S3, Git, Container Registry, and Data Sources.
+
+### Changed
+- Moved stack assignment from `Project` to `K8sCluster` (and fixed poller decommission race).
+- Redesigned Data Platform overview with connection guides and compact service cards.
+- Improved Fleet Overview layout, cluster cards, and KPI strip.
+- Improved login page typography, tagline, and backend auto-reconnect polling.
+- Moved external configs and credentials to the **Integrations** sidebar group, sorted stacks newest-to-oldest, and used `bp-<random>` as the default blueprint resource name prefix.
+
+### Fixed
+- Upgraded cluster and project integrations on version drift and surfaced alerts in Fleet Overview.
+- Triggered cluster sync before project integration sync in the quickstart wizard.
+- Added `P-384` to `backendTLS` `ecdhCurves` in EnvoyProxy configs.
+
+## [0.3.1] - 2026-12-07
+
+### Added
+- Prompted for and configured Cilium LoadBalancer IP pool in `scripts/install.sh` (including checking existing clusters).
+- Required synced Kubernetes cluster integrations on the target project step in the quickstart wizard.
+- Added Tier 2 Playwright and Tier 3 real-Kubernetes E2E lifecycle test harness.
+
+### Changed
+- Defaulted cert-manager certificates to ECDSA P-384 PKCS8.
+- Locked K3s version to `v1.31.2+k3s1` in `scripts/install.sh`.
+
+### Fixed
+- Hardened `scripts/install.sh` for K3s + Cilium: firewalld/ufw rules, Cilium CRD version handling, `operator.replicas=1`, NodePort opening, OpenSSL auto-install, and resumable K3s bootstrap retries.
+- Skipped already-installed integrations during Kubernetes cluster core sync.
+- Resolved user before project scoping in `collect_fleet_overview`.
+- Rejected project deletion before decommission.
 
 ## [0.2.7-alpha] - Unreleased
 
