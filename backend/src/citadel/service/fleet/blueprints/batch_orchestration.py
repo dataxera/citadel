@@ -13,13 +13,13 @@ BATCH_ORCHESTRATION = BlueprintDefinition(
     estimated_resources={
         "dev": BlueprintResourceEstimate(
             cpu="1.75–7 vCPU",
-            ram="6.5–13 GiB",
+            ram="8–16 GiB",
             summary="Dedicated PostgreSQL (1 instance, 10Gi) + Apache Airflow (3 pods)",
         ),
         "standard": BlueprintResourceEstimate(
-            cpu="4.5–18 vCPU",
-            ram="15–30 GiB",
-            summary="HA PostgreSQL (3 instances, 150Gi total) + scaled Apache Airflow (3 pods)",
+            cpu="6.5–26 vCPU",
+            ram="32–60 GiB",
+            summary="HA PostgreSQL (3 instances, 150Gi total) + scaled Apache Airflow (5 pods)",
         ),
     },
     steps=[

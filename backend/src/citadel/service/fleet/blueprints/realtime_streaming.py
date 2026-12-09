@@ -12,12 +12,12 @@ REALTIME_STREAMING = BlueprintDefinition(
     estimated_resources={
         "dev": BlueprintResourceEstimate(
             cpu="0.75–3 vCPU",
-            ram="3–6 GiB",
+            ram="4–8 GiB",
             summary="Kafka (1 broker, 20Gi) + NiFi (1 node, 20Gi)",
         ),
         "standard": BlueprintResourceEstimate(
             cpu="3.5–14 vCPU",
-            ram="14–28 GiB",
+            ram="20–36 GiB",
             summary="Kafka (3 brokers, 300Gi) + NiFi (2 nodes, 200Gi)",
         ),
     },

@@ -12,12 +12,12 @@ MANAGED_POSTGRESQL = BlueprintDefinition(
     estimated_resources={
         "dev": BlueprintResourceEstimate(
             cpu="0.5–2 vCPU",
-            ram="1–2 GiB",
+            ram="2–4 GiB",
             summary="1 PostgreSQL instance (10Gi storage)",
         ),
         "standard": BlueprintResourceEstimate(
             cpu="3–12 vCPU",
-            ram="6–12 GiB",
+            ram="8–16 GiB",
             summary="3 PostgreSQL instances HA (50Gi per instance, 150Gi total)",
         ),
     },

@@ -12,14 +12,14 @@ DATA_ENGINEERING = BlueprintDefinition(
     requires_git_repo=True,
     estimated_resources={
         "dev": BlueprintResourceEstimate(
-            cpu="4.5–16 vCPU",
-            ram="14–28 GiB",
-            summary="Airflow (3 pods) + Doris (1 FE + 1 BE) + Superset (2 pods) + dedicated PostgreSQLs (60Gi total)",
+            cpu="4.75–17 vCPU",
+            ram="20–36 GiB",
+            summary="Airflow (3 pods) + Doris (1 FE + 1 BE) + Superset (3 pods) + dedicated PostgreSQLs (60Gi total)",
         ),
         "standard": BlueprintResourceEstimate(
-            cpu="17–46 vCPU",
-            ram="40–80 GiB",
-            summary="Scaled Airflow (3 pods) + Doris (3 FE + 3 BE) + Superset (2 pods) + HA PostgreSQLs (870Gi total)",
+            cpu="19.25–55 vCPU",
+            ram="64–124 GiB",
+            summary="Scaled Airflow (5 pods) + Doris (3 FE + 3 BE) + Superset (3 pods) + HA PostgreSQLs (870Gi total)",
         ),
     },
     steps=[

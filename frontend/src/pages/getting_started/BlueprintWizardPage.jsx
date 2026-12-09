@@ -13,9 +13,9 @@ import {
     CheckCircle2,
     Cpu,
     ExternalLink,
-    HardDrive,
     Layers,
     Loader2,
+    MemoryStick,
     Rocket,
     Search,
     Sparkles,
@@ -767,7 +767,7 @@ const BlueprintWizardPage = () => {
                                                             <Cpu size={14} /> {est.cpu}
                                                         </span>
                                                         <span className="flex items-center gap-1.5">
-                                                            <HardDrive size={14} /> {est.ram}
+                                                            <MemoryStick size={14} /> {est.ram}
                                                         </span>
                                                     </div>
                                                 )}

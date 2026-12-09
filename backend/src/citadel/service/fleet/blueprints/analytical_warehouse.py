@@ -11,13 +11,13 @@ ANALYTICAL_WAREHOUSE = BlueprintDefinition(
     recommended=False,
     estimated_resources={
         "dev": BlueprintResourceEstimate(
-            cpu="2.75–9 vCPU",
-            ram="7.5–15 GiB",
+            cpu="3–10 vCPU",
+            ram="12–20 GiB",
             summary="Doris (1 FE + 1 BE), PostgreSQL & Superset (50Gi total)",
         ),
         "standard": BlueprintResourceEstimate(
-            cpu="12.5–28 vCPU",
-            ram="25–50 GiB",
+            cpu="12.75–29 vCPU",
+            ram="32–64 GiB",
             summary="Doris (3 FE + 3 BE), HA PostgreSQL & Superset (720Gi total)",
         ),
     },

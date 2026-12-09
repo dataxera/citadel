@@ -12,14 +12,14 @@ SQL_LAKEHOUSE = BlueprintDefinition(
     requires_s3_storage=True,
     estimated_resources={
         "dev": BlueprintResourceEstimate(
-            cpu="2.75–11 vCPU",
-            ram="9–18 GiB",
-            summary="5 services (dedicated PG 10Gi each, HMS, Trino coord+1 worker, Superset 2 pods)",
+            cpu="3–12 vCPU",
+            ram="12–24 GiB",
+            summary="5 services (dedicated PG 10Gi each, HMS, Trino coord+1 worker, Superset 3 pods)",
         ),
         "standard": BlueprintResourceEstimate(
-            cpu="9–32 vCPU",
-            ram="26–52 GiB",
-            summary="5 services (HA PostgreSQLs 120Gi total, 2x HMS, Trino coord+2 workers, Superset 2 pods)",
+            cpu="9.25–33 vCPU",
+            ram="36–68 GiB",
+            summary="5 services (HA PostgreSQLs 120Gi total, 2x HMS, Trino coord+2 workers, Superset 3 pods)",
         ),
     },
     steps=[
