@@ -266,12 +266,16 @@ spec:
                 key: AIRFLOW_CONN_SMTP_DEFAULT
           {% endif %}
 
-        {% if s3_enabled %}
         config:
+          core:
+            parallelism: "{{ parallelism }}"
+          celery:
+            worker_concurrency: "{{ worker_concurrency }}"
+          {% if s3_enabled %}
           logging:
             remote_logging: "True"
             remote_base_log_folder: "s3://{{ logs_s3_bucket }}/logs/{{ name }}"
-        {% endif %}
+          {% endif %}
 
         {% if dags_git_sync_enabled %}
         dags:

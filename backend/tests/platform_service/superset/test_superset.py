@@ -31,16 +31,18 @@ def mock_service_dependencies():
 
 
 def test_superset_resource_defaults():
-    """Test default values for Superset per-component resource limits."""
+    """Test default values for Superset per-component resource limits and worker tuning."""
     model = SupersetPlatform(name="test-superset", title="Test Superset", project_id=1, platform_pgsql_id=1)
     assert model.web_cpu_request == 0.5
     assert model.web_cpu_limit == 2.0
     assert model.web_mem_request == 2.0
     assert model.web_mem_limit == 4.0
-    assert model.worker_cpu_request == 0.5
-    assert model.worker_cpu_limit == 2.0
-    assert model.worker_mem_request == 2.0
-    assert model.worker_mem_limit == 4.0
+    assert model.worker_cpu_request == 1.0
+    assert model.worker_cpu_limit == 3.0
+    assert model.worker_mem_request == 4.0
+    assert model.worker_mem_limit == 8.0
+    assert model.worker_concurrency == 2
+    assert model.worker_max_tasks_per_child == 100
     assert model.scheduler_cpu_request == 0.25
     assert model.scheduler_cpu_limit == 1.0
     assert model.scheduler_mem_request == 0.5

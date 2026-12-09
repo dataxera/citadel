@@ -23,12 +23,16 @@ def mock_service_dependencies():
 
 
 def test_hms_resource_defaults():
-    """Test default values for HMS resource limits"""
+    """Test default values for HMS resource limits and JVM tuning."""
     model = HiveMetastorePlatform(name="test-hms", title="Test HMS", project_id=1, database_id=10, s3_storage_id=100)
-    assert model.cpu_request == 0.5
-    assert model.cpu_limit == 1.0
-    assert model.mem_request == 1.0
-    assert model.mem_limit == 2.0
+    assert model.cpu_request == 1.0
+    assert model.cpu_limit == 2.0
+    assert model.mem_request == 3.0
+    assert model.mem_limit == 3.0
+    assert model.jvm_xms_gb == 2.0
+    assert model.jvm_xmx_gb == 2.0
+    assert model.jvm_max_metaspace_mb == 512
+    assert "-XX:+UseG1GC" in model.jvm_extra_opts
 
 
 
@@ -87,6 +91,38 @@ def test_hms_validation():
             }
         )
     assert "s3_storage_id" in str(excinfo.value)
+
+    # Invalid JVM: Xms > Xmx
+    with pytest.raises(ValidationError) as excinfo:
+        HiveMetastorePlatform.model_validate(
+            {
+                "name": "test-hms",
+                "title": "Test HMS",
+                "project_id": 1,
+                "database_id": 10,
+                "s3_storage_id": 100,
+                "jvm_xms_gb": 2.5,
+                "jvm_xmx_gb": 2.0,
+            }
+        )
+    assert "JVM Xms cannot be greater than JVM Xmx" in str(excinfo.value)
+
+    # Invalid JVM: Xmx + Metaspace > mem_limit
+    with pytest.raises(ValidationError) as excinfo:
+        HiveMetastorePlatform.model_validate(
+            {
+                "name": "test-hms",
+                "title": "Test HMS",
+                "project_id": 1,
+                "database_id": 10,
+                "s3_storage_id": 100,
+                "mem_request": 3.0,
+                "mem_limit": 3.0,
+                "jvm_xmx_gb": 3.0,
+                "jvm_max_metaspace_mb": 512,
+            }
+        )
+    assert "exceed memory limit" in str(excinfo.value)
 
 
 @pytest.mark.asyncio

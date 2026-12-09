@@ -4,7 +4,7 @@
 from sqlmodel import Field
 from citadel.platform_service.base import PlatformBase, PlatformStateBase
 from pydantic import model_validator
-from typing import Optional
+from typing import Any, Optional
 
 
 class HiveMetastorePlatform(PlatformBase, table=True):
@@ -13,10 +13,16 @@ class HiveMetastorePlatform(PlatformBase, table=True):
     replica_count: int = Field(default=1)
 
     # Resource configuration
-    cpu_request: float = Field(default=0.5)
-    cpu_limit: float = Field(default=1.0)
-    mem_request: float = Field(default=1.0)
-    mem_limit: float = Field(default=2.0)
+    cpu_request: float = Field(default=1.0)
+    cpu_limit: float = Field(default=2.0)
+    mem_request: float = Field(default=3.0)
+    mem_limit: float = Field(default=3.0)
+
+    # Java memory tuning
+    jvm_xms_gb: Optional[float] = Field(default=None)
+    jvm_xmx_gb: Optional[float] = Field(default=None)
+    jvm_max_metaspace_mb: int = Field(default=512)
+    jvm_extra_opts: str = Field(default="-XX:+UseG1GC -XX:+UseContainerSupport")
 
     # Database configuration
     database_id: int = Field(foreign_key="dxc_pgsql_platform.id")
@@ -29,6 +35,34 @@ class HiveMetastorePlatform(PlatformBase, table=True):
 
     warehouse_dir: str = Field(default="s3a://metastore/warehouse/")
 
+    @staticmethod
+    def _compute_memory_defaults(data: dict[str, Any]) -> dict[str, Any]:
+        """Compute default JVM heap sizes from mem_limit."""
+        mem_limit = float(data.get("mem_limit") or 3.0)
+        metaspace_mb = int(data.get("jvm_max_metaspace_mb") or 512)
+        metaspace_gb = metaspace_mb / 1024.0
+        out: dict[str, Any] = {}
+        xmx = data.get("jvm_xmx_gb")
+        if xmx is None:
+            xmx = max(0.25, round((mem_limit - metaspace_gb) * 0.8, 2))
+            out["jvm_xmx_gb"] = xmx
+        if data.get("jvm_xms_gb") is None:
+            out["jvm_xms_gb"] = xmx
+        return out
+
+    def __init__(self, **data: Any) -> None:
+        super().__init__(**data)
+        for k, v in self._compute_memory_defaults(self.model_dump()).items():
+            setattr(self, k, v)
+
+    @model_validator(mode="before")
+    @classmethod
+    def populate_jvm_defaults(cls, data: Any) -> Any:
+        """Auto-calculate JVM heap defaults from mem_limit when omitted."""
+        if isinstance(data, dict):
+            data.update(cls._compute_memory_defaults(data))
+        return data
+
     @model_validator(mode="after")
     def validate_resource_limits(self) -> "HiveMetastorePlatform":
         """Validates resource requests do not exceed limits."""
@@ -36,6 +70,17 @@ class HiveMetastorePlatform(PlatformBase, table=True):
             raise ValueError("CPU request cannot be greater than CPU limit")
         if self.mem_request > self.mem_limit:
             raise ValueError("Memory request cannot be greater than Memory limit")
+        if self.jvm_max_metaspace_mb < 64:
+            raise ValueError("JVM MaxMetaspaceSize must be at least 64 MB")
+        metaspace_gb = self.jvm_max_metaspace_mb / 1024.0
+        if self.jvm_xms_gb is None or self.jvm_xmx_gb is None or self.jvm_xms_gb <= 0 or self.jvm_xmx_gb <= 0:
+            raise ValueError("JVM Xms and Xmx must be positive")
+        if self.jvm_xms_gb > self.jvm_xmx_gb:
+            raise ValueError("JVM Xms cannot be greater than JVM Xmx")
+        if self.jvm_xmx_gb + metaspace_gb > self.mem_limit:
+            raise ValueError(
+                "JVM max heap (jvm_xmx_gb) + metaspace cannot exceed memory limit"
+            )
         return self
 
 

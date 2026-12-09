@@ -1092,12 +1092,14 @@ def test_airflow_service_widgets_and_fieldsets():
         assert key in widgets, f"Missing widget: {key}"
 
     fieldsets = {fs["id"]: fs["fields"] for fs in AirflowPlatformService.fieldsets()}
-    assert "web_replicas" in fieldsets["resources"]
-    assert "worker_replicas" in fieldsets["resources"]
+    assert "web_replicas" in fieldsets["web_resources"]
+    assert "worker_replicas" in fieldsets["worker_resources"]
+    assert "worker_storage_size" in fieldsets["worker_resources"]
+    assert "worker_concurrency" in fieldsets["worker_resources"]
+    assert "parallelism" in fieldsets["worker_resources"]
     for prefix in ("web", "worker", "scheduler"):
         for suffix in ("cpu_request", "cpu_limit", "mem_request", "mem_limit"):
-            assert f"{prefix}_{suffix}" in fieldsets["resources"]
-    assert "worker_storage_size" in fieldsets["integrations"]
+            assert f"{prefix}_{suffix}" in fieldsets[f"{prefix}_resources"]
 
 
 @pytest.mark.asyncio

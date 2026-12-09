@@ -132,6 +132,35 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
                 "label": "Memory Limit (Gi)",
                 "fieldset": "resources",
             },
+            "pg_shared_buffers": {
+                "order": 14.1,
+                "label": "Shared Buffers",
+                "fieldset": "resources",
+            },
+            "pg_effective_cache_size": {
+                "order": 14.2,
+                "label": "Effective Cache Size",
+                "fieldset": "resources",
+            },
+            "pg_work_mem": {
+                "order": 14.3,
+                "label": "Work Mem",
+                "fieldset": "resources",
+            },
+            "pg_maintenance_work_mem": {
+                "order": 14.4,
+                "label": "Maintenance Work Mem",
+                "fieldset": "resources",
+            },
+            "pg_max_connections": {
+                "order": 14.5,
+                "type": "range",
+                "min": 20,
+                "max": 1000,
+                "step": 10,
+                "label": "Max Connections",
+                "fieldset": "resources",
+            },
             "storage_size": {"order": 15, "fieldset": "storage"},
             "enable_backup": {"order": 16, "type": "boolean", "fieldset": "backup"},
             "backup_schedule": {

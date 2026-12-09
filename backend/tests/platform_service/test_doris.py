@@ -34,16 +34,20 @@ def test_doris_resource_defaults():
     model = DorisPlatform(name="test-doris", title="Test Doris", project_id=1)
     assert model.fe_replicas == 3
     assert model.be_replicas == 3
-    assert model.fe_storage_size == "10Gi"
+    assert model.fe_storage_size == "20Gi"
     assert model.be_storage_size == "50Gi"
-    assert model.fe_cpu_request == 0.5
-    assert model.fe_cpu_limit == 2.0
-    assert model.fe_mem_request == 2.0
-    assert model.fe_mem_limit == 4.0
-    assert model.be_cpu_request == 0.5
-    assert model.be_cpu_limit == 2.0
-    assert model.be_mem_request == 2.0
-    assert model.be_mem_limit == 4.0
+    assert model.fe_cpu_request == 2.0
+    assert model.fe_cpu_limit == 4.0
+    assert model.fe_mem_request == 8.0
+    assert model.fe_mem_limit == 8.0
+    assert model.fe_jvm_xms_gb == 6.0
+    assert model.fe_jvm_xmx_gb == 6.0
+    assert model.be_cpu_request == 4.0
+    assert model.be_cpu_limit == 8.0
+    assert model.be_mem_request == 16.0
+    assert model.be_mem_limit == 16.0
+    assert model.be_mem_limit_pct == 80
+    assert model.be_max_compaction_threads == 4
     assert model.admin_password is not None
     assert len(model.admin_password) >= 16
     assert model.operator_password is not None
@@ -106,6 +110,32 @@ def test_doris_mem_validation():
             }
         )
     assert "BE Memory request cannot be greater than BE Memory limit" in str(excinfo.value)
+
+    # Invalid FE JVM Xmx >= fe_mem_limit
+    with pytest.raises(ValidationError) as excinfo:
+        DorisPlatform.model_validate(
+            {
+                "name": "test-doris",
+                "title": "Test Doris",
+                "project_id": 1,
+                "fe_mem_request": 8.0,
+                "fe_mem_limit": 8.0,
+                "fe_jvm_xmx_gb": 8.0,
+            }
+        )
+    assert "FE JVM max heap" in str(excinfo.value)
+
+    # Invalid BE mem_limit_pct out of range
+    with pytest.raises(ValidationError) as excinfo:
+        DorisPlatform.model_validate(
+            {
+                "name": "test-doris",
+                "title": "Test Doris",
+                "project_id": 1,
+                "be_mem_limit_pct": 95,
+            }
+        )
+    assert "be_mem_limit_pct" in str(excinfo.value)
 
 
 def test_doris_replica_count_validation():

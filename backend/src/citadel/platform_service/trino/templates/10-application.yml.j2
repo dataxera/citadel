@@ -55,6 +55,10 @@ spec:
           - http-server.https.keystore.key=changeit
           - http-server.https.truststore.path=/etc/trino/tls/truststore.jks
           - http-server.https.truststore.key=changeit
+          - query.max-memory={{ query_max_memory }}
+          - query.max-memory-per-node={{ query_max_memory_per_node }}
+          - memory.heap-headroom-per-node={{ memory_heap_headroom_per_node }}
+          - node-scheduler.include-coordinator={{ 'true' if include_coordinator else 'false' }}
         initContainers:
           coordinator:
             {{ trusted_cert_init_container | indent(12) }}
@@ -76,6 +80,13 @@ spec:
             {% endif %}
 
         coordinator:
+          resources:
+            requests:
+              cpu: "{{ coordinator_cpu_request }}"
+              memory: "{{ coordinator_mem_request }}Gi"
+            limits:
+              cpu: "{{ coordinator_cpu_limit }}"
+              memory: "{{ coordinator_mem_limit }}Gi"
           {% if affinity_yaml %}
           affinity:
             {{ affinity_yaml | indent(12) }}
@@ -87,6 +98,11 @@ spec:
               name: https
               protocol: TCP
           additionalJVMConfig:
+            - "-Xms{{ (coordinator_jvm_xms_gb * 1024) | int }}m"
+            - "-Xmx{{ (coordinator_jvm_xmx_gb * 1024) | int }}m"
+            {% for opt in jvm_extra_opts.split() %}
+            - "{{ opt }}"
+            {% endfor %}
             - "-Dlog.enable-console=true"
             - "-Djavax.net.ssl.trustStore=/etc/trino/tls/truststore.jks"
             - "-Djavax.net.ssl.trustStorePassword=changeit"
@@ -216,11 +232,23 @@ spec:
             {% endif %}
 
         worker:
+          resources:
+            requests:
+              cpu: "{{ cpu_request }}"
+              memory: "{{ mem_request }}Gi"
+            limits:
+              cpu: "{{ cpu_limit }}"
+              memory: "{{ mem_limit }}Gi"
           {% if affinity_yaml %}
           affinity:
             {{ affinity_yaml | indent(12) }}
           {% endif %}
           additionalJVMConfig:
+            - "-Xms{{ (worker_jvm_xms_gb * 1024) | int }}m"
+            - "-Xmx{{ (worker_jvm_xmx_gb * 1024) | int }}m"
+            {% for opt in jvm_extra_opts.split() %}
+            - "{{ opt }}"
+            {% endfor %}
             - "-Dlog.enable-console=true"
             - "-Djavax.net.ssl.trustStore=/etc/trino/tls/truststore.jks"
             - "-Djavax.net.ssl.trustStorePassword=changeit"

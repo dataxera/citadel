@@ -66,7 +66,7 @@ def test_pgsql_platform_crud(client: TestClient, test_project):
     model_id = resp.json()["data"]["id"]
     assert resp.json()["data"]["s3_storage_id"] == s3_id
     assert resp.json()["data"]["instances"] == 3
-    assert resp.json()["data"]["storage_size"] == "1Gi"
+    assert resp.json()["data"]["storage_size"] == "5Gi"
 
     # 3. Apply
     with patch("kubernetes.config.new_client_from_config") as mock_new_client, patch(

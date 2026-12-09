@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPLv3+
 
 import secrets
-from typing import Optional
+from typing import Any, Optional
 from pydantic import field_validator, model_validator
 from sqlmodel import Field
 from citadel.platform_service.base import PlatformBase, PlatformStateBase
@@ -14,20 +14,25 @@ class DorisPlatform(PlatformBase, table=True):
 
     fe_replicas: int = Field(default=3)
     be_replicas: int = Field(default=3)
-    fe_storage_size: str = Field(default="10Gi")
+    fe_storage_size: str = Field(default="20Gi")
     be_storage_size: str = Field(default="50Gi")
 
-    # Frontend (FE) resource configuration
-    fe_cpu_request: float = Field(default=0.5)
-    fe_cpu_limit: float = Field(default=2.0)
-    fe_mem_request: float = Field(default=2.0)
-    fe_mem_limit: float = Field(default=4.0)
+    # Frontend (FE - Java) resource configuration
+    fe_cpu_request: float = Field(default=2.0)
+    fe_cpu_limit: float = Field(default=4.0)
+    fe_mem_request: float = Field(default=8.0)
+    fe_mem_limit: float = Field(default=8.0)
+    fe_jvm_xms_gb: Optional[float] = Field(default=None)
+    fe_jvm_xmx_gb: Optional[float] = Field(default=None)
+    fe_jvm_extra_opts: str = Field(default="-XX:+UseG1GC")
 
-    # Backend (BE) resource configuration
-    be_cpu_request: float = Field(default=0.5)
-    be_cpu_limit: float = Field(default=2.0)
-    be_mem_request: float = Field(default=2.0)
-    be_mem_limit: float = Field(default=4.0)
+    # Backend (BE - C++) resource configuration
+    be_cpu_request: float = Field(default=4.0)
+    be_cpu_limit: float = Field(default=8.0)
+    be_mem_request: float = Field(default=16.0)
+    be_mem_limit: float = Field(default=16.0)
+    be_mem_limit_pct: int = Field(default=80)
+    be_max_compaction_threads: int = Field(default=4)
 
     # Authentication credentials
     admin_password: str = Field(default_factory=lambda: secrets.token_urlsafe(16))
@@ -49,6 +54,32 @@ class DorisPlatform(PlatformBase, table=True):
             raise ValueError("BE replicas must be at least 1")
         return v
 
+    @staticmethod
+    def _compute_memory_defaults(data: dict[str, Any]) -> dict[str, Any]:
+        """Compute default FE JVM heap sizes from fe_mem_limit."""
+        fe_mem_limit = float(data.get("fe_mem_limit") or 8.0)
+        out: dict[str, Any] = {}
+        xmx = data.get("fe_jvm_xmx_gb")
+        if xmx is None:
+            xmx = max(0.5, round(fe_mem_limit * 0.75, 2))
+            out["fe_jvm_xmx_gb"] = xmx
+        if data.get("fe_jvm_xms_gb") is None:
+            out["fe_jvm_xms_gb"] = xmx
+        return out
+
+    def __init__(self, **data: Any) -> None:
+        super().__init__(**data)
+        for k, v in self._compute_memory_defaults(self.model_dump()).items():
+            setattr(self, k, v)
+
+    @model_validator(mode="before")
+    @classmethod
+    def populate_jvm_defaults(cls, data: Any) -> Any:
+        """Auto-calculate FE JVM heap defaults from fe_mem_limit when omitted."""
+        if isinstance(data, dict):
+            data.update(cls._compute_memory_defaults(data))
+        return data
+
     @model_validator(mode="after")
     def validate_resource_limits(self) -> "DorisPlatform":
         """Validates that resource requests do not exceed resource limits for FE and BE."""
@@ -60,6 +91,16 @@ class DorisPlatform(PlatformBase, table=True):
             raise ValueError("BE CPU request cannot be greater than BE CPU limit")
         if self.be_mem_request > self.be_mem_limit:
             raise ValueError("BE Memory request cannot be greater than BE Memory limit")
+        if self.fe_jvm_xms_gb is None or self.fe_jvm_xmx_gb is None or self.fe_jvm_xms_gb <= 0 or self.fe_jvm_xmx_gb <= 0:
+            raise ValueError("FE JVM Xms and Xmx must be positive")
+        if self.fe_jvm_xms_gb > self.fe_jvm_xmx_gb:
+            raise ValueError("FE JVM Xms cannot be greater than FE JVM Xmx")
+        if self.fe_jvm_xmx_gb >= self.fe_mem_limit:
+            raise ValueError("FE JVM max heap (fe_jvm_xmx_gb) must be less than FE memory limit")
+        if not (50 <= self.be_mem_limit_pct <= 90):
+            raise ValueError("be_mem_limit_pct must be between 50 and 90")
+        if self.be_max_compaction_threads < 1:
+            raise ValueError("be_max_compaction_threads must be at least 1")
         return self
 
 

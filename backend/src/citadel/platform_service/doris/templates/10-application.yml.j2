@@ -45,6 +45,9 @@ spec:
             limits:
               cpu: "{{ fe_cpu_limit }}"
               memory: "{{ fe_mem_limit }}Gi"
+          envVars:
+            - name: JAVA_OPTS
+              value: "-Xms{{ (fe_jvm_xms_gb * 1024) | int }}m -Xmx{{ (fe_jvm_xmx_gb * 1024) | int }}m {{ fe_jvm_extra_opts }}"
           persistentVolumeClaim:
             metaPersistentVolume:
               storage: "{{ fe_storage_size }}"
@@ -69,6 +72,11 @@ spec:
             limits:
               cpu: "{{ be_cpu_limit }}"
               memory: "{{ be_mem_limit }}Gi"
+          envVars:
+            - name: DORIS_BE_MEM_LIMIT
+              value: "{{ be_mem_limit_pct }}%"
+            - name: DORIS_BE_MAX_COMPACTION_THREADS
+              value: "{{ be_max_compaction_threads }}"
           persistentVolumeClaim:
             dataPersistentVolume:
               storage: "{{ be_storage_size }}"

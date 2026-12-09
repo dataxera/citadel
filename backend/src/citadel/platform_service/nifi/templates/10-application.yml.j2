@@ -131,7 +131,9 @@ spec:
               nifi.database.directory=/opt/nifi/nifi-current/data/database_repository
               nifi.flowfile.repository.directory=/opt/nifi/nifi-current/data/flowfile_repository
               nifi.content.repository.directory.default=/opt/nifi/nifi-current/data/content_repository
+              nifi.content.repository.archive.max.usage.percentage={{ content_repo_max_usage_pct }}%
               nifi.provenance.repository.directory.default=/opt/nifi/nifi-current/data/provenance_repository
+              nifi.provenance.repository.max.storage.size={{ provenance_max_storage_size }}
               nifi.state.management.local.provider.directory=/opt/nifi/nifi-current/data/state
               {% if ingress_domain %}
               nifi.web.proxy.host={{ name }}.{{ ingress_domain }}:443
@@ -170,7 +172,13 @@ spec:
           bootstrapProperties:
             overrideConfigs: |
               java.arg.addopens.exodus=--add-opens=java.base/sun.nio.ch=ALL-UNNAMED
-            nifiJvmMemory: "512m"
+              java.arg.2=-Xms{{ (jvm_xms_gb * 1024) | int }}m
+              java.arg.3=-Xmx{{ (jvm_xmx_gb * 1024) | int }}m
+              java.arg.directmem=-XX:MaxDirectMemorySize={{ (jvm_max_direct_memory_gb * 1024) | int }}m
+              {% if jvm_extra_opts %}
+              java.arg.extra={{ jvm_extra_opts }}
+              {% endif %}
+            nifiJvmMemory: "{{ (jvm_xmx_gb * 1024) | int }}m"
 
         {%- if not ldap_enabled %}
         extraManifests:

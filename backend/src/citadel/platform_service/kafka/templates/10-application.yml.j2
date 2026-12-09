@@ -51,13 +51,17 @@ spec:
           repository: "{{ image }}"
           tag: "{{ image_tag }}"
         {% endif %}
-        {% if additional_properties %}
         extraEnvVars:
+          - name: "KAFKA_HEAP_OPTS"
+            value: "-Xms{{ (jvm_xms_gb * 1024) | int }}m -Xmx{{ (jvm_xmx_gb * 1024) | int }}m"
+          - name: "KAFKA_JVM_PERFORMANCE_OPTS"
+            value: "-XX:MaxDirectMemorySize={{ (jvm_max_direct_memory_gb * 1024) | int }}m {{ jvm_extra_opts }}"
+          {% if additional_properties %}
           {% for key, val in additional_properties.items() %}
           - name: "{{ key }}"
             value: "{{ val }}"
           {% endfor %}
-        {% endif %}
+          {% endif %}
   destination:
     server: https://kubernetes.default.svc
     namespace: {{ namespace }}

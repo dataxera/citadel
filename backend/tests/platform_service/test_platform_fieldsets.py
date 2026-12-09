@@ -33,3 +33,21 @@ def test_platform_service_form_fieldsets_cover_all_fields(
         assert not missing, (
             f"{service_cls.__name__} ({suffix}) has unassigned fields: {sorted(missing)}"
         )
+
+
+def test_multi_component_services_group_resources_by_component(client: TestClient):
+    """Verify multi-component services define separate resource fieldsets per component."""
+    expected_tabs = {
+        "AirflowPlatformService": {"web_resources", "worker_resources", "scheduler_resources"},
+        "SupersetPlatformService": {"web_resources", "worker_resources", "scheduler_resources"},
+        "DorisPlatformService": {"fe_resources", "be_resources"},
+        "TrinoPlatformService": {"coordinator_resources", "worker_resources"},
+    }
+    for service_cls in PlatformService._registered_services:
+        name = service_cls.__name__
+        if name not in expected_tabs:
+            continue
+        fs_ids = {fs["id"] for fs in service_cls.fieldsets()}
+        assert expected_tabs[name].issubset(fs_ids), (
+            f"{name} missing component resource tabs: {expected_tabs[name] - fs_ids}"
+        )

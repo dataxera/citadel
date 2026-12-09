@@ -64,10 +64,12 @@ class SupersetPlatform(PlatformBase, table=True):
     web_mem_limit: float = Field(default=4.0)
 
     # Worker (supersetWorker) resource configuration
-    worker_cpu_request: float = Field(default=0.5)
-    worker_cpu_limit: float = Field(default=2.0)
-    worker_mem_request: float = Field(default=2.0)
-    worker_mem_limit: float = Field(default=4.0)
+    worker_cpu_request: float = Field(default=1.0)
+    worker_cpu_limit: float = Field(default=3.0)
+    worker_mem_request: float = Field(default=4.0)
+    worker_mem_limit: float = Field(default=8.0)
+    worker_concurrency: int = Field(default=2)
+    worker_max_tasks_per_child: int = Field(default=100)
 
     # Scheduler (supersetCeleryBeat) resource configuration
     scheduler_cpu_request: float = Field(default=0.25)
@@ -119,6 +121,10 @@ class SupersetPlatform(PlatformBase, table=True):
                 raise ValueError(f"{label} CPU request cannot be greater than {label} CPU limit")
             if mem_req is not None and mem_lim is not None and mem_req > mem_lim:
                 raise ValueError(f"{label} Memory request cannot be greater than {label} Memory limit")
+        if self.worker_concurrency is not None and self.worker_concurrency < 1:
+            raise ValueError("worker_concurrency must be at least 1")
+        if self.worker_max_tasks_per_child is not None and self.worker_max_tasks_per_child < 1:
+            raise ValueError("worker_max_tasks_per_child must be at least 1")
         return self
 
 

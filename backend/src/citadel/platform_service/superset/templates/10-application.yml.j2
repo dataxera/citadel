@@ -103,6 +103,12 @@ spec:
               memory: {{ web_mem_limit }}Gi
 
         supersetWorker:
+          command:
+            - "celery"
+            - "--app=superset.tasks.celery_app:app"
+            - "worker"
+            - "--concurrency={{ worker_concurrency }}"
+            - "--max-tasks-per-child={{ worker_max_tasks_per_child }}"
           resources:
             requests:
               cpu: {{ worker_cpu_request }}

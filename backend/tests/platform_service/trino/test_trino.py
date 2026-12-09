@@ -26,11 +26,25 @@ def mock_service_dependencies():
 
 
 def test_trino_resource_defaults():
-    """Test default values for Trino resource limits"""
+    """Test default values for Trino resource limits and JVM/memory tuning."""
     model = TrinoPlatform(name="test-trino", title="Test Trino", project_id=1)
-    assert model.cpu_limit == 2.0
-    assert model.mem_request == 2.0
-    assert model.mem_limit == 4.0
+    assert model.replica_count == 2
+    assert model.cpu_request == 4.0
+    assert model.cpu_limit == 8.0
+    assert model.mem_request == 16.0
+    assert model.mem_limit == 16.0
+    assert model.worker_jvm_xms_gb == 11.0
+    assert model.worker_jvm_xmx_gb == 11.0
+    assert model.coordinator_cpu_request == 2.0
+    assert model.coordinator_cpu_limit == 4.0
+    assert model.coordinator_mem_request == 8.0
+    assert model.coordinator_mem_limit == 8.0
+    assert model.coordinator_jvm_xms_gb == 6.0
+    assert model.coordinator_jvm_xmx_gb == 6.0
+    assert model.include_coordinator is False
+    assert model.query_max_memory == "16GB"
+    assert model.query_max_memory_per_node == "8GB"
+    assert model.memory_heap_headroom_per_node == "3GB"
     assert model.database_source_ids == []
     assert model.hms_ids == []
 
@@ -81,6 +95,22 @@ def test_trino_validation():
             }
         )
     assert "Memory request cannot be greater than Memory limit" in str(excinfo.value)
+
+    # Invalid Worker JVM: query_max_memory_per_node + headroom > worker_jvm_xmx_gb
+    with pytest.raises(ValidationError) as excinfo:
+        TrinoPlatform.model_validate(
+            {
+                "name": "test-trino",
+                "title": "Test Trino",
+                "project_id": 1,
+                "worker_jvm_xms_gb": 8.0,
+                "worker_jvm_xmx_gb": 8.0,
+                "query_max_memory_per_node": "8GB",
+                "memory_heap_headroom_per_node": "3GB",
+                "hms_ids": [1],
+            }
+        )
+    assert "worker_jvm_xmx_gb" in str(excinfo.value)
 
     # Invalid Catalogs: No catalogs defined
     with pytest.raises(ValidationError) as excinfo:

@@ -23,6 +23,14 @@ spec:
       values: |
         fullnameOverride: {{ name }}
         replicaCount: {{ replica_count }}
+        resources:
+          requests:
+            cpu: "{{ cpu_request }}"
+            memory: "{{ mem_request }}Gi"
+          limits:
+            cpu: "{{ cpu_limit }}"
+            memory: "{{ mem_limit }}Gi"
+        jvmOpts: "-Xms{{ (jvm_xms_gb * 1024) | int }}m -Xmx{{ (jvm_xmx_gb * 1024) | int }}m -XX:MaxMetaspaceSize={{ jvm_max_metaspace_mb }}m {{ jvm_extra_opts }}"
         {% if override_image %}
         image:
           tag: "{{ image.split(':')[-1] if ':' in image else 'latest' }}"

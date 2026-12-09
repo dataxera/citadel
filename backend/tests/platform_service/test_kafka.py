@@ -22,14 +22,18 @@ def mock_service_dependencies():
 
 
 def test_kafka_resource_defaults():
-    """Test default values for Kafka resource limits and replicas."""
+    """Test default values for Kafka resource limits, replicas, and JVM tuning."""
     model = KafkaPlatform(name="test-kafka", title="Test Kafka", project_id=1)
     assert model.replica_count == 3
-    assert model.storage_size == "20Gi"
-    assert model.cpu_request == 0.5
-    assert model.cpu_limit == 1.0
-    assert model.mem_request == 1.0
-    assert model.mem_limit == 2.0
+    assert model.storage_size == "50Gi"
+    assert model.cpu_request == 2.0
+    assert model.cpu_limit == 4.0
+    assert model.mem_request == 8.0
+    assert model.mem_limit == 8.0
+    assert model.jvm_xms_gb == 4.0
+    assert model.jvm_xmx_gb == 4.0
+    assert model.jvm_max_direct_memory_gb == 2.0
+    assert "-XX:+UseG1GC" in model.jvm_extra_opts
     assert model.enable_loadbalancer is False
 
 
@@ -61,6 +65,22 @@ def test_kafka_mem_validation():
             }
         )
     assert "Memory request cannot be greater than Memory limit" in str(excinfo.value)
+
+    # Invalid JVM: heap + direct memory >= mem_limit (no room for page cache)
+    with pytest.raises(ValidationError) as excinfo:
+        KafkaPlatform.model_validate(
+            {
+                "name": "test-kafka",
+                "title": "Test Kafka",
+                "project_id": 1,
+                "mem_request": 8.0,
+                "mem_limit": 8.0,
+                "jvm_xms_gb": 6.0,
+                "jvm_xmx_gb": 6.0,
+                "jvm_max_direct_memory_gb": 2.0,
+            }
+        )
+    assert "page cache" in str(excinfo.value)
 
 
 def test_kafka_replica_count_validation():

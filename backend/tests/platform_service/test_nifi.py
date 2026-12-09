@@ -20,14 +20,19 @@ def mock_service_dependencies():
     return request, session
 
 def test_nifi_resource_defaults():
-    """Test default values for NiFi resource limits and replicas."""
+    """Test default values for NiFi resource limits, replicas, and JVM tuning."""
     model = NifiPlatform(name="test-nifi", title="Test NiFi", project_id=1)
     assert model.replica_count == 1
-    assert model.storage_size == "10Gi"
-    assert model.cpu_request == 0.5
-    assert model.cpu_limit == 2.0
-    assert model.mem_request == 2.0
-    assert model.mem_limit == 4.0
+    assert model.storage_size == "50Gi"
+    assert model.cpu_request == 2.0
+    assert model.cpu_limit == 4.0
+    assert model.mem_request == 8.0
+    assert model.mem_limit == 8.0
+    assert model.jvm_xms_gb == 5.0
+    assert model.jvm_xmx_gb == 5.0
+    assert model.jvm_max_direct_memory_gb == 2.0
+    assert model.content_repo_max_usage_pct == 50
+    assert model.provenance_max_storage_size == "10 GB"
 
 def test_nifi_cpu_validation():
     """Test that CPU request cannot exceed CPU limit."""
@@ -56,6 +61,22 @@ def test_nifi_mem_validation():
             }
         )
     assert "Memory request cannot be greater than Memory limit" in str(excinfo.value)
+
+    # Invalid JVM: heap + direct memory > mem_limit
+    with pytest.raises(ValidationError) as excinfo:
+        NifiPlatform.model_validate(
+            {
+                "name": "test-nifi",
+                "title": "Test NiFi",
+                "project_id": 1,
+                "mem_request": 8.0,
+                "mem_limit": 8.0,
+                "jvm_xms_gb": 7.0,
+                "jvm_xmx_gb": 7.0,
+                "jvm_max_direct_memory_gb": 2.0,
+            }
+        )
+    assert "exceed memory limit" in str(excinfo.value)
 
 @pytest.mark.asyncio
 async def test_nifi_template_vars(mock_service_dependencies):

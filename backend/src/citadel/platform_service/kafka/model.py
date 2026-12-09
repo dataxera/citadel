@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 # SPDX-License-Identifier: AGPLv3+
 
-from typing import Optional
+from typing import Any, Optional
 from sqlmodel import Field
 from sqlalchemy_utils import JSONType
 from pydantic import model_validator
@@ -14,13 +14,21 @@ class KafkaPlatform(PlatformBase, table=True):
     replica_count: int = Field(default=3)
 
     # Storage configuration
-    storage_size: str = Field(default="20Gi")
+    storage_size: str = Field(default="50Gi")
 
     # Resource configuration
-    cpu_request: float = Field(default=0.5)
-    cpu_limit: float = Field(default=1.0)
-    mem_request: float = Field(default=1.0)
-    mem_limit: float = Field(default=2.0)
+    cpu_request: float = Field(default=2.0)
+    cpu_limit: float = Field(default=4.0)
+    mem_request: float = Field(default=8.0)
+    mem_limit: float = Field(default=8.0)
+
+    # Java memory tuning (reserve headroom for OS page cache)
+    jvm_xms_gb: Optional[float] = Field(default=None)
+    jvm_xmx_gb: Optional[float] = Field(default=None)
+    jvm_max_direct_memory_gb: Optional[float] = Field(default=None)
+    jvm_extra_opts: str = Field(
+        default="-XX:+UseG1GC -XX:MaxGCPauseMillis=20 -XX:InitiatingHeapOccupancyPercent=35 -XX:+ExplicitGCInvokesConcurrent"
+    )
 
     enable_loadbalancer: bool = Field(default=False)
 
@@ -30,6 +38,34 @@ class KafkaPlatform(PlatformBase, table=True):
         description="Additional properties for Kafka",
     )
 
+    @staticmethod
+    def _compute_memory_defaults(data: dict[str, Any]) -> dict[str, Any]:
+        """Compute default Kafka JVM heap and direct memory sizes from mem_limit."""
+        mem_limit = float(data.get("mem_limit") or 8.0)
+        out: dict[str, Any] = {}
+        xmx = data.get("jvm_xmx_gb")
+        if xmx is None:
+            xmx = max(0.25, round(mem_limit * 0.5, 2))
+            out["jvm_xmx_gb"] = xmx
+        if data.get("jvm_xms_gb") is None:
+            out["jvm_xms_gb"] = xmx
+        if data.get("jvm_max_direct_memory_gb") is None:
+            out["jvm_max_direct_memory_gb"] = max(0.25, round(mem_limit * 0.25, 2))
+        return out
+
+    def __init__(self, **data: Any) -> None:
+        super().__init__(**data)
+        for k, v in self._compute_memory_defaults(self.model_dump()).items():
+            setattr(self, k, v)
+
+    @model_validator(mode="before")
+    @classmethod
+    def populate_jvm_defaults(cls, data: Any) -> Any:
+        """Auto-calculate Kafka JVM heap and direct memory defaults from mem_limit when omitted."""
+        if isinstance(data, dict):
+            data.update(cls._compute_memory_defaults(data))
+        return data
+
     @model_validator(mode="after")
     def validate_resource_limits(self) -> "KafkaPlatform":
         """Validates resource requests do not exceed limits and replica count is valid."""
@@ -37,6 +73,16 @@ class KafkaPlatform(PlatformBase, table=True):
             raise ValueError("CPU request cannot be greater than CPU limit")
         if self.mem_request > self.mem_limit:
             raise ValueError("Memory request cannot be greater than Memory limit")
+        if self.jvm_xms_gb is None or self.jvm_xmx_gb is None or self.jvm_xms_gb <= 0 or self.jvm_xmx_gb <= 0:
+            raise ValueError("JVM Xms and Xmx must be positive")
+        if self.jvm_xms_gb > self.jvm_xmx_gb:
+            raise ValueError("JVM Xms cannot be greater than JVM Xmx")
+        if self.jvm_max_direct_memory_gb <= 0:
+            raise ValueError("JVM MaxDirectMemorySize must be positive")
+        if self.jvm_xmx_gb + self.jvm_max_direct_memory_gb >= self.mem_limit:
+            raise ValueError(
+                "JVM heap + direct memory must be strictly less than mem_limit to reserve OS page cache"
+            )
         if self.replica_count < 1 or self.replica_count > 9:
             raise ValueError("Replica count must be between 1 and 9")
         return self

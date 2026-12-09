@@ -17,12 +17,18 @@ def mock_service_dependencies():
 
 
 def test_pgsql_resource_defaults():
-    """Test default values for resource limits"""
+    """Test default values for resource limits and 1GB metadata DB tuning."""
     model = PgSqlPlatform(name="test-pgsql", project_id=1)
+    assert model.storage_size == "5Gi"
     assert model.cpu_request == 0.5
     assert model.cpu_limit == 1.0
-    assert model.mem_request == 1.0
+    assert model.mem_request == 2.0
     assert model.mem_limit == 2.0
+    assert model.pg_shared_buffers == "512MB"
+    assert model.pg_effective_cache_size == "1536MB"
+    assert model.pg_work_mem == "8MB"
+    assert model.pg_maintenance_work_mem == "128MB"
+    assert model.pg_max_connections == 100
 
 
 def test_pgsql_resource_validation():
@@ -66,6 +72,20 @@ def test_pgsql_resource_validation():
             }
         )
     assert "Memory request cannot be greater than Memory limit" in str(excinfo.value)
+
+    # Invalid shared_buffers > 50% of mem_limit
+    with pytest.raises(ValidationError) as excinfo:
+        PgSqlPlatform.model_validate(
+            {
+                "name": "test-pgsql",
+                "title": "Test PGSQL",
+                "project_id": 1,
+                "mem_request": 2.0,
+                "mem_limit": 2.0,
+                "pg_shared_buffers": "1536MB",
+            }
+        )
+    assert "shared_buffers" in str(excinfo.value)
 
 
 @pytest.mark.asyncio
@@ -113,6 +133,8 @@ async def test_pgsql_template_rendering(mock_service_dependencies):
     assert 'schedule: "{{ backup_schedule }}"' in content
     assert "poolers:" in content
     assert "type: rw" in content
+    assert "shared_buffers:" in content
+    assert "work_mem:" in content
 
 
 @pytest.mark.asyncio

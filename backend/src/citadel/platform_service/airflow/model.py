@@ -71,7 +71,7 @@ class AirflowPlatform(PlatformBase, table=True):
     worker_replicas: int = Field(default=1)
 
     # Worker storage configuration
-    worker_storage_size: str = Field(default="10Gi")
+    worker_storage_size: str = Field(default="20Gi")
 
     # Web (apiServer) resource configuration
     web_cpu_request: float = Field(default=0.5)
@@ -80,10 +80,12 @@ class AirflowPlatform(PlatformBase, table=True):
     web_mem_limit: float = Field(default=4.0)
 
     # Worker (workers.celery) resource configuration
-    worker_cpu_request: float = Field(default=0.5)
-    worker_cpu_limit: float = Field(default=2.0)
-    worker_mem_request: float = Field(default=2.0)
-    worker_mem_limit: float = Field(default=4.0)
+    worker_cpu_request: float = Field(default=2.0)
+    worker_cpu_limit: float = Field(default=4.0)
+    worker_mem_request: float = Field(default=4.0)
+    worker_mem_limit: float = Field(default=8.0)
+    worker_concurrency: int = Field(default=4)
+    parallelism: int = Field(default=16)
 
     # Scheduler resource configuration
     scheduler_cpu_request: float = Field(default=0.5)
@@ -139,6 +141,14 @@ class AirflowPlatform(PlatformBase, table=True):
                 raise ValueError(f"{label} CPU request cannot be greater than {label} CPU limit")
             if mem_req is not None and mem_lim is not None and mem_req > mem_lim:
                 raise ValueError(f"{label} Memory request cannot be greater than {label} Memory limit")
+        if self.worker_concurrency is not None and self.worker_concurrency < 1:
+            raise ValueError("worker_concurrency must be at least 1")
+        if (
+            self.parallelism is not None
+            and self.worker_concurrency is not None
+            and self.parallelism < self.worker_concurrency
+        ):
+            raise ValueError("parallelism must be at least worker_concurrency")
         return self
 
 
