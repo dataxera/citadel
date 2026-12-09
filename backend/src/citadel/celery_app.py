@@ -44,7 +44,8 @@ def build_beat_schedule(app_settings) -> dict:
         },
         "check-for-citadel-updates": {
             "task": "citadel.tasks.system_update.check_for_updates_task",
-            "schedule": 21600.0,
+            "schedule": 3600.0,
+            "options": {"expires": 1800, "retry": False},
         },
     }
     if app_settings.enable_background_poller:

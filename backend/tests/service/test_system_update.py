@@ -86,10 +86,12 @@ async def test_checker_oci_finds_newer_stable_release():
         elif "/tags/list" in url:
             resp.json.return_value = {
                 "tags": [
+                    "0.1.9",
                     "0.2.0",
                     "0.2.1",
-                    "0.2.2-alpha.20261205",
-                    "0.2.2-rc.1",
+                    "0.2.2",
+                    "0.2.3-alpha.20261205",
+                    "0.2.3-rc.1",
                     "latest",
                 ]
             }
@@ -111,8 +113,9 @@ async def test_checker_oci_finds_newer_stable_release():
 
     assert result["check_status"] == "ok"
     assert result["update_available"] is True
-    assert result["latest_release"]["version"] == "0.2.1"
+    assert result["latest_release"]["version"] == "0.2.2"
     assert result["latest_release"]["channel"] == "stable"
+    assert [rel["version"] for rel in result["available_releases"]] == ["0.2.2", "0.2.1"]
 
 
 @pytest.mark.asyncio

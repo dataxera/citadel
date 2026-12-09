@@ -187,7 +187,7 @@ async def _check_oci_registry(
         "check_status": "ok",
         "update_available": update_available,
         "latest_release": newer[0] if newer else None,
-        "available_releases": [entry for _, entry in eligible[:10]],
+        "available_releases": newer[:10],
         "checked_at": datetime.now(timezone.utc).isoformat(),
         "error": None,
     }

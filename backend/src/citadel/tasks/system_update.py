@@ -31,7 +31,12 @@ async def run_check_for_updates() -> dict:
     )
 
 
-@app.task(name="citadel.tasks.system_update.check_for_updates_task")
+@app.task(
+    name="citadel.tasks.system_update.check_for_updates_task",
+    acks_late=False,
+    reject_on_worker_lost=False,
+    max_retries=0,
+)
 def check_for_updates_task() -> dict:
     """Celery Beat task wrapper to periodically check for new Citadel releases."""
     return run_async(run_check_for_updates())
