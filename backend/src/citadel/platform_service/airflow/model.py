@@ -66,11 +66,46 @@ class AirflowPlatform(PlatformBase, table=True):
     dags_git_branch: str = Field(default="main")
     dags_git_subpath: str = Field(default="dags")
 
-    # Resource configuration
-    cpu_request: float = Field(default=0.5)
-    cpu_limit: float = Field(default=2.0)
-    mem_request: float = Field(default=2.0)
-    mem_limit: float = Field(default=4.0)
+    # Replica scaling configuration
+    web_replicas: int = Field(default=1)
+    worker_replicas: int = Field(default=1)
+
+    # Worker storage configuration
+    worker_storage_size: str = Field(default="10Gi")
+
+    # Web (apiServer) resource configuration
+    web_cpu_request: float = Field(default=0.5)
+    web_cpu_limit: float = Field(default=2.0)
+    web_mem_request: float = Field(default=2.0)
+    web_mem_limit: float = Field(default=4.0)
+
+    # Worker (workers.celery) resource configuration
+    worker_cpu_request: float = Field(default=0.5)
+    worker_cpu_limit: float = Field(default=2.0)
+    worker_mem_request: float = Field(default=2.0)
+    worker_mem_limit: float = Field(default=4.0)
+
+    # Scheduler resource configuration
+    scheduler_cpu_request: float = Field(default=0.5)
+    scheduler_cpu_limit: float = Field(default=2.0)
+    scheduler_mem_request: float = Field(default=2.0)
+    scheduler_mem_limit: float = Field(default=4.0)
+
+    @field_validator("web_replicas")
+    @classmethod
+    def validate_web_replicas(cls, v: int) -> int:
+        """Validate that web_replicas is at least 1."""
+        if v < 1:
+            raise ValueError("Web Replicas must be at least 1")
+        return v
+
+    @field_validator("worker_replicas")
+    @classmethod
+    def validate_worker_replicas(cls, v: int) -> int:
+        """Validate that worker_replicas is at least 1."""
+        if v < 1:
+            raise ValueError("Worker Replicas must be at least 1")
+        return v
 
     @field_validator("auth_role_mapping", mode="before")
     @classmethod
@@ -89,12 +124,21 @@ class AirflowPlatform(PlatformBase, table=True):
 
     @model_validator(mode="after")
     def validate_resource_limits(self) -> "AirflowPlatform":
-        if self.cpu_request is not None and self.cpu_limit is not None:
-            if self.cpu_request > self.cpu_limit:
-                raise ValueError("CPU request cannot be greater than CPU limit")
-        if self.mem_request is not None and self.mem_limit is not None:
-            if self.mem_request > self.mem_limit:
-                raise ValueError("Memory request cannot be greater than Memory limit")
+        """Validate that CPU and memory requests do not exceed limits for web, worker, and scheduler."""
+        components = [
+            ("Web", "web"),
+            ("Worker", "worker"),
+            ("Scheduler", "scheduler"),
+        ]
+        for label, prefix in components:
+            cpu_req = getattr(self, f"{prefix}_cpu_request", None)
+            cpu_lim = getattr(self, f"{prefix}_cpu_limit", None)
+            mem_req = getattr(self, f"{prefix}_mem_request", None)
+            mem_lim = getattr(self, f"{prefix}_mem_limit", None)
+            if cpu_req is not None and cpu_lim is not None and cpu_req > cpu_lim:
+                raise ValueError(f"{label} CPU request cannot be greater than {label} CPU limit")
+            if mem_req is not None and mem_lim is not None and mem_req > mem_lim:
+                raise ValueError(f"{label} Memory request cannot be greater than {label} Memory limit")
         return self
 
 

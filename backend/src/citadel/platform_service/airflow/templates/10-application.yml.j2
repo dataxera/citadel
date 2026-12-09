@@ -68,13 +68,14 @@ spec:
         apiSecretKey: "{{ webserver_secret_key }}"
 
         apiServer:
+          replicas: {{ web_replicas }}
           resources:
             requests:
-              cpu: {{ cpu_request }}
-              memory: {{ mem_request }}Gi
+              cpu: {{ web_cpu_request }}
+              memory: {{ web_mem_request }}Gi
             limits:
-              cpu: {{ cpu_limit }}
-              memory: {{ mem_limit }}Gi
+              cpu: {{ web_cpu_limit }}
+              memory: {{ web_mem_limit }}Gi
           livenessProbe:
             initialDelaySeconds: 120
             timeoutSeconds: 30
@@ -148,25 +149,26 @@ spec:
 
         workers:
           celery:
-            replicas: 1
+            replicas: {{ worker_replicas }}
             persistence:
-              enabled: false
+              enabled: true
+              size: "{{ worker_storage_size }}"
             resources:
               requests:
-                cpu: {{ cpu_request }}
-                memory: {{ mem_request }}Gi
+                cpu: {{ worker_cpu_request }}
+                memory: {{ worker_mem_request }}Gi
               limits:
-                cpu: {{ cpu_limit }}
-                memory: {{ mem_limit }}Gi
+                cpu: {{ worker_cpu_limit }}
+                memory: {{ worker_mem_limit }}Gi
 
         scheduler:
           resources:
             requests:
-              cpu: {{ cpu_request }}
-              memory: {{ mem_request }}Gi
+              cpu: {{ scheduler_cpu_request }}
+              memory: {{ scheduler_mem_request }}Gi
             limits:
-              cpu: {{ cpu_limit }}
-              memory: {{ mem_limit }}Gi
+              cpu: {{ scheduler_cpu_limit }}
+              memory: {{ scheduler_mem_limit }}Gi
 
         createUserJob:
           useHelmHooks: false

@@ -1002,6 +1002,235 @@ async def test_airflow_smtp_config_tls_no_auth_unverified():
         assert "AIRFLOW_CONN_SMTP_DEFAULT" not in extra_env
 
 
+def test_airflow_component_resources_and_replicas_validation():
+    """Test per-component CPU/RAM, worker storage, and web/worker replica validation."""
+    model = AirflowPlatform(
+        name="af-res",
+        title="Airflow Resources",
+        project_id=1,
+        platform_pgsql_id=1,
+        web_replicas=2,
+        worker_replicas=4,
+        worker_storage_size="25Gi",
+        web_cpu_request=0.5,
+        web_cpu_limit=2.0,
+        web_mem_request=1.5,
+        web_mem_limit=3.0,
+        worker_cpu_request=1.0,
+        worker_cpu_limit=4.0,
+        worker_mem_request=4.0,
+        worker_mem_limit=8.0,
+        scheduler_cpu_request=0.25,
+        scheduler_cpu_limit=1.0,
+        scheduler_mem_request=1.0,
+        scheduler_mem_limit=2.0,
+    )
+    assert model.web_replicas == 2
+    assert model.worker_replicas == 4
+    assert model.worker_storage_size == "25Gi"
+
+    with pytest.raises(ValueError, match="Web Replicas must be at least 1"):
+        AirflowPlatform(
+            name="af-bad-web-rep",
+            title="Bad",
+            project_id=1,
+            platform_pgsql_id=1,
+            web_replicas=0,
+        )
+
+    with pytest.raises(ValueError, match="Worker Replicas must be at least 1"):
+        AirflowPlatform(
+            name="af-bad-worker-rep",
+            title="Bad",
+            project_id=1,
+            platform_pgsql_id=1,
+            worker_replicas=0,
+        )
+
+    for prefix, label in [("web", "Web"), ("worker", "Worker"), ("scheduler", "Scheduler")]:
+        with pytest.raises(ValueError, match=f"{label} CPU request cannot be greater than {label} CPU limit"):
+            AirflowPlatform(
+                name=f"af-bad-{prefix}-cpu",
+                title="Bad",
+                project_id=1,
+                platform_pgsql_id=1,
+                **{f"{prefix}_cpu_request": 4.0, f"{prefix}_cpu_limit": 2.0},
+            )
+        with pytest.raises(ValueError, match=f"{label} Memory request cannot be greater than {label} Memory limit"):
+            AirflowPlatform(
+                name=f"af-bad-{prefix}-mem",
+                title="Bad",
+                project_id=1,
+                platform_pgsql_id=1,
+                **{f"{prefix}_mem_request": 8.0, f"{prefix}_mem_limit": 4.0},
+            )
+
+
+def test_airflow_service_widgets_and_fieldsets():
+    """Test AirflowPlatformService exposes per-component widgets, fieldsets, and storage fields."""
+    assert AirflowPlatformService.storage_size_fields() == ["worker_storage_size"]
+
+    widgets = AirflowPlatformService.widgets()
+    expected_widgets = [
+        "web_replicas",
+        "worker_replicas",
+        "worker_storage_size",
+        "web_cpu_request",
+        "web_cpu_limit",
+        "web_mem_request",
+        "web_mem_limit",
+        "worker_cpu_request",
+        "worker_cpu_limit",
+        "worker_mem_request",
+        "worker_mem_limit",
+        "scheduler_cpu_request",
+        "scheduler_cpu_limit",
+        "scheduler_mem_request",
+        "scheduler_mem_limit",
+    ]
+    for key in expected_widgets:
+        assert key in widgets, f"Missing widget: {key}"
+
+    fieldsets = {fs["id"]: fs["fields"] for fs in AirflowPlatformService.fieldsets()}
+    assert "web_replicas" in fieldsets["resources"]
+    assert "worker_replicas" in fieldsets["resources"]
+    for prefix in ("web", "worker", "scheduler"):
+        for suffix in ("cpu_request", "cpu_limit", "mem_request", "mem_limit"):
+            assert f"{prefix}_{suffix}" in fieldsets["resources"]
+    assert "worker_storage_size" in fieldsets["integrations"]
+
+
+@pytest.mark.asyncio
+async def test_airflow_manifest_component_resources_replicas_and_storage():
+    """Test rendered Helm values reflect distinct web/scheduler/worker resources, replicas, and worker storage."""
+    import yaml
+
+    request = MagicMock()
+    session = MagicMock()
+    svc = AirflowPlatformService(request, session)
+
+    model = AirflowPlatform(
+        name="my-airflow",
+        title="My Airflow",
+        project_id=1,
+        platform_pgsql_id=10,
+        web_replicas=2,
+        worker_replicas=3,
+        worker_storage_size="30Gi",
+        web_cpu_request=0.5,
+        web_cpu_limit=1.5,
+        web_mem_request=1.0,
+        web_mem_limit=2.5,
+        worker_cpu_request=1.0,
+        worker_cpu_limit=4.0,
+        worker_mem_request=4.0,
+        worker_mem_limit=8.0,
+        scheduler_cpu_request=0.25,
+        scheduler_cpu_limit=1.0,
+        scheduler_mem_request=1.5,
+        scheduler_mem_limit=3.0,
+    )
+
+    svc._resolve_namespace = AsyncMock(return_value="airflow-ns")
+    svc.resolve_image = AsyncMock(return_value=("img", "tag"))
+    svc.project = AsyncMock(
+        return_value=MagicMock(ldap_config_id=None, smtp_config_id=None, ingress_domain=None)
+    )
+
+    mock_pgsql_svc = MagicMock()
+    mock_pgsql_model = MagicMock()
+    mock_pgsql_model.name = "my-db"
+    mock_pgsql_svc.get = AsyncMock(return_value=mock_pgsql_model)
+    mock_pgsql_state = MagicMock(
+        active=True, db_user="app", db_pass="pass", db_name="app", extra_data={}
+    )
+    mock_pgsql_svc.platform_state = AsyncMock(return_value=mock_pgsql_state)
+    mock_pgsql_svc._resolve_namespace = AsyncMock(return_value="airflow-ns")
+
+    with patch(
+        "citadel.platform_service.airflow.service.PgSqlPlatformService.get_service",
+        new=AsyncMock(return_value=mock_pgsql_svc),
+    ):
+        manifest = await svc.render_manifests(model)
+        docs = [d for d in yaml.safe_load_all(manifest) if d is not None]
+        app_doc = next(d for d in docs if d["kind"] == "Application")
+        values = yaml.safe_load(app_doc["spec"]["source"]["helm"]["values"])
+
+        assert values["apiServer"]["replicas"] == 2
+        assert values["apiServer"]["resources"] == {
+            "requests": {"cpu": 0.5, "memory": "1.0Gi"},
+            "limits": {"cpu": 1.5, "memory": "2.5Gi"},
+        }
+
+        assert values["workers"]["celery"]["replicas"] == 3
+        assert values["workers"]["celery"]["persistence"] == {
+            "enabled": True,
+            "size": "30Gi",
+        }
+        assert values["workers"]["celery"]["resources"] == {
+            "requests": {"cpu": 1.0, "memory": "4.0Gi"},
+            "limits": {"cpu": 4.0, "memory": "8.0Gi"},
+        }
+
+        assert values["scheduler"]["resources"] == {
+            "requests": {"cpu": 0.25, "memory": "1.5Gi"},
+            "limits": {"cpu": 1.0, "memory": "3.0Gi"},
+        }
+
+
+def test_airflow_worker_storage_cannot_shrink(client: TestClient, test_project):
+    """Test that decreasing worker_storage_size on update returns 422."""
+    project_update = {
+        "name": test_project["name"],
+        "title": test_project["title"],
+        "description": test_project["description"],
+        "k8s_cluster_id": test_project["k8s_cluster_id"],
+        "k8s_cluster_type": "remote",
+        "k8s_cluster_kubeconfig": 'apiVersion: v1\nkind: Config\nclusters: []\ncontexts: []\ncurrent-context: ""\nusers: []',
+    }
+    resp = client.put(
+        f"/api/v1/projects/{test_project['id']}",
+        json=project_update,
+        headers={"X-Project-Id": str(test_project["id"])},
+    )
+    resp.raise_for_status()
+
+    pgsql_resp = client.post(
+        "/api/v1/platform/pgsql",
+        json={"name": "af-pg-shrink", "title": "AF PG", "project_id": test_project["id"]},
+        headers={"X-Project-Id": str(test_project["id"])},
+    )
+    pgsql_resp.raise_for_status()
+    pgsql_id = pgsql_resp.json()["data"]["id"]
+
+    af_resp = client.post(
+        "/api/v1/platform/airflow",
+        json={
+            "name": "af-shrink-test",
+            "title": "AF Shrink",
+            "project_id": test_project["id"],
+            "platform_pgsql_id": pgsql_id,
+            "worker_storage_size": "20Gi",
+        },
+        headers={"X-Project-Id": str(test_project["id"])},
+    )
+    af_resp.raise_for_status()
+    af_id = af_resp.json()["data"]["id"]
+
+    shrink_resp = client.put(
+        f"/api/v1/platform/airflow/{af_id}",
+        json={
+            "name": "af-shrink-test",
+            "title": "AF Shrink",
+            "project_id": test_project["id"],
+            "platform_pgsql_id": pgsql_id,
+            "worker_storage_size": "10Gi",
+        },
+        headers={"X-Project-Id": str(test_project["id"])},
+    )
+    assert shrink_resp.status_code == 422
+
+
 
 
 

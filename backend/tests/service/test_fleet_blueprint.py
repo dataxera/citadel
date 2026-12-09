@@ -463,8 +463,13 @@ def test_provision_blueprint_batch_workflow_wires_fks(
         assert airflow.project_id == test_project["id"]
         assert airflow.name == "wf-airflow"
         assert airflow.platform_pgsql_id == by_key["pgsql_airflow"]
-        assert airflow.cpu_request == 0.5
-        assert airflow.mem_request == 2.0
+        assert airflow.web_cpu_request == 0.5
+        assert airflow.web_mem_request == 2.0
+        assert airflow.worker_cpu_request == 0.5
+        assert airflow.scheduler_cpu_request == 0.5
+        assert airflow.web_replicas == 1
+        assert airflow.worker_replicas == 1
+        assert airflow.worker_storage_size == "10Gi"
         assert airflow.dags_git_sync_enabled is True
         assert airflow.git_repo_id == git_repo_id
         assert airflow.dags_git_branch == "production"
@@ -629,7 +634,7 @@ def test_blueprint_presets_explicit_resources_and_sizing_baselines(client: TestC
                             assert f"{prefix}{field}" in preset, (
                                 f"{bp['id']}.{step['step_key']}.{preset_name} missing {prefix}{field}"
                             )
-                elif step["service_key"] == "superset":
+                elif step["service_key"] in ("superset", "airflow"):
                     for prefix in ("web_", "worker_", "scheduler_"):
                         for field in ("cpu_request", "cpu_limit", "mem_request", "mem_limit"):
                             assert f"{prefix}{field}" in preset, (

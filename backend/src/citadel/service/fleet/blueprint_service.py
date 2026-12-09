@@ -77,6 +77,9 @@ ALLOWED_OVERRIDE_FIELDS: set[str] = {
     "scheduler_cpu_limit",
     "scheduler_mem_request",
     "scheduler_mem_limit",
+    "web_replicas",
+    "worker_replicas",
+    "worker_storage_size",
 }
 
 

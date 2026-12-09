@@ -62,7 +62,16 @@ BLUEPRINT_SPECS = [
             "requires_s3": False,
             "requires_git": True,
             "timeout": 600,
-            "step_overrides": {"airflow": {"cpu_request": 0.1, "mem_request": 0.5}},
+            "step_overrides": {
+                "airflow": {
+                    "web_cpu_request": 0.1,
+                    "web_mem_request": 0.5,
+                    "worker_cpu_request": 0.1,
+                    "worker_mem_request": 0.5,
+                    "scheduler_cpu_request": 0.1,
+                    "scheduler_mem_request": 0.5,
+                }
+            },
         },
         id="batch-orchestration",
     ),
@@ -75,7 +84,16 @@ BLUEPRINT_SPECS = [
             "requires_s3": True,
             "requires_git": True,
             "timeout": 720,
-            "step_overrides": {"airflow": {"cpu_request": 0.1, "mem_request": 0.5}},
+            "step_overrides": {
+                "airflow": {
+                    "web_cpu_request": 0.1,
+                    "web_mem_request": 0.5,
+                    "worker_cpu_request": 0.1,
+                    "worker_mem_request": 0.5,
+                    "scheduler_cpu_request": 0.1,
+                    "scheduler_mem_request": 0.5,
+                }
+            },
         },
         id="data-engineering",
     ),

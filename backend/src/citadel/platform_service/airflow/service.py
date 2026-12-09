@@ -49,6 +49,11 @@ class AirflowPlatformService(PlatformService[AirflowPlatform]):
         return ["admin_password", "fernet_key", "webserver_secret_key", "redis_password"]
 
     @classmethod
+    def storage_size_fields(cls) -> list[str]:
+        """Return storage size fields subject to non-shrinking validation."""
+        return ["worker_storage_size"]
+
+    @classmethod
     def fieldsets(cls) -> list[dict[str, Any]]:
         """Return logical form fieldsets/tabs for Airflow configuration."""
         return [
@@ -62,23 +67,33 @@ class AirflowPlatformService(PlatformService[AirflowPlatform]):
             {
                 "id": "resources",
                 "label": "Resources & Scaling",
-                "description": "CPU/memory allocations and Kubernetes placement.",
+                "description": "Web, Worker, and Scheduler CPU/memory allocations, replica scaling, and Kubernetes placement.",
                 "order": 1,
                 "fields": [
                     "cluster_role",
                     "deployment_method",
-                    "cpu_request",
-                    "cpu_limit",
-                    "mem_request",
-                    "mem_limit",
+                    "web_replicas",
+                    "worker_replicas",
+                    "web_cpu_request",
+                    "web_cpu_limit",
+                    "web_mem_request",
+                    "web_mem_limit",
+                    "worker_cpu_request",
+                    "worker_cpu_limit",
+                    "worker_mem_request",
+                    "worker_mem_limit",
+                    "scheduler_cpu_request",
+                    "scheduler_cpu_limit",
+                    "scheduler_mem_request",
+                    "scheduler_mem_limit",
                 ],
             },
             {
                 "id": "integrations",
                 "label": "Integrations & Storage",
-                "description": "Metadata database and S3 remote logging configuration.",
+                "description": "Metadata database, worker persistent storage, and S3 remote logging configuration.",
                 "order": 2,
-                "fields": ["platform_pgsql_id", "s3_storage_id", "logs_s3_bucket"],
+                "fields": ["platform_pgsql_id", "worker_storage_size", "s3_storage_id", "logs_s3_bucket"],
             },
             {
                 "id": "dags",
@@ -151,35 +166,121 @@ class AirflowPlatformService(PlatformService[AirflowPlatform]):
                 "label": "DAGs Git Subpath",
                 "type": "string",
             },
-            "cpu_request": {
+            "worker_storage_size": {
+                "order": 11,
+                "label": "Worker Storage Size",
+            },
+            "web_replicas": {
+                "order": 28,
+                "type": "range",
+                "min": 1,
+                "max": 10,
+                "step": 1,
+                "label": "Web Replicas",
+            },
+            "worker_replicas": {
+                "order": 29,
+                "type": "range",
+                "min": 1,
+                "max": 20,
+                "step": 1,
+                "label": "Worker Replicas",
+            },
+            "web_cpu_request": {
                 "order": 30,
                 "type": "range",
                 "min": 0.1,
                 "max": 8,
                 "step": 0.1,
+                "label": "Web CPU Request",
             },
-            "cpu_limit": {
+            "web_cpu_limit": {
                 "order": 31,
                 "type": "range",
                 "min": 0.1,
                 "max": 16,
                 "step": 0.1,
+                "label": "Web CPU Limit",
             },
-            "mem_request": {
+            "web_mem_request": {
                 "order": 32,
                 "type": "range",
                 "min": 0.5,
                 "max": 64,
                 "step": 0.5,
-                "label": "Memory Request (Gi)",
+                "label": "Web Memory Request (Gi)",
             },
-            "mem_limit": {
+            "web_mem_limit": {
                 "order": 33,
                 "type": "range",
                 "min": 0.5,
                 "max": 64,
                 "step": 0.5,
-                "label": "Memory Limit (Gi)",
+                "label": "Web Memory Limit (Gi)",
+            },
+            "worker_cpu_request": {
+                "order": 34,
+                "type": "range",
+                "min": 0.1,
+                "max": 8,
+                "step": 0.1,
+                "label": "Worker CPU Request",
+            },
+            "worker_cpu_limit": {
+                "order": 35,
+                "type": "range",
+                "min": 0.1,
+                "max": 16,
+                "step": 0.1,
+                "label": "Worker CPU Limit",
+            },
+            "worker_mem_request": {
+                "order": 36,
+                "type": "range",
+                "min": 0.5,
+                "max": 64,
+                "step": 0.5,
+                "label": "Worker Memory Request (Gi)",
+            },
+            "worker_mem_limit": {
+                "order": 37,
+                "type": "range",
+                "min": 0.5,
+                "max": 64,
+                "step": 0.5,
+                "label": "Worker Memory Limit (Gi)",
+            },
+            "scheduler_cpu_request": {
+                "order": 38,
+                "type": "range",
+                "min": 0.1,
+                "max": 8,
+                "step": 0.1,
+                "label": "Scheduler CPU Request",
+            },
+            "scheduler_cpu_limit": {
+                "order": 39,
+                "type": "range",
+                "min": 0.1,
+                "max": 16,
+                "step": 0.1,
+                "label": "Scheduler CPU Limit",
+            },
+            "scheduler_mem_request": {
+                "order": 40,
+                "type": "range",
+                "min": 0.5,
+                "max": 64,
+                "step": 0.5,
+                "label": "Scheduler Memory Request (Gi)",
+            },
+            "scheduler_mem_limit": {
+                "order": 41,
+                "type": "range",
+                "min": 0.5,
+                "max": 64,
+                "step": 0.5,
+                "label": "Scheduler Memory Limit (Gi)",
             },
             "auth_role_mapping": {
                 "order": 25,

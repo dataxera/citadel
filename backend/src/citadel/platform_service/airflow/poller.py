@@ -96,19 +96,19 @@ class AirflowPoller:
                     label_selector=f"release={self.model.name}",
                 )
                 pod_types = [
-                    ("API", f"{self.model.name}-api-server"),
-                    ("Scheduler", f"{self.model.name}-scheduler"),
-                    ("Worker", f"{self.model.name}-worker"),
+                    ("API", f"{self.model.name}-api-server", self.model.web_replicas),
+                    ("Scheduler", f"{self.model.name}-scheduler", 1),
+                    ("Worker", f"{self.model.name}-worker", self.model.worker_replicas),
                 ]
                 counts = [
-                    (label, *_count_ready_pods(pods.items, prefix))
-                    for label, prefix in pod_types
+                    (label, *_count_ready_pods(pods.items, prefix), expected)
+                    for label, prefix, expected in pod_types
                 ]
                 if status == "online" and any(
-                    ready < 1 or ready < total for _, ready, total in counts
+                    ready < expected or ready < total for _, ready, total, expected in counts
                 ):
                     status = "pending"
-                stats = [f"{label} {ready}/{total}" for label, ready, total in counts]
+                stats = [f"{label} {ready}/{total}" for label, ready, total, _ in counts]
                 message += f" | Pods: {', '.join(stats)}"
             except Exception as e:
                 logger.error(f"Failed to fetch pods for {self.model.name}: {e}")
