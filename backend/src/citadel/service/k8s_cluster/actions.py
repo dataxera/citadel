@@ -4,12 +4,15 @@
 import asyncio
 import inspect
 import logging
+import re
 import tempfile
 import os
 from typing import Any, Awaitable, Callable
 import yaml
 import jinja2 as j2
+from fastapi import HTTPException
 from kubernetes import client, config
+from packaging.version import InvalidVersion, Version
 
 from sqlmodel import select
 from sqlalchemy.orm.attributes import flag_modified
@@ -35,6 +38,169 @@ CORE_INTEGRATIONS = [
     ("doris_operator", "Doris Operator", "doris_operator_installed"),
     ("kube_prometheus_stack", "Kube Prometheus Stack", "kube_prometheus_stack_installed"),
 ]
+
+# Operators that conflict if already installed outside Citadel's ArgoCD management.
+# kube_prometheus_stack is intentionally excluded because it skips install if Prometheus already exists.
+CONFLICTING_OPERATOR_CHECKS: list[dict[str, Any]] = [
+    {
+        "key": "cert_manager",
+        "label": "Cert Manager",
+        "argo_app_name": "cert-manager",
+        "stack_component": "cert-manager",
+        "default_chart_version": "v1.20.0",
+        "default_image_tag": "v1.20.0",
+        "helm_prefixes": ("sh.helm.release.v1.cert-manager",),
+        "crds": ("certificates.cert-manager.io",),
+        "pod_selectors": ("app.kubernetes.io/name=cert-manager",),
+    },
+    {
+        "key": "cnpg",
+        "label": "CNPG Operator",
+        "argo_app_name": "cnpg-operator",
+        "stack_component": "cnpg",
+        "default_chart_version": "0.27.1",
+        "default_image_tag": "1.28.1",
+        "helm_prefixes": (
+            "sh.helm.release.v1.cnpg-operator",
+            "sh.helm.release.v1.cloudnative-pg",
+        ),
+        "crds": ("clusters.postgresql.cnpg.io",),
+        "pod_selectors": ("app.kubernetes.io/name=cloudnative-pg",),
+    },
+    {
+        "key": "envoy_gateway",
+        "label": "Envoy Gateway",
+        "argo_app_name": "envoy-gateway",
+        "stack_component": "envoy-gateway",
+        "default_chart_version": "1.8.1",
+        "default_image_tag": "v1.8.1",
+        "helm_prefixes": (
+            "sh.helm.release.v1.eg",
+            "sh.helm.release.v1.envoy-gateway",
+        ),
+        "crds": ("envoyproxies.gateway.envoyproxy.io",),
+        "pod_selectors": (
+            "control-plane=envoy-gateway",
+            "app.kubernetes.io/name=gateway-helm",
+            "app.kubernetes.io/name=envoy-gateway",
+        ),
+    },
+    {
+        "key": "kafka_operator",
+        "label": "Kafka Operator",
+        "argo_app_name": "kafka-operator",
+        "stack_component": "kafka-operator",
+        "default_chart_version": "0.50.1",
+        "default_image_tag": "0.50.1",
+        "helm_prefixes": (
+            "sh.helm.release.v1.strimzi-kafka-operator",
+            "sh.helm.release.v1.kafka-operator",
+        ),
+        "crds": ("kafkas.kafka.strimzi.io",),
+        "pod_selectors": (
+            "app.kubernetes.io/name=strimzi-kafka-operator",
+            "app.kubernetes.io/name=kafka-operator",
+            "name=strimzi-cluster-operator",
+            "strimzi.io/kind=cluster-operator",
+        ),
+    },
+    {
+        "key": "nifikop",
+        "label": "NiFi Operator",
+        "argo_app_name": "nifikop-operator",
+        "stack_component": "nifikop-operator",
+        "default_chart_version": "1.17.0",
+        "default_image_tag": "v1.17.0-release",
+        "helm_prefixes": ("sh.helm.release.v1.nifikop",),
+        "crds": ("nificlusters.nifi.konpyutaika.com",),
+        "pod_selectors": (
+            "app.kubernetes.io/name=nifikop",
+            "control-plane=nifikop",
+        ),
+    },
+    {
+        "key": "doris_operator",
+        "label": "Doris Operator",
+        "argo_app_name": "doris-operator",
+        "stack_component": "doris-operator",
+        "default_chart_version": "25.8.0",
+        "default_image_tag": "operator-26.0.1",
+        "helm_prefixes": (
+            "sh.helm.release.v1.doris-operator",
+            "sh.helm.release.v1.selectdb-doris-operator",
+        ),
+        "crds": ("dorisclusters.doris.selectdb.com",),
+        "pod_selectors": (
+            "app.kubernetes.io/name=doris-operator",
+            "control-plane=doris-operator",
+        ),
+    },
+]
+
+
+def _parse_comparable_version(raw: str | None) -> Version | None:
+    """Parse a chart or image version string into a comparable packaging Version."""
+    if not isinstance(raw, str):
+        return None
+    cleaned = raw.strip()
+    if not cleaned or cleaned.upper() == "HEAD" or cleaned.lower() in ("main", "master", "latest"):
+        return None
+    if cleaned.startswith(("v", "V")):
+        cleaned = cleaned[1:]
+    try:
+        return Version(cleaned)
+    except InvalidVersion:
+        match = re.search(r"(\d+(?:\.\d+)+)", cleaned)
+        if match:
+            try:
+                return Version(match.group(1))
+            except InvalidVersion:
+                return None
+        return None
+
+
+def _is_version_newer(installed: str | None, expected: str | None) -> bool:
+    """Return True if installed version is strictly newer than expected stack version."""
+    installed_v = _parse_comparable_version(installed)
+    expected_v = _parse_comparable_version(expected)
+    if installed_v is None or expected_v is None:
+        return False
+    return installed_v > expected_v
+
+
+def _extract_argo_app_target_revision(app_obj: dict[str, Any] | None) -> str | None:
+    """Extract targetRevision from an ArgoCD Application spec.source or spec.sources."""
+    if not isinstance(app_obj, dict):
+        return None
+    spec = app_obj.get("spec")
+    if not isinstance(spec, dict):
+        return None
+    source = spec.get("source")
+    if isinstance(source, dict) and source.get("targetRevision"):
+        return str(source["targetRevision"])
+    sources = spec.get("sources")
+    if isinstance(sources, list) and sources:
+        first = sources[0]
+        if isinstance(first, dict) and first.get("targetRevision"):
+            return str(first["targetRevision"])
+    return None
+
+
+def _extract_pod_version(pod: Any) -> str | None:
+    """Extract a version string from a Kubernetes pod's labels or primary container image tag."""
+    labels = getattr(getattr(pod, "metadata", None), "labels", None)
+    if isinstance(labels, dict):
+        ver = labels.get("app.kubernetes.io/version")
+        if isinstance(ver, str) and ver:
+            return ver
+    containers = getattr(getattr(pod, "spec", None), "containers", None)
+    if isinstance(containers, (list, tuple)) and containers:
+        image = getattr(containers[0], "image", "") or ""
+        if isinstance(image, str) and ":" in image:
+            tag = image.rsplit(":", 1)[-1]
+            if tag and "@" not in tag:
+                return tag
+    return None
 
 
 def build_initial_sync_state() -> dict:
@@ -821,6 +987,203 @@ class InstallEnvoyGatewayAction(InstallArgoCDAction):
 @K8sClusterService.register_action("sync_core_integrations")
 class SyncCoreIntegrationsAction(InstallArgoCDAction):
 
+    def _detect_conflicting_operators_sync(
+        self, expected_versions: dict[str, tuple[str, str]] | None = None
+    ) -> list[str]:
+        """Synchronously inspect the cluster for unmanaged operators or newer operator/ArgoCD versions."""
+        try:
+            core_api, ext_api = self._get_kubernetes_clients()
+        except Exception as e:
+            logger.debug(f"Could not load Kubernetes clients for conflict check: {e}")
+            return []
+
+        expected_versions = expected_versions or {}
+        conflicts: list[str] = []
+
+        # Check if existing ArgoCD installation is newer than the stack's ArgoCD version.
+        expected_argo_chart, expected_argo_tag = expected_versions.get("argocd", ("", ""))
+        if expected_argo_chart or expected_argo_tag:
+            live_argo_pod_ver, live_argo_chart_ver = self._get_live_argocd_versions_sync()
+            if live_argo_chart_ver and _is_version_newer(
+                live_argo_chart_ver, expected_argo_chart
+            ):
+                conflicts.append(
+                    f"ArgoCD (installed chart version {live_argo_chart_ver} is newer than stack version {expected_argo_chart})"
+                )
+            elif live_argo_pod_ver and _is_version_newer(
+                live_argo_pod_ver, expected_argo_tag
+            ):
+                conflicts.append(
+                    f"ArgoCD (installed version {live_argo_pod_ver} is newer than stack version {expected_argo_tag})"
+                )
+
+        argo_apps_by_name: dict[str, dict[str, Any]] = {}
+        try:
+            custom_api = client.CustomObjectsApi(core_api.api_client)
+            apps_resp = custom_api.list_namespaced_custom_object(
+                group="argoproj.io",
+                version="v1alpha1",
+                namespace="argocd",
+                plural="applications",
+            )
+            for app_obj in (apps_resp or {}).get("items", []) or []:
+                metadata = app_obj.get("metadata", {}) or {}
+                app_name = metadata.get("name")
+                if app_name:
+                    argo_apps_by_name[app_name] = app_obj
+        except Exception as e:
+            logger.debug(f"Could not list ArgoCD applications during conflict check: {e}")
+
+        crd_names: set[str] = set()
+        try:
+            crds_resp = ext_api.list_custom_resource_definition()
+            crd_items = getattr(crds_resp, "items", None)
+            if isinstance(crd_items, (list, tuple)):
+                for crd in crd_items:
+                    crd_name = getattr(getattr(crd, "metadata", None), "name", None)
+                    if isinstance(crd_name, str) and crd_name:
+                        crd_names.add(crd_name)
+        except Exception as e:
+            logger.debug(f"Could not list CRDs during conflict check: {e}")
+
+        secret_items: list[Any] = []
+        helm_secret_names: list[str] = []
+        try:
+            secrets_resp = core_api.list_secret_for_all_namespaces(
+                label_selector="owner=helm"
+            )
+            raw_secrets = getattr(secrets_resp, "items", None)
+            if isinstance(raw_secrets, (list, tuple)):
+                secret_items = list(raw_secrets)
+                for secret in secret_items:
+                    sec_name = getattr(getattr(secret, "metadata", None), "name", None)
+                    if isinstance(sec_name, str) and sec_name:
+                        helm_secret_names.append(sec_name)
+        except Exception as e:
+            logger.debug(f"Could not list Helm secrets during conflict check: {e}")
+
+        for spec in CONFLICTING_OPERATOR_CHECKS:
+            app_obj = argo_apps_by_name.get(spec["argo_app_name"])
+            labels = (app_obj.get("metadata", {}) or {}).get("labels") if app_obj else None
+            manager = labels.get("manager") if isinstance(labels, dict) else None
+            is_citadel_managed = app_obj is not None and manager in (None, "citadel")
+
+            if is_citadel_managed:
+                expected_chart, expected_tag = expected_versions.get(
+                    spec["key"],
+                    (spec["default_chart_version"], spec["default_image_tag"]),
+                )
+                newer_reasons: list[str] = []
+                target_rev = _extract_argo_app_target_revision(app_obj)
+                if _is_version_newer(target_rev, expected_chart):
+                    newer_reasons.append(
+                        f"installed ArgoCD Application version {target_rev} is newer than stack version {expected_chart}"
+                    )
+
+                if not newer_reasons and secret_items:
+                    for prefix in spec["helm_prefixes"]:
+                        release_name = prefix.removeprefix("sh.helm.release.v1.")
+                        live_chart_ver = extract_helm_chart_version(
+                            secret_items, release_name
+                        )
+                        if _is_version_newer(live_chart_ver, expected_chart):
+                            newer_reasons.append(
+                                f"installed Helm chart version {live_chart_ver} is newer than stack version {expected_chart}"
+                            )
+                            break
+
+                if not newer_reasons:
+                    for selector in spec["pod_selectors"]:
+                        try:
+                            pods = core_api.list_pod_for_all_namespaces(
+                                label_selector=selector
+                            )
+                            pod_items = getattr(pods, "items", None)
+                            if isinstance(pod_items, (list, tuple)) and pod_items:
+                                pod_ver = _extract_pod_version(pod_items[0])
+                                if _is_version_newer(pod_ver, expected_tag):
+                                    newer_reasons.append(
+                                        f"installed pod version {pod_ver} is newer than stack version {expected_tag}"
+                                    )
+                                break
+                        except Exception as e:
+                            logger.debug(
+                                f"Could not list pods with selector '{selector}' during version check: {e}"
+                            )
+
+                if newer_reasons:
+                    conflicts.append(f"{spec['label']} ({', '.join(newer_reasons)})")
+                continue
+
+            reasons: list[str] = []
+            for crd in spec["crds"]:
+                if crd in crd_names:
+                    reasons.append(f"CRD: {crd}")
+
+            for prefix in spec["helm_prefixes"]:
+                if any(
+                    sec_name.startswith(f"{prefix}.v") or sec_name == prefix
+                    for sec_name in helm_secret_names
+                ):
+                    release = prefix.removeprefix("sh.helm.release.v1.")
+                    reasons.append(f"Helm release: {release}")
+
+            if not reasons:
+                for selector in spec["pod_selectors"]:
+                    try:
+                        pods = core_api.list_pod_for_all_namespaces(
+                            label_selector=selector
+                        )
+                        pod_items = getattr(pods, "items", None)
+                        if isinstance(pod_items, (list, tuple)) and pod_items:
+                            reasons.append("running pods")
+                            break
+                    except Exception as e:
+                        logger.debug(
+                            f"Could not list pods with selector '{selector}' during conflict check: {e}"
+                        )
+
+            if reasons:
+                conflicts.append(f"{spec['label']} ({', '.join(reasons)})")
+
+        return conflicts
+
+    async def _resolve_expected_versions(self) -> dict[str, tuple[str, str]]:
+        """Resolve expected (chart_version, image_tag) from the cluster's stack for all checked components."""
+        expected: dict[str, tuple[str, str]] = {}
+        _, _, argo_chart_ver = await self.resolve_integration_chart(
+            "argocd", "main", "https://argoproj.github.io/argo-helm", "argo/argo-cd", ""
+        )
+        _, argo_img_tag = await self.resolve_integration_image("argocd", "main")
+        expected["argocd"] = (argo_chart_ver, argo_img_tag)
+
+        for spec in CONFLICTING_OPERATOR_CHECKS:
+            comp = spec["stack_component"]
+            _, _, chart_ver = await self.resolve_integration_chart(
+                comp, "main", "", "", spec["default_chart_version"]
+            )
+            _, img_tag = await self.resolve_integration_image(
+                comp, "main", "", spec["default_image_tag"]
+            )
+            expected[spec["key"]] = (chart_ver, img_tag)
+        return expected
+
+    async def _detect_conflicting_operators(self) -> list[str]:
+        """Check asynchronously for existing unmanaged operators or newer versions that conflict with Citadel stack."""
+        expected_versions = await self._resolve_expected_versions()
+        return await asyncio.to_thread(
+            self._detect_conflicting_operators_sync, expected_versions
+        )
+
+    @staticmethod
+    def _format_conflict_error(conflicts: list[str]) -> str:
+        """Format a user-facing error message listing conflicting unmanaged operators."""
+        return (
+            "Cannot sync core integrations because conflicting unmanaged operator(s) "
+            f"are already installed in the cluster: {', '.join(conflicts)}. "
+            "Please remove them before syncing."
+        )
+
     async def available(self) -> bool:
         """Check if action is available"""
         stmt = select(K8sClusterStatus).where(
@@ -835,6 +1198,13 @@ class SyncCoreIntegrationsAction(InstallArgoCDAction):
     async def __call__(self, **kwargs):
         """Invoke the action asynchronously via Celery task"""
         from citadel.tasks.k8s_cluster_status import sync_core_integrations_task
+
+        conflicts = await self._detect_conflicting_operators()
+        if conflicts:
+            raise HTTPException(
+                status_code=409,
+                detail=self._format_conflict_error(conflicts),
+            )
 
         stmt = select(K8sClusterStatus).where(
             K8sClusterStatus.k8s_cluster_id == self.model.id
@@ -857,6 +1227,10 @@ class SyncCoreIntegrationsAction(InstallArgoCDAction):
     async def run(self):
         """Execute the sync workflow sequentially to install or update all integrations"""
         logger.info(f"Syncing core integrations for cluster {self.model.name}")
+
+        conflicts = await self._detect_conflicting_operators()
+        if conflicts:
+            raise RuntimeError(self._format_conflict_error(conflicts))
 
         stmt = select(K8sClusterStatus).where(
             K8sClusterStatus.k8s_cluster_id == self.model.id

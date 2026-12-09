@@ -359,7 +359,8 @@ const BlueprintWizardPage = () => {
             pollClusterState(clusterId);
         } catch (err) {
             console.error(err);
-            showError('Failed to trigger core integrations sync');
+            const detail = err?.response?.data?.detail;
+            showError(detail || 'Failed to trigger core integrations sync');
         } finally {
             setSyncingCluster(false);
         }

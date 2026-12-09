@@ -2897,6 +2897,7 @@ async def test_sync_core_integration_task_upgrades_when_drifted(
         await _sync_core_integration_task(p1["id"], "cnpg")
 
     mock_cnpg_run.assert_awaited_once()
+
     state = client.get(f"/api/v1/k8s_clusters/{p1['id']}/_state").json()
     assert state["sync_state"]["tasks"]["cnpg"]["status"] == "completed"
 
@@ -2959,6 +2960,495 @@ async def test_sync_core_integration_task_upgrades_when_live_argo_app_drifted(
         await _sync_core_integration_task(p1["id"], "cnpg")
 
     mock_cnpg_run.assert_awaited_once()
+
+
+def _make_mock_k8s_cluster_env(
+    argo_apps: list[dict] | None = None,
+    crd_names: list[str] | None = None,
+    helm_secret_names: list[str] | None = None,
+    pod_selectors_with_pods: set[str] | None = None,
+):
+    """Build mock Kubernetes clients for testing operator conflict detection."""
+    mock_core = MagicMock()
+    mock_ext = MagicMock()
+    mock_custom = MagicMock()
+
+    mock_custom.list_namespaced_custom_object.return_value = {
+        "items": argo_apps or []
+    }
+
+    crd_objs = []
+    for name in crd_names or []:
+        crd = MagicMock()
+        crd.metadata.name = name
+        crd_objs.append(crd)
+    mock_ext.list_custom_resource_definition.return_value = MagicMock(items=crd_objs)
+
+    secret_objs = []
+    for name in helm_secret_names or []:
+        sec = MagicMock()
+        sec.metadata.name = name
+        secret_objs.append(sec)
+    mock_core.list_secret_for_all_namespaces.return_value = MagicMock(items=secret_objs)
+
+    matching_selectors = pod_selectors_with_pods or set()
+
+    def _list_pods(label_selector: str = ""):
+        if label_selector in matching_selectors:
+            return MagicMock(items=[MagicMock()])
+        return MagicMock(items=[])
+
+    mock_core.list_pod_for_all_namespaces.side_effect = _list_pods
+    return mock_core, mock_ext, mock_custom
+
+
+def test_sync_core_integrations_blocks_unmanaged_cnpg_crd(client: TestClient):
+    """Syncing core integrations should fail with 409 when an unmanaged CNPG operator CRD exists."""
+    p1 = client.post(
+        "/api/v1/k8s_clusters",
+        json={
+            "name": "conflict-cnpg-crd",
+            "title": "Conflict CNPG CRD",
+            "type": "in-cluster",
+        },
+    ).json()["data"]
+
+    mock_core, mock_ext, mock_custom = _make_mock_k8s_cluster_env(
+        argo_apps=[],
+        crd_names=["clusters.postgresql.cnpg.io"],
+    )
+
+    with (
+        patch(
+            "citadel.service.k8s_cluster.actions.InstallArgoCDAction._get_kubernetes_clients",
+            return_value=(mock_core, mock_ext),
+        ),
+        patch(
+            "citadel.service.k8s_cluster.actions.client.CustomObjectsApi",
+            return_value=mock_custom,
+        ),
+        patch(
+            "citadel.tasks.k8s_cluster_status.sync_core_integrations_task.delay"
+        ) as mock_delay,
+    ):
+        resp = client.post(
+            f"/api/v1/k8s_clusters/{p1['id']}/_actions",
+            json={"action": "sync_core_integrations"},
+        )
+        assert resp.status_code == 409
+        detail = resp.json()["detail"]
+        assert "CNPG Operator" in detail
+        assert "remove" in detail.lower()
+        mock_delay.assert_not_called()
+
+
+def test_sync_core_integrations_blocks_unmanaged_kafka_pods_and_helm(client: TestClient):
+    """Syncing core integrations should fail with 409 when unmanaged Kafka operator pods/Helm release exist."""
+    p1 = client.post(
+        "/api/v1/k8s_clusters",
+        json={
+            "name": "conflict-kafka",
+            "title": "Conflict Kafka",
+            "type": "in-cluster",
+        },
+    ).json()["data"]
+
+    mock_core, mock_ext, mock_custom = _make_mock_k8s_cluster_env(
+        argo_apps=[],
+        helm_secret_names=["sh.helm.release.v1.strimzi-kafka-operator.v1"],
+        pod_selectors_with_pods={"name=strimzi-cluster-operator"},
+    )
+
+    with (
+        patch(
+            "citadel.service.k8s_cluster.actions.InstallArgoCDAction._get_kubernetes_clients",
+            return_value=(mock_core, mock_ext),
+        ),
+        patch(
+            "citadel.service.k8s_cluster.actions.client.CustomObjectsApi",
+            return_value=mock_custom,
+        ),
+        patch(
+            "citadel.tasks.k8s_cluster_status.sync_core_integrations_task.delay"
+        ) as mock_delay,
+    ):
+        resp = client.post(
+            f"/api/v1/k8s_clusters/{p1['id']}/_actions",
+            json={"action": "sync_core_integrations"},
+        )
+        assert resp.status_code == 409
+        assert "Kafka Operator" in resp.json()["detail"]
+        mock_delay.assert_not_called()
+
+
+def test_sync_core_integrations_allows_citadel_managed_operators(client: TestClient):
+    """Syncing core integrations should succeed when operators are managed by Citadel ArgoCD Applications."""
+    p1 = client.post(
+        "/api/v1/k8s_clusters",
+        json={
+            "name": "managed-operators",
+            "title": "Managed Operators",
+            "type": "in-cluster",
+        },
+    ).json()["data"]
+
+    mock_core, mock_ext, mock_custom = _make_mock_k8s_cluster_env(
+        argo_apps=[
+            {"metadata": {"name": "cnpg-operator", "labels": {"manager": "citadel"}}},
+            {"metadata": {"name": "kafka-operator", "labels": {"manager": "citadel"}}},
+        ],
+        crd_names=["clusters.postgresql.cnpg.io", "kafkas.kafka.strimzi.io"],
+        helm_secret_names=[
+            "sh.helm.release.v1.cnpg-operator.v1",
+            "sh.helm.release.v1.kafka-operator.v1",
+        ],
+        pod_selectors_with_pods={
+            "app.kubernetes.io/name=cloudnative-pg",
+            "name=strimzi-cluster-operator",
+        },
+    )
+
+    with (
+        patch(
+            "citadel.service.k8s_cluster.actions.InstallArgoCDAction._get_kubernetes_clients",
+            return_value=(mock_core, mock_ext),
+        ),
+        patch(
+            "citadel.service.k8s_cluster.actions.client.CustomObjectsApi",
+            return_value=mock_custom,
+        ),
+        patch(
+            "citadel.tasks.k8s_cluster_status.sync_core_integrations_task.delay"
+        ) as mock_delay,
+    ):
+        resp = client.post(
+            f"/api/v1/k8s_clusters/{p1['id']}/_actions",
+            json={"action": "sync_core_integrations"},
+        )
+        assert resp.status_code == 200
+        mock_delay.assert_called_once_with(p1["id"])
+
+
+def test_sync_core_integrations_allows_unmanaged_prometheus_stack(client: TestClient):
+    """Existing unmanaged Prometheus should not block sync since kube-prometheus-stack skips if already present."""
+    p1 = client.post(
+        "/api/v1/k8s_clusters",
+        json={
+            "name": "allow-prom",
+            "title": "Allow Prom",
+            "type": "in-cluster",
+        },
+    ).json()["data"]
+
+    mock_core, mock_ext, mock_custom = _make_mock_k8s_cluster_env(
+        argo_apps=[],
+        crd_names=["prometheuses.monitoring.coreos.com"],
+    )
+
+    with (
+        patch(
+            "citadel.service.k8s_cluster.actions.InstallArgoCDAction._get_kubernetes_clients",
+            return_value=(mock_core, mock_ext),
+        ),
+        patch(
+            "citadel.service.k8s_cluster.actions.client.CustomObjectsApi",
+            return_value=mock_custom,
+        ),
+        patch(
+            "citadel.tasks.k8s_cluster_status.sync_core_integrations_task.delay"
+        ) as mock_delay,
+    ):
+        resp = client.post(
+            f"/api/v1/k8s_clusters/{p1['id']}/_actions",
+            json={"action": "sync_core_integrations"},
+        )
+        assert resp.status_code == 200
+        mock_delay.assert_called_once_with(p1["id"])
+
+
+def test_sync_core_integrations_blocks_non_citadel_managed_argo_app(client: TestClient):
+    """An ArgoCD Application with a non-citadel manager label is not managed by our stack and should block sync."""
+    p1 = client.post(
+        "/api/v1/k8s_clusters",
+        json={
+            "name": "non-citadel-argo",
+            "title": "Non Citadel Argo",
+            "type": "in-cluster",
+        },
+    ).json()["data"]
+
+    mock_core, mock_ext, mock_custom = _make_mock_k8s_cluster_env(
+        argo_apps=[
+            {"metadata": {"name": "cnpg-operator", "labels": {"manager": "external"}}},
+        ],
+        crd_names=["clusters.postgresql.cnpg.io"],
+    )
+
+    with (
+        patch(
+            "citadel.service.k8s_cluster.actions.InstallArgoCDAction._get_kubernetes_clients",
+            return_value=(mock_core, mock_ext),
+        ),
+        patch(
+            "citadel.service.k8s_cluster.actions.client.CustomObjectsApi",
+            return_value=mock_custom,
+        ),
+        patch(
+            "citadel.tasks.k8s_cluster_status.sync_core_integrations_task.delay"
+        ) as mock_delay,
+    ):
+        resp = client.post(
+            f"/api/v1/k8s_clusters/{p1['id']}/_actions",
+            json={"action": "sync_core_integrations"},
+        )
+        assert resp.status_code == 409
+        assert "CNPG Operator" in resp.json()["detail"]
+        mock_delay.assert_not_called()
+
+
+def test_sync_core_integrations_allows_after_conflicting_operator_removed(client: TestClient):
+    """Sync should be blocked while conflict exists and succeed once the conflicting operator is removed."""
+    p1 = client.post(
+        "/api/v1/k8s_clusters",
+        json={
+            "name": "conflict-then-removed",
+            "title": "Conflict Then Removed",
+            "type": "in-cluster",
+        },
+    ).json()["data"]
+
+    mock_core, mock_ext, mock_custom = _make_mock_k8s_cluster_env(
+        argo_apps=[],
+        crd_names=["clusters.postgresql.cnpg.io"],
+    )
+
+    with (
+        patch(
+            "citadel.service.k8s_cluster.actions.InstallArgoCDAction._get_kubernetes_clients",
+            return_value=(mock_core, mock_ext),
+        ),
+        patch(
+            "citadel.service.k8s_cluster.actions.client.CustomObjectsApi",
+            return_value=mock_custom,
+        ),
+        patch(
+            "citadel.tasks.k8s_cluster_status.sync_core_integrations_task.delay"
+        ) as mock_delay,
+    ):
+        resp1 = client.post(
+            f"/api/v1/k8s_clusters/{p1['id']}/_actions",
+            json={"action": "sync_core_integrations"},
+        )
+        assert resp1.status_code == 409
+        mock_delay.assert_not_called()
+
+    # Now simulate user removing the conflicting operator
+    mock_core2, mock_ext2, mock_custom2 = _make_mock_k8s_cluster_env(
+        argo_apps=[],
+        crd_names=[],
+    )
+    with (
+        patch(
+            "citadel.service.k8s_cluster.actions.InstallArgoCDAction._get_kubernetes_clients",
+            return_value=(mock_core2, mock_ext2),
+        ),
+        patch(
+            "citadel.service.k8s_cluster.actions.client.CustomObjectsApi",
+            return_value=mock_custom2,
+        ),
+        patch(
+            "citadel.tasks.k8s_cluster_status.sync_core_integrations_task.delay"
+        ) as mock_delay2,
+    ):
+        resp2 = client.post(
+            f"/api/v1/k8s_clusters/{p1['id']}/_actions",
+            json={"action": "sync_core_integrations"},
+        )
+        assert resp2.status_code == 200
+        mock_delay2.assert_called_once_with(p1["id"])
+
+
+def test_sync_core_integrations_blocks_newer_argocd_application_version(client: TestClient):
+    """Syncing should fail with 409 when an existing ArgoCD Application has a newer version than the stack."""
+    p1 = client.post(
+        "/api/v1/k8s_clusters",
+        json={
+            "name": "conflict-newer-argo-app",
+            "title": "Conflict Newer Argo App",
+            "type": "in-cluster",
+        },
+    ).json()["data"]
+
+    mock_core, mock_ext, mock_custom = _make_mock_k8s_cluster_env(
+        argo_apps=[
+            {
+                "metadata": {"name": "cnpg-operator", "labels": {"manager": "citadel"}},
+                "spec": {"source": {"targetRevision": "99.0.0"}},
+            },
+        ],
+    )
+
+    with (
+        patch(
+            "citadel.service.k8s_cluster.actions.InstallArgoCDAction._get_kubernetes_clients",
+            return_value=(mock_core, mock_ext),
+        ),
+        patch(
+            "citadel.service.k8s_cluster.actions.client.CustomObjectsApi",
+            return_value=mock_custom,
+        ),
+        patch(
+            "citadel.tasks.k8s_cluster_status.sync_core_integrations_task.delay"
+        ) as mock_delay,
+    ):
+        resp = client.post(
+            f"/api/v1/k8s_clusters/{p1['id']}/_actions",
+            json={"action": "sync_core_integrations"},
+        )
+        assert resp.status_code == 409
+        detail = resp.json()["detail"]
+        assert "CNPG Operator" in detail
+        assert "99.0.0" in detail
+        mock_delay.assert_not_called()
+
+
+def test_sync_core_integrations_allows_older_argocd_application_version(client: TestClient):
+    """Syncing should succeed when an existing Citadel-managed ArgoCD Application has an older version (upgrade)."""
+    p1 = client.post(
+        "/api/v1/k8s_clusters",
+        json={
+            "name": "allow-older-argo-app",
+            "title": "Allow Older Argo App",
+            "type": "in-cluster",
+        },
+    ).json()["data"]
+
+    mock_core, mock_ext, mock_custom = _make_mock_k8s_cluster_env(
+        argo_apps=[
+            {
+                "metadata": {"name": "cnpg-operator", "labels": {"manager": "citadel"}},
+                "spec": {"source": {"targetRevision": "0.26.0"}},
+            },
+        ],
+    )
+
+    with (
+        patch(
+            "citadel.service.k8s_cluster.actions.InstallArgoCDAction._get_kubernetes_clients",
+            return_value=(mock_core, mock_ext),
+        ),
+        patch(
+            "citadel.service.k8s_cluster.actions.client.CustomObjectsApi",
+            return_value=mock_custom,
+        ),
+        patch(
+            "citadel.tasks.k8s_cluster_status.sync_core_integrations_task.delay"
+        ) as mock_delay,
+    ):
+        resp = client.post(
+            f"/api/v1/k8s_clusters/{p1['id']}/_actions",
+            json={"action": "sync_core_integrations"},
+        )
+        assert resp.status_code == 200
+        mock_delay.assert_called_once_with(p1["id"])
+
+
+def test_sync_core_integrations_blocks_newer_argocd_installation(client: TestClient, test_stack):
+    """Syncing should fail with 409 when existing ArgoCD installation is newer than the stack version."""
+    p1 = client.post(
+        "/api/v1/k8s_clusters",
+        json={
+            "name": "conflict-newer-argocd",
+            "title": "Conflict Newer ArgoCD",
+            "type": "in-cluster",
+            "stack_id": test_stack.id,
+        },
+    ).json()["data"]
+
+    mock_core, mock_ext, mock_custom = _make_mock_k8s_cluster_env(argo_apps=[])
+
+    with (
+        patch(
+            "citadel.service.k8s_cluster.actions.InstallArgoCDAction._get_kubernetes_clients",
+            return_value=(mock_core, mock_ext),
+        ),
+        patch(
+            "citadel.service.k8s_cluster.actions.client.CustomObjectsApi",
+            return_value=mock_custom,
+        ),
+        patch(
+            "citadel.service.k8s_cluster.actions.InstallArgoCDAction._get_live_argocd_versions_sync",
+            return_value=("v99.0.0", "99.0.0"),
+        ),
+        patch(
+            "citadel.tasks.k8s_cluster_status.sync_core_integrations_task.delay"
+        ) as mock_delay,
+    ):
+        resp = client.post(
+            f"/api/v1/k8s_clusters/{p1['id']}/_actions",
+            json={"action": "sync_core_integrations"},
+        )
+        assert resp.status_code == 409
+        detail = resp.json()["detail"]
+        assert "ArgoCD" in detail
+        assert "99.0.0" in detail
+        mock_delay.assert_not_called()
+
+
+def test_sync_core_integrations_blocks_newer_operator_pod_version_with_argo_app(client: TestClient):
+    """Syncing should fail with 409 when live operator pod version is newer than stack version even if ArgoCD app exists."""
+    p1 = client.post(
+        "/api/v1/k8s_clusters",
+        json={
+            "name": "conflict-newer-kafka-pod",
+            "title": "Conflict Newer Kafka Pod",
+            "type": "in-cluster",
+        },
+    ).json()["data"]
+
+    mock_core, mock_ext, mock_custom = _make_mock_k8s_cluster_env(
+        argo_apps=[
+            {
+                "metadata": {"name": "kafka-operator", "labels": {"manager": "citadel"}},
+                "spec": {"source": {"targetRevision": "0.50.1"}},
+            },
+        ],
+    )
+    newer_pod = MagicMock()
+    newer_pod.metadata.labels = {"app.kubernetes.io/version": "99.0.0"}
+    newer_pod.spec.containers = []
+
+    def _list_pods_with_version(label_selector: str = ""):
+        if label_selector == "name=strimzi-cluster-operator":
+            return MagicMock(items=[newer_pod])
+        return MagicMock(items=[])
+
+    mock_core.list_pod_for_all_namespaces.side_effect = _list_pods_with_version
+
+    with (
+        patch(
+            "citadel.service.k8s_cluster.actions.InstallArgoCDAction._get_kubernetes_clients",
+            return_value=(mock_core, mock_ext),
+        ),
+        patch(
+            "citadel.service.k8s_cluster.actions.client.CustomObjectsApi",
+            return_value=mock_custom,
+        ),
+        patch(
+            "citadel.tasks.k8s_cluster_status.sync_core_integrations_task.delay"
+        ) as mock_delay,
+    ):
+        resp = client.post(
+            f"/api/v1/k8s_clusters/{p1['id']}/_actions",
+            json={"action": "sync_core_integrations"},
+        )
+        assert resp.status_code == 409
+        detail = resp.json()["detail"]
+        assert "Kafka Operator" in detail
+        assert "99.0.0" in detail
+        mock_delay.assert_not_called()
+
+
 
 
 

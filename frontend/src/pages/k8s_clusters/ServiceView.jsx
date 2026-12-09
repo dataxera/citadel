@@ -217,7 +217,8 @@ const ServiceView = ({
             pollClusterState();
         } catch (e) {
             console.error(e);
-            showError("Failed to trigger core integrations sync");
+            const detail = e?.response?.data?.detail;
+            showError(detail || "Failed to trigger core integrations sync");
         } finally {
             setInstallingActions(prev => ({ ...prev, [actionId]: false }));
         }
