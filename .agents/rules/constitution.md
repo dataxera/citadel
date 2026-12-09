@@ -172,3 +172,60 @@ the tests first before implementing the fixes.
 - **Session Commit**: Session commit is already handled by the session object dependency. No explicit commit on views. Celery tasks require explicit commit because it does not use dependency injection.
 - **Remember Lessons**: Maintain a lessons learned registry in .agents/custom/MEMORY.md of any corrections instructed by user.
 - **Architecture Decision Record**: Maintain a ADR registry in docs/architecture-decisions/ of any architectural decisions. one .md file per record.
+
+---
+
+## 9. Repository Structure
+
+### Root Directory
+- `pyproject.toml`: `uv` workspace root (`backend`, `releaser`).
+- `VERSION.txt`, `CHANGELOG.md`: Application version and release changelog.
+- `Dockerfile`, `docker-compose.yml`, `docker-compose.e2e.yml`: Container build and local/E2E orchestration definitions.
+- `setup-dev.py`, `start-dev.py`, `start.sh`, `stop.sh`: Local development environment setup and start/stop scripts.
+- `run-all-tests.sh`, `run-e2e-tests.sh`: Docker-based full test suite and E2E test runners.
+- `mkdocs.yml`, `.readthedocs.yaml`: MkDocs documentation site configuration.
+- `HACKING.md`, `README.md`, `TODO.md`: Contributor guide, project overview, and task notes.
+
+### `.agents/` (Agent Rules, Skills & Memory)
+- `.agents/rules/`: Always-loaded project rules (`constitution.md`, `frontend.md`, `spdx.md`).
+- `.agents/skills/`: Domain-specific `dxc-*` skills (`SKILL.md`) for backend, frontend, packaging, testing, and releases.
+- `.agents/custom/MEMORY.md`: Lessons learned registry from user corrections.
+
+### `backend/` (FastAPI + SQLModel + Celery Backend)
+- `backend/pyproject.toml`, `backend/alembic.ini`: Python package config and Alembic migration settings.
+- `backend/migration/`: Alembic migration environment (`env.py`) and versioned migrations (`versions/`).
+- `backend/src/citadel/`:
+  - `app.py`, `celery_app.py`, `cli.py`, `config.py`, `crypto.py`: FastAPI entrypoint, Celery app, CLI, settings, and encryption helpers.
+  - `fw/`: Core framework — base models (`model.py`), CRUD/service engine (`service.py`), actions (`action.py`), hooks (`hooks.py`), permissions (`permission.py`), schemas (`schema.py`), registry (`registry.py`), auth (`auth/`), mixins (`mixins/`), ArgoCD drift, cert-manager, and K8s metrics.
+  - `service/`: Standard metadata and control-plane services (`project`, `k8s_cluster`, `data_platform`, `stack`, `s3_storage`, `git_repo`, `container_registry`, `ssh_key`, `trusted_certs`, `ldap_config`, `smtp_config`, `user`, `project_user`, `system_license`, `system_update`, `fleet`, `dependency_tracker`, `name_tracker`).
+  - `platform_service/`: Kubernetes-deployed platform component services (`airflow`, `custom_app`, `doris`, `elasticsearch`, `hive_metastore`, `kafka`, `nifi`, `pgsql`, `ranger`, `solr`, `superset`, `trino`, `zookeeper`), plus shared `actions.py`, `overview.py`, `version.py`.
+  - `datasource_service/`: Data source connectors (`api_source`, `database_source`, `streaming_source`, `web_source`).
+  - `ext/`: Extension modules (e.g., `data_source/`).
+  - `operator/`: Kubernetes CRD definitions and operator handlers (`crd.py`, `crdgenerator.py`, `operator.py`, `handler/`).
+  - `tasks/`: Celery background tasks (`platform_status.py`, `k8s_cluster_status.py`, `project_status.py`, `project_tasks.py`, `data_platform_tasks.py`, `platform_version.py`, `poll_coordinator.py`, `resiliency.py`, `system_update.py`, `name_tracker.py`).
+  - `resources/`: Bundled static assets (`assets/`), license texts/keys (`licenses/`), stack definitions (`stacks/citadel-*.yml`), and Jinja2 K8s templates (`templates/`).
+- `backend/tests/`: `pytest` unit/integration tests mirroring `citadel/` (`fw/`, `service/`, `platform_service/`, `datasource_service/`, `operator/`, `tasks/`, `security/`).
+- `backend/e2e_k8s/`: Tier 3 real-Kubernetes E2E lifecycle tests.
+
+### `frontend/` (React + Vite Web UI)
+- `frontend/package.json`, `frontend/vite.config.js`, `frontend/eslint.config.js`, `frontend/playwright.config.js`: Node dependencies, Vite build, ESLint, and Playwright config.
+- `frontend/src/`:
+  - `main.jsx`, `index.css`: App bootstrap and global styles.
+  - `components/`: Reusable UI components (`DynamicForm`, `ResourceCard`, `ResourceCreatePage`, `WizardStepper`, `SyncProgressAccordion`, `service_tabs/`, etc.).
+  - `pages/`: Feature pages per service/platform component (`projects`, `k8s_clusters`, `data_platforms`, `pgsql`, `kafka`, `trino`, `airflow`, `superset`, `doris`, `nifi`, `hive_metastore`, `custom_app`, `system_updates`, etc.).
+  - `hooks/`: Custom React hooks (`usePermissions.js`, `useResources.js`, `useStatePolling.js`).
+  - `layouts/`: Page layouts (`MainLayout.jsx`).
+  - `providers/`: React context providers (`AuthProvider.jsx`, `NotificationProvider.jsx`).
+  - `services/`: API client and service helpers (`api.js`, `systemUpdate.js`).
+  - `utils/`: Shared frontend utilities (`cn.js`, `deployProgress.js`, `statusStyles.js`).
+  - `test/`: Frontend unit test setup (`setup.js`).
+- `frontend/e2e/`: Tier 2 Playwright end-to-end tests.
+
+### `charts/`, `images/`, `container/`, `releaser/`, `scripts/`, `docs/`, `ext_src/`
+- `charts/`: Helm charts (`citadel`, `citadel-project-integrations`, `custom-app`, `hive-metastore`, `kafka`, `nifi`).
+- `images/`: Custom container image builds and version markers (`airflow`, `citadel-probe` [Rust probe], `hive-metastore`, `kafka`, `nifi`, `superset`, `trino`).
+- `container/`: Runtime container configs (`nginx*.conf`, `start.sh`, `dex-config.e2e.yaml`, `seaweedfs-s3.e2e.json`).
+- `releaser/`: `dxc_releaser` Python package for building, versioning, and releasing Helm charts and container images.
+- `scripts/`: Utility scripts (`install.sh`, `cleanup-e2e-k8s.sh`, `license_tool.py`).
+- `docs/`: MkDocs documentation (`user/`, `admin/`, `installation/`, `developer/`, `architecture-decisions/`).
+- `ext_src/`: Vendored external source/binaries (e.g., `ranger-2.8.0-usersync/`).
