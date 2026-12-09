@@ -104,6 +104,8 @@ def _extract_pod_info(pod: Any) -> dict[str, Any]:
     restarts = sum(int(getattr(cs, "restart_count", 0) or 0) for cs in container_statuses)
 
     phase = getattr(status, "phase", None) or "Unknown"
+    if getattr(meta, "deletion_timestamp", None) is not None:
+        phase = "Terminating"
     status_reason = phase
     for cs in container_statuses:
         state = getattr(cs, "state", None)

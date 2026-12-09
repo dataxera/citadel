@@ -42,7 +42,7 @@ const PodPhaseBadge = ({ phase, reason }) => {
             ? 'dxc-badge-success'
             : normalized === 'pending'
               ? 'dxc-badge-warning'
-              : normalized === 'failed' || normalized === 'unknown'
+              : normalized === 'failed' || normalized === 'unknown' || normalized === 'terminating'
                 ? 'dxc-badge-danger'
                 : 'dxc-badge-neutral';
     return <span className={cls}>{label}</span>;

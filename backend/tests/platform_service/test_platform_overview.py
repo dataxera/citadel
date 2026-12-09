@@ -12,6 +12,7 @@ from sqlmodel import Session
 
 from citadel.platform_service.overview import (
     ServiceOverviewSpec,
+    _extract_pod_info,
     collect_platform_overview,
 )
 from citadel.platform_service.pgsql import PgSqlPlatform, PgSqlPlatformService, PgSqlPlatformState
@@ -19,12 +20,19 @@ from citadel.service.k8s_cluster.model import K8sCluster, K8sClusterType
 from citadel.service.project.probe_client import ProbeClientError
 
 
-def _make_pod(name: str, phase: str = "Running", ready: bool = True, restarts: int = 0):
+def _make_pod(
+    name: str,
+    phase: str = "Running",
+    ready: bool = True,
+    restarts: int = 0,
+    deletion_timestamp: datetime | None = None,
+):
     """Build a mock Kubernetes Pod object."""
     return SimpleNamespace(
         metadata=SimpleNamespace(
             name=name,
             creation_timestamp=datetime(2026, 12, 1, 10, 0, 0, tzinfo=timezone.utc),
+            deletion_timestamp=deletion_timestamp,
         ),
         spec=SimpleNamespace(
             node_name="worker-1",
@@ -290,6 +298,27 @@ async def test_collect_platform_overview_with_probe_prometheus_and_alertmanager(
     assert len(result["alerts"]) == 1
     assert result["alerts"][0]["name"] == "PostgreSQLHighConnections"
     assert result["alerts"][0]["source"] == "alertmanager"
+
+
+def test_extract_pod_info_terminating_when_deletion_timestamp_set():
+    """Verify _extract_pod_info reports Terminating when pod metadata.deletion_timestamp is set."""
+    pod = _make_pod(
+        "pg1-terminating",
+        phase="Running",
+        ready=False,
+        deletion_timestamp=datetime(2026, 12, 9, 12, 0, 0, tzinfo=timezone.utc),
+    )
+    info = _extract_pod_info(pod)
+    assert info["phase"] == "Terminating"
+    assert info["status_reason"] == "Terminating"
+
+
+def test_extract_pod_info_running_when_no_deletion_timestamp():
+    """Verify _extract_pod_info reports Running when pod metadata.deletion_timestamp is None."""
+    pod = _make_pod("pg1-running", phase="Running", ready=True, deletion_timestamp=None)
+    info = _extract_pod_info(pod)
+    assert info["phase"] == "Running"
+    assert info["status_reason"] == "Running"
 
 
 def test_pgsql_overview_route_registered():
