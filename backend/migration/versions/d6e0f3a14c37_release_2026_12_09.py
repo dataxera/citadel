@@ -1,11 +1,11 @@
 # SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 # SPDX-License-Identifier: AGPLv3+
 
-"""Add Java memory tuning and component-specific CPU/memory tunables
+"""Release migration: split Superset/Airflow resources and add Java/component tunables
 
 Revision ID: d6e0f3a14c37
-Revises: c5d9e2f03b26
-Create Date: 2026-12-09 21:40:00.000000
+Revises: a3f9b2c71d04
+Create Date: 2026-12-09 22:55:00.000000
 
 """
 from typing import Sequence, Union
@@ -16,13 +16,91 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = "d6e0f3a14c37"
-down_revision: Union[str, Sequence[str], None] = "c5d9e2f03b26"
+down_revision: Union[str, Sequence[str], None] = "a3f9b2c71d04"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    """Add Java memory tuning and component-specific CPU/memory tunable columns."""
+    """Apply squashed schema changes for Superset/Airflow resource splits and Java/component tunables."""
+    # --- Superset resource split ---
+    with op.batch_alter_table("dxc_superset_platform") as batch_op:
+        batch_op.add_column(sa.Column("web_cpu_request", sa.Float(), nullable=False, server_default="0.5"))
+        batch_op.add_column(sa.Column("web_cpu_limit", sa.Float(), nullable=False, server_default="2.0"))
+        batch_op.add_column(sa.Column("web_mem_request", sa.Float(), nullable=False, server_default="2.0"))
+        batch_op.add_column(sa.Column("web_mem_limit", sa.Float(), nullable=False, server_default="4.0"))
+        batch_op.add_column(sa.Column("worker_cpu_request", sa.Float(), nullable=False, server_default="0.5"))
+        batch_op.add_column(sa.Column("worker_cpu_limit", sa.Float(), nullable=False, server_default="2.0"))
+        batch_op.add_column(sa.Column("worker_mem_request", sa.Float(), nullable=False, server_default="2.0"))
+        batch_op.add_column(sa.Column("worker_mem_limit", sa.Float(), nullable=False, server_default="4.0"))
+        batch_op.add_column(sa.Column("scheduler_cpu_request", sa.Float(), nullable=False, server_default="0.25"))
+        batch_op.add_column(sa.Column("scheduler_cpu_limit", sa.Float(), nullable=False, server_default="1.0"))
+        batch_op.add_column(sa.Column("scheduler_mem_request", sa.Float(), nullable=False, server_default="0.5"))
+        batch_op.add_column(sa.Column("scheduler_mem_limit", sa.Float(), nullable=False, server_default="1.0"))
+
+    op.execute(
+        """
+        UPDATE dxc_superset_platform
+        SET web_cpu_request = cpu_request,
+            web_cpu_limit = cpu_limit,
+            web_mem_request = mem_request,
+            web_mem_limit = mem_limit,
+            worker_cpu_request = cpu_request,
+            worker_cpu_limit = cpu_limit,
+            worker_mem_request = mem_request,
+            worker_mem_limit = mem_limit
+        """
+    )
+
+    with op.batch_alter_table("dxc_superset_platform") as batch_op:
+        batch_op.drop_column("cpu_request")
+        batch_op.drop_column("cpu_limit")
+        batch_op.drop_column("mem_request")
+        batch_op.drop_column("mem_limit")
+
+    # --- Airflow resource split, replicas, and worker storage ---
+    with op.batch_alter_table("dxc_airflow_platform") as batch_op:
+        batch_op.add_column(sa.Column("web_replicas", sa.Integer(), nullable=False, server_default="1"))
+        batch_op.add_column(sa.Column("worker_replicas", sa.Integer(), nullable=False, server_default="1"))
+        batch_op.add_column(sa.Column("worker_storage_size", sa.String(), nullable=False, server_default="10Gi"))
+        batch_op.add_column(sa.Column("web_cpu_request", sa.Float(), nullable=False, server_default="0.5"))
+        batch_op.add_column(sa.Column("web_cpu_limit", sa.Float(), nullable=False, server_default="2.0"))
+        batch_op.add_column(sa.Column("web_mem_request", sa.Float(), nullable=False, server_default="2.0"))
+        batch_op.add_column(sa.Column("web_mem_limit", sa.Float(), nullable=False, server_default="4.0"))
+        batch_op.add_column(sa.Column("worker_cpu_request", sa.Float(), nullable=False, server_default="0.5"))
+        batch_op.add_column(sa.Column("worker_cpu_limit", sa.Float(), nullable=False, server_default="2.0"))
+        batch_op.add_column(sa.Column("worker_mem_request", sa.Float(), nullable=False, server_default="2.0"))
+        batch_op.add_column(sa.Column("worker_mem_limit", sa.Float(), nullable=False, server_default="4.0"))
+        batch_op.add_column(sa.Column("scheduler_cpu_request", sa.Float(), nullable=False, server_default="0.5"))
+        batch_op.add_column(sa.Column("scheduler_cpu_limit", sa.Float(), nullable=False, server_default="2.0"))
+        batch_op.add_column(sa.Column("scheduler_mem_request", sa.Float(), nullable=False, server_default="2.0"))
+        batch_op.add_column(sa.Column("scheduler_mem_limit", sa.Float(), nullable=False, server_default="4.0"))
+
+    op.execute(
+        """
+        UPDATE dxc_airflow_platform
+        SET web_cpu_request = cpu_request,
+            web_cpu_limit = cpu_limit,
+            web_mem_request = mem_request,
+            web_mem_limit = mem_limit,
+            worker_cpu_request = cpu_request,
+            worker_cpu_limit = cpu_limit,
+            worker_mem_request = mem_request,
+            worker_mem_limit = mem_limit,
+            scheduler_cpu_request = cpu_request,
+            scheduler_cpu_limit = cpu_limit,
+            scheduler_mem_request = mem_request,
+            scheduler_mem_limit = mem_limit
+        """
+    )
+
+    with op.batch_alter_table("dxc_airflow_platform") as batch_op:
+        batch_op.drop_column("cpu_request")
+        batch_op.drop_column("cpu_limit")
+        batch_op.drop_column("mem_request")
+        batch_op.drop_column("mem_limit")
+
+    # --- Java memory tuning and component-specific CPU/memory tunables ---
     with op.batch_alter_table("dxc_pgsql_platform") as batch_op:
         batch_op.add_column(sa.Column("pg_shared_buffers", sa.String(), nullable=True, server_default="512MB"))
         batch_op.add_column(sa.Column("pg_effective_cache_size", sa.String(), nullable=True, server_default="1536MB"))
@@ -109,7 +187,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """Remove Java memory tuning and component-specific CPU/memory tunable columns."""
+    """Revert squashed schema changes back to revision a3f9b2c71d04."""
+    # --- Revert Java memory tuning and component-specific CPU/memory tunables ---
     with op.batch_alter_table("dxc_superset_platform") as batch_op:
         batch_op.drop_column("worker_max_tasks_per_child")
         batch_op.drop_column("worker_concurrency")
@@ -166,3 +245,68 @@ def downgrade() -> None:
         batch_op.drop_column("pg_work_mem")
         batch_op.drop_column("pg_effective_cache_size")
         batch_op.drop_column("pg_shared_buffers")
+
+    # --- Revert Airflow resource split, replicas, and worker storage ---
+    with op.batch_alter_table("dxc_airflow_platform") as batch_op:
+        batch_op.add_column(sa.Column("cpu_request", sa.Float(), nullable=False, server_default="0.5"))
+        batch_op.add_column(sa.Column("cpu_limit", sa.Float(), nullable=False, server_default="2.0"))
+        batch_op.add_column(sa.Column("mem_request", sa.Float(), nullable=False, server_default="2.0"))
+        batch_op.add_column(sa.Column("mem_limit", sa.Float(), nullable=False, server_default="4.0"))
+
+    op.execute(
+        """
+        UPDATE dxc_airflow_platform
+        SET cpu_request = web_cpu_request,
+            cpu_limit = web_cpu_limit,
+            mem_request = web_mem_request,
+            mem_limit = web_mem_limit
+        """
+    )
+
+    with op.batch_alter_table("dxc_airflow_platform") as batch_op:
+        batch_op.drop_column("scheduler_mem_limit")
+        batch_op.drop_column("scheduler_mem_request")
+        batch_op.drop_column("scheduler_cpu_limit")
+        batch_op.drop_column("scheduler_cpu_request")
+        batch_op.drop_column("worker_mem_limit")
+        batch_op.drop_column("worker_mem_request")
+        batch_op.drop_column("worker_cpu_limit")
+        batch_op.drop_column("worker_cpu_request")
+        batch_op.drop_column("web_mem_limit")
+        batch_op.drop_column("web_mem_request")
+        batch_op.drop_column("web_cpu_limit")
+        batch_op.drop_column("web_cpu_request")
+        batch_op.drop_column("worker_storage_size")
+        batch_op.drop_column("worker_replicas")
+        batch_op.drop_column("web_replicas")
+
+    # --- Revert Superset resource split ---
+    with op.batch_alter_table("dxc_superset_platform") as batch_op:
+        batch_op.add_column(sa.Column("cpu_request", sa.Float(), nullable=False, server_default="0.5"))
+        batch_op.add_column(sa.Column("cpu_limit", sa.Float(), nullable=False, server_default="2.0"))
+        batch_op.add_column(sa.Column("mem_request", sa.Float(), nullable=False, server_default="2.0"))
+        batch_op.add_column(sa.Column("mem_limit", sa.Float(), nullable=False, server_default="4.0"))
+
+    op.execute(
+        """
+        UPDATE dxc_superset_platform
+        SET cpu_request = web_cpu_request,
+            cpu_limit = web_cpu_limit,
+            mem_request = web_mem_request,
+            mem_limit = web_mem_limit
+        """
+    )
+
+    with op.batch_alter_table("dxc_superset_platform") as batch_op:
+        batch_op.drop_column("scheduler_mem_limit")
+        batch_op.drop_column("scheduler_mem_request")
+        batch_op.drop_column("scheduler_cpu_limit")
+        batch_op.drop_column("scheduler_cpu_request")
+        batch_op.drop_column("worker_mem_limit")
+        batch_op.drop_column("worker_mem_request")
+        batch_op.drop_column("worker_cpu_limit")
+        batch_op.drop_column("worker_cpu_request")
+        batch_op.drop_column("web_mem_limit")
+        batch_op.drop_column("web_mem_request")
+        batch_op.drop_column("web_cpu_limit")
+        batch_op.drop_column("web_cpu_request")
