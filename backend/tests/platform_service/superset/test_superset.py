@@ -31,18 +31,25 @@ def mock_service_dependencies():
 
 
 def test_superset_resource_defaults():
-    """Test default values for Superset resource limits"""
+    """Test default values for Superset per-component resource limits."""
     model = SupersetPlatform(name="test-superset", title="Test Superset", project_id=1, platform_pgsql_id=1)
-    # The defaults are 0.5/2.0 CPU and 2.0/4.0 Memory
-    assert model.cpu_request == 0.5
-    assert model.cpu_limit == 2.0
-    assert model.mem_request == 2.0
-    assert model.mem_limit == 4.0
+    assert model.web_cpu_request == 0.5
+    assert model.web_cpu_limit == 2.0
+    assert model.web_mem_request == 2.0
+    assert model.web_mem_limit == 4.0
+    assert model.worker_cpu_request == 0.5
+    assert model.worker_cpu_limit == 2.0
+    assert model.worker_mem_request == 2.0
+    assert model.worker_mem_limit == 4.0
+    assert model.scheduler_cpu_request == 0.25
+    assert model.scheduler_cpu_limit == 1.0
+    assert model.scheduler_mem_request == 0.5
+    assert model.scheduler_mem_limit == 1.0
     assert model.sqllab_enabled is True
 
 
 def test_superset_validation():
-    """Test validation logic for Superset"""
+    """Test validation logic for Superset per-component resource limits."""
     # Valid case
     model = SupersetPlatform.model_validate(
         {
@@ -50,25 +57,39 @@ def test_superset_validation():
             "title": "Test Superset",
             "project_id": 1,
             "platform_pgsql_id": 1,
-            "cpu_request": 0.5,
-            "cpu_limit": 1.0,
+            "web_cpu_request": 0.5,
+            "web_cpu_limit": 1.0,
+            "worker_cpu_request": 1.0,
+            "worker_cpu_limit": 2.0,
+            "scheduler_cpu_request": 0.25,
+            "scheduler_cpu_limit": 0.5,
         }
     )
-    assert model.cpu_request == 0.5
+    assert model.web_cpu_request == 0.5
+    assert model.worker_cpu_request == 1.0
+    assert model.scheduler_cpu_request == 0.25
 
-    # Invalid CPU: request > limit
-    with pytest.raises(ValidationError) as excinfo:
-        SupersetPlatform.model_validate(
-            {
-                "name": "test-superset",
-                "title": "Test Superset",
-                "project_id": 1,
-                "platform_pgsql_id": 1,
-                "cpu_request": 2.0,
-                "cpu_limit": 1.0,
-            }
-        )
-    assert "CPU request cannot be greater than CPU limit" in str(excinfo.value)
+    # Invalid CPU/Memory: request > limit for web, worker, scheduler
+    invalid_cases = [
+        ({"web_cpu_request": 2.0, "web_cpu_limit": 1.0}, "Web CPU request cannot be greater than Web CPU limit"),
+        ({"web_mem_request": 4.0, "web_mem_limit": 2.0}, "Web Memory request cannot be greater than Web Memory limit"),
+        ({"worker_cpu_request": 2.0, "worker_cpu_limit": 1.0}, "Worker CPU request cannot be greater than Worker CPU limit"),
+        ({"worker_mem_request": 4.0, "worker_mem_limit": 2.0}, "Worker Memory request cannot be greater than Worker Memory limit"),
+        ({"scheduler_cpu_request": 2.0, "scheduler_cpu_limit": 1.0}, "Scheduler CPU request cannot be greater than Scheduler CPU limit"),
+        ({"scheduler_mem_request": 4.0, "scheduler_mem_limit": 2.0}, "Scheduler Memory request cannot be greater than Scheduler Memory limit"),
+    ]
+    for overrides, expected_msg in invalid_cases:
+        with pytest.raises(ValidationError) as excinfo:
+            SupersetPlatform.model_validate(
+                {
+                    "name": "test-superset",
+                    "title": "Test Superset",
+                    "project_id": 1,
+                    "platform_pgsql_id": 1,
+                    **overrides,
+                }
+            )
+        assert expected_msg in str(excinfo.value)
 
 
 def test_superset_auth_role_mapping_validation():
@@ -129,6 +150,18 @@ async def test_superset_template_rendering(mock_service_dependencies):
         database_source_ids=[20],
         trino_ids=[30],
         doris_ids=[40],
+        web_cpu_request=0.5,
+        web_cpu_limit=2.0,
+        web_mem_request=1.5,
+        web_mem_limit=3.0,
+        worker_cpu_request=1.0,
+        worker_cpu_limit=4.0,
+        worker_mem_request=2.5,
+        worker_mem_limit=6.0,
+        scheduler_cpu_request=0.25,
+        scheduler_cpu_limit=0.5,
+        scheduler_mem_request=0.5,
+        scheduler_mem_limit=1.0,
         auth_role_mapping=[
             SupersetRoleMapping(entity="admin@citadel.io", role="Admin"),
             SupersetRoleMapping(entity="admin@citadel.io", role="Alpha"),
@@ -271,6 +304,19 @@ async def test_superset_template_rendering(mock_service_dependencies):
         assert "/etc/superset/trino-certs/tls.crt" in mounts
         assert "/etc/superset/trino-certs/tls.key" in mounts
         assert values["supersetNode"]["connections"]["db_type"] == "postgresql+psycopg2"
+        assert values["supersetNode"]["resources"] == {
+            "requests": {"cpu": 0.5, "memory": "1.5Gi"},
+            "limits": {"cpu": 2.0, "memory": "3.0Gi"},
+        }
+        assert values["supersetWorker"]["resources"] == {
+            "requests": {"cpu": 1.0, "memory": "2.5Gi"},
+            "limits": {"cpu": 4.0, "memory": "6.0Gi"},
+        }
+        assert values["supersetCeleryBeat"]["enabled"] is True
+        assert values["supersetCeleryBeat"]["resources"] == {
+            "requests": {"cpu": 0.25, "memory": "0.5Gi"},
+            "limits": {"cpu": 0.5, "memory": "1.0Gi"},
+        }
         
         # Verify initscript database auto-cleanup exists in rendered helm values
         assert "initscript" in values["init"]

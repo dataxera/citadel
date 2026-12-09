@@ -96,20 +96,30 @@ spec:
             db_name: "{{ db_name }}"
           resources:
             requests:
-              cpu: {{ cpu_request }}
-              memory: {{ mem_request }}Gi
+              cpu: {{ web_cpu_request }}
+              memory: {{ web_mem_request }}Gi
             limits:
-              cpu: {{ cpu_limit }}
-              memory: {{ mem_limit }}Gi
+              cpu: {{ web_cpu_limit }}
+              memory: {{ web_mem_limit }}Gi
 
         supersetWorker:
           resources:
             requests:
-              cpu: {{ cpu_request }}
-              memory: {{ mem_request }}Gi
+              cpu: {{ worker_cpu_request }}
+              memory: {{ worker_mem_request }}Gi
             limits:
-              cpu: {{ cpu_limit }}
-              memory: {{ mem_limit }}Gi
+              cpu: {{ worker_cpu_limit }}
+              memory: {{ worker_mem_limit }}Gi
+
+        supersetCeleryBeat:
+          enabled: true
+          resources:
+            requests:
+              cpu: {{ scheduler_cpu_request }}
+              memory: {{ scheduler_mem_request }}Gi
+            limits:
+              cpu: {{ scheduler_cpu_limit }}
+              memory: {{ scheduler_mem_limit }}Gi
 
         init:
           adminUser:

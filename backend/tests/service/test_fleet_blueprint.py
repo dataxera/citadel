@@ -629,6 +629,12 @@ def test_blueprint_presets_explicit_resources_and_sizing_baselines(client: TestC
                             assert f"{prefix}{field}" in preset, (
                                 f"{bp['id']}.{step['step_key']}.{preset_name} missing {prefix}{field}"
                             )
+                elif step["service_key"] == "superset":
+                    for prefix in ("web_", "worker_", "scheduler_"):
+                        for field in ("cpu_request", "cpu_limit", "mem_request", "mem_limit"):
+                            assert f"{prefix}{field}" in preset, (
+                                f"{bp['id']}.{step['step_key']}.{preset_name} missing {prefix}{field}"
+                            )
                 else:
                     for field in ("cpu_request", "cpu_limit", "mem_request", "mem_limit"):
                         assert field in preset, (

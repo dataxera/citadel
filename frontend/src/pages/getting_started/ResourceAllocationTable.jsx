@@ -194,6 +194,10 @@ const ResourceAllocationTable = ({
                                 basePreset.fe_replicas != null ||
                                 basePreset.be_replicas != null ||
                                 basePreset.fe_storage_size != null;
+                            const isSuperset =
+                                basePreset.web_cpu_request != null ||
+                                basePreset.worker_cpu_request != null ||
+                                basePreset.scheduler_cpu_request != null;
                             const replicaField =
                                 basePreset.instances != null
                                     ? 'instances'
@@ -304,6 +308,40 @@ const ResourceAllocationTable = ({
                                                     />
                                                 </div>
                                             </div>
+                                        ) : isSuperset ? (
+                                            <div className="flex flex-col items-end gap-1.5">
+                                                {[
+                                                    { key: 'web', label: 'Web', defReq: 0.5, defLim: 2 },
+                                                    { key: 'worker', label: 'Worker', defReq: 0.5, defLim: 2 },
+                                                    { key: 'scheduler', label: 'Sched', defReq: 0.25, defLim: 1 },
+                                                ].map(({ key, label, defReq, defLim }) => {
+                                                    const reqField = `${key}_cpu_request`;
+                                                    const limField = `${key}_cpu_limit`;
+                                                    const isInvalid = Number(cfg[reqField]) > Number(cfg[limField]);
+                                                    return (
+                                                        <div key={key} className="flex items-center justify-end gap-1.5">
+                                                            <span className="text-[10px] font-semibold text-slate-400 w-10 text-right">{label}</span>
+                                                            <NumberStepper
+                                                                ariaLabel={`${step.label} ${label} CPU request`}
+                                                                value={cfg[reqField] ?? defReq}
+                                                                min={0.1}
+                                                                step={0.1}
+                                                                invalid={isInvalid}
+                                                                onChange={(v) => onUpdateOverride(step.step_key, reqField, v)}
+                                                            />
+                                                            <span className="text-slate-400">/</span>
+                                                            <NumberStepper
+                                                                ariaLabel={`${step.label} ${label} CPU limit`}
+                                                                value={cfg[limField] ?? defLim}
+                                                                min={0.1}
+                                                                step={0.1}
+                                                                invalid={isInvalid}
+                                                                onChange={(v) => onUpdateOverride(step.step_key, limField, v)}
+                                                            />
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
                                         ) : (basePreset.cpu_request != null || basePreset.cpu_limit != null) ? (
                                             <div className="flex items-center justify-end gap-1.5">
                                                 <NumberStepper
@@ -373,6 +411,40 @@ const ResourceAllocationTable = ({
                                                         onChange={(v) => onUpdateOverride(step.step_key, 'be_mem_limit', v)}
                                                     />
                                                 </div>
+                                            </div>
+                                        ) : isSuperset ? (
+                                            <div className="flex flex-col items-end gap-1.5">
+                                                {[
+                                                    { key: 'web', label: 'Web', defReq: 2, defLim: 4 },
+                                                    { key: 'worker', label: 'Worker', defReq: 2, defLim: 4 },
+                                                    { key: 'scheduler', label: 'Sched', defReq: 0.5, defLim: 1 },
+                                                ].map(({ key, label, defReq, defLim }) => {
+                                                    const reqField = `${key}_mem_request`;
+                                                    const limField = `${key}_mem_limit`;
+                                                    const isInvalid = Number(cfg[reqField]) > Number(cfg[limField]);
+                                                    return (
+                                                        <div key={key} className="flex items-center justify-end gap-1.5">
+                                                            <span className="text-[10px] font-semibold text-slate-400 w-10 text-right">{label}</span>
+                                                            <NumberStepper
+                                                                ariaLabel={`${step.label} ${label} RAM request`}
+                                                                value={cfg[reqField] ?? defReq}
+                                                                min={0.5}
+                                                                step={0.5}
+                                                                invalid={isInvalid}
+                                                                onChange={(v) => onUpdateOverride(step.step_key, reqField, v)}
+                                                            />
+                                                            <span className="text-slate-400">/</span>
+                                                            <NumberStepper
+                                                                ariaLabel={`${step.label} ${label} RAM limit`}
+                                                                value={cfg[limField] ?? defLim}
+                                                                min={0.5}
+                                                                step={0.5}
+                                                                invalid={isInvalid}
+                                                                onChange={(v) => onUpdateOverride(step.step_key, limField, v)}
+                                                            />
+                                                        </div>
+                                                    );
+                                                })}
                                             </div>
                                         ) : (basePreset.mem_request != null || basePreset.mem_limit != null) ? (
                                             <div className="flex items-center justify-end gap-1.5">

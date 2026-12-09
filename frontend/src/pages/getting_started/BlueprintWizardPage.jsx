@@ -272,6 +272,18 @@ const BlueprintWizardPage = () => {
             if (cfg.be_mem_request != null && cfg.be_mem_limit != null && Number(cfg.be_mem_request) > Number(cfg.be_mem_limit)) {
                 return true;
             }
+            for (const prefix of ['web', 'worker', 'scheduler']) {
+                const cReq = cfg[`${prefix}_cpu_request`];
+                const cLim = cfg[`${prefix}_cpu_limit`];
+                const mReq = cfg[`${prefix}_mem_request`];
+                const mLim = cfg[`${prefix}_mem_limit`];
+                if (cReq != null && cLim != null && Number(cReq) > Number(cLim)) {
+                    return true;
+                }
+                if (mReq != null && mLim != null && Number(mReq) > Number(mLim)) {
+                    return true;
+                }
+            }
             return false;
         });
     }, [selectedBlueprint?.steps, sizePreset, stepOverrides]);

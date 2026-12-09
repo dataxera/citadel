@@ -87,6 +87,13 @@ const computeTotalResources = (services) => {
         if (typeof res.be_mem_request === 'number') memReq += res.be_mem_request;
         if (typeof res.be_mem_limit === 'number') memLim += res.be_mem_limit;
 
+        for (const prefix of ['web', 'worker', 'scheduler']) {
+            if (typeof res[`${prefix}_cpu_request`] === 'number') cpuReq += res[`${prefix}_cpu_request`];
+            if (typeof res[`${prefix}_cpu_limit`] === 'number') cpuLim += res[`${prefix}_cpu_limit`];
+            if (typeof res[`${prefix}_mem_request`] === 'number') memReq += res[`${prefix}_mem_request`];
+            if (typeof res[`${prefix}_mem_limit`] === 'number') memLim += res[`${prefix}_mem_limit`];
+        }
+
         if (res.storage_size) storageGiB += parseGiB(res.storage_size) * count;
         if (res.fe_storage_size) storageGiB += parseGiB(res.fe_storage_size);
         if (res.be_storage_size) storageGiB += parseGiB(res.be_storage_size);
@@ -512,6 +519,7 @@ const GenericDataPlatformOverview = ({
                                 {(replicaLabel ||
                                     typeof res.cpu_limit === 'number' ||
                                     typeof res.mem_limit === 'number' ||
+                                    typeof res.web_cpu_limit === 'number' ||
                                     res.storage_size ||
                                     deps.length > 0) && (
                                     <div className="flex flex-wrap items-center gap-1 text-[11px]">
@@ -532,6 +540,20 @@ const GenericDataPlatformOverview = ({
                                                 <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-mono">
                                                     <MemoryStick size={10} className="text-violet-400" />
                                                     {formatNum(res.mem_request)}–{formatNum(res.mem_limit)} GiB
+                                                </span>
+                                            )}
+                                        {typeof res.web_cpu_request === 'number' &&
+                                            typeof res.web_cpu_limit === 'number' && (
+                                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-mono">
+                                                    <Cpu size={10} className="text-blue-400" />
+                                                    {formatNum((res.web_cpu_request || 0) + (res.worker_cpu_request || 0) + (res.scheduler_cpu_request || 0))}–{formatNum((res.web_cpu_limit || 0) + (res.worker_cpu_limit || 0) + (res.scheduler_cpu_limit || 0))} vCPU
+                                                </span>
+                                            )}
+                                        {typeof res.web_mem_request === 'number' &&
+                                            typeof res.web_mem_limit === 'number' && (
+                                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-mono">
+                                                    <MemoryStick size={10} className="text-violet-400" />
+                                                    {formatNum((res.web_mem_request || 0) + (res.worker_mem_request || 0) + (res.scheduler_mem_request || 0))}–{formatNum((res.web_mem_limit || 0) + (res.worker_mem_limit || 0) + (res.scheduler_mem_limit || 0))} GiB
                                                 </span>
                                             )}
                                         {res.storage_size && (

@@ -219,6 +219,18 @@ class DataPlatformService(Service[DataPlatform]):
                         "be_cpu_limit",
                         "be_mem_request",
                         "be_mem_limit",
+                        "web_cpu_request",
+                        "web_cpu_limit",
+                        "web_mem_request",
+                        "web_mem_limit",
+                        "worker_cpu_request",
+                        "worker_cpu_limit",
+                        "worker_mem_request",
+                        "worker_mem_limit",
+                        "scheduler_cpu_request",
+                        "scheduler_cpu_limit",
+                        "scheduler_mem_request",
+                        "scheduler_mem_limit",
                     ):
                         val = getattr(platform_model, res_field, None)
                         if val is not None:
