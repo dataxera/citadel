@@ -39,6 +39,7 @@ COPY VERSION.txt ./VERSION.txt
 
 # Install the local package without re-resolving workspace lock paths
 RUN uv pip install --no-deps -e .
+ENV UV_NO_SYNC=1
 
 # Set up user and permissions
 RUN groupadd -r app && useradd -m -g app -s /sbin/nologin app && \
@@ -55,6 +56,7 @@ CMD ["uv", "run", "--no-sync", "pytest", "tests"]
 
 # Final Image
 FROM backend-base
+ENV UV_OFFLINE=1
 # Copy assets from frontend-builder
 COPY --from=frontend-builder /app/dist /usr/share/nginx/html
 

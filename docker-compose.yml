@@ -34,7 +34,7 @@ services:
       context: .
       target: backend-base
     image: ghcr.io/dataxera/citadel-dev:latest
-    command: sh -c "uv run dxc db migrate && uv run dxc stack import"
+    command: sh -c "dxc db migrate && dxc stack import"
     env_file:
       - ./backend/.env
     environment:
@@ -54,7 +54,7 @@ services:
   web:
     profiles: ["app"]
     image: ghcr.io/dataxera/citadel-dev:latest
-    command: uv run dxc run --port 8000 --bind 0.0.0.0 --log-file /var/log/citadel.log
+    command: dxc run --port 8000 --bind 0.0.0.0 --log-file /var/log/citadel.log
     ports:
       - "8000:8000"
     env_file:
@@ -96,7 +96,7 @@ services:
         condition: service_completed_successfully
       web:
         condition: service_started
-    command: uv run dxc scheduler --reload
+    command: dxc scheduler --reload
     env_file:
       - ./backend/.env
     environment:
@@ -126,7 +126,7 @@ services:
         condition: service_completed_successfully
       web:
         condition: service_started
-    command: uv run dxc worker --reload
+    command: dxc worker --reload
     env_file:
       - ./backend/.env
     environment:

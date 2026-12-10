@@ -75,7 +75,7 @@ services:
       context: .
       target: backend-base
     image: citadel-e2e-backend:latest
-    command: sh -c "uv run dxc db migrate && uv run dxc stack import"
+    command: sh -c "dxc db migrate && dxc stack import"
     environment:
       CITADEL_DB_HOST: db
       CITADEL_DB_USER: postgres
@@ -101,7 +101,7 @@ services:
   web:
     image: citadel-e2e-backend:latest
     network_mode: "service:proxy"
-    command: uv run dxc run --port 8000 --bind 127.0.0.1 --log-file /tmp/citadel.log
+    command: dxc run --port 8000 --bind 127.0.0.1 --log-file /tmp/citadel.log
     environment:
       CITADEL_DB_HOST: db
       CITADEL_DB_USER: postgres
@@ -135,7 +135,7 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
-    command: uv run dxc scheduler
+    command: dxc scheduler
     environment:
       CITADEL_DB_HOST: db
       CITADEL_DB_USER: postgres
@@ -155,7 +155,7 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
-    command: uv run dxc worker
+    command: dxc worker
     environment:
       CITADEL_DB_HOST: db
       CITADEL_DB_USER: postgres
