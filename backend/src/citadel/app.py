@@ -28,6 +28,7 @@ from .platform_service.airflow import router as airflow_router
 from .platform_service.kafka import router as kafka_router
 from .platform_service.nifi import router as nifi_router
 from .platform_service.doris import router as doris_router
+from .platform_service.foundationdb import router as foundationdb_router
 from .platform_service.custom_app import router as custom_app_router
 from .service.name_tracker import router as name_tracker_router
 from .service.dependency_tracker import router as dependency_tracker_router
@@ -249,6 +250,7 @@ app.include_router(airflow_router, prefix="/api/v1")
 app.include_router(kafka_router, prefix="/api/v1")
 app.include_router(nifi_router, prefix="/api/v1")
 app.include_router(doris_router, prefix="/api/v1")
+app.include_router(foundationdb_router, prefix="/api/v1")
 app.include_router(custom_app_router, prefix="/api/v1")
 app.include_router(s3_router, prefix="/api/v1")
 app.include_router(ldap_config_router, prefix="/api/v1")

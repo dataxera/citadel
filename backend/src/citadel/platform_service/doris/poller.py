@@ -77,37 +77,69 @@ class DorisPoller:
                     message = f"Cluster is unreachable: {str(e)}"
                 return status, message, {}, [], []
 
-            # 2. Fetch Pod Status for FE and BE
+            # 2. Fetch Pod Status for FE and BE / Compute Group (+ MS & FDB in decoupled mode)
             try:
                 pods = core_v1.list_namespaced_pod(namespace=namespace)
                 fe_pods = [
                     p for p in pods.items
                     if p.metadata.name.startswith(f"{self.model.name}-fe")
                 ]
-                be_pods = [
-                    p for p in pods.items
-                    if p.metadata.name.startswith(f"{self.model.name}-be")
-                ]
-
                 fe_ready = sum(
                     1 for p in fe_pods
                     if p.status.phase == "Running" and any(c.ready for c in (p.status.container_statuses or []))
                 )
-                be_ready = sum(
-                    1 for p in be_pods
-                    if p.status.phase == "Running" and any(c.ready for c in (p.status.container_statuses or []))
-                )
 
-                if status == "online" and (
-                    fe_ready < self.model.fe_replicas
-                    or be_ready < self.model.be_replicas
-                ):
-                    status = "pending"
+                if self.model.deployment_mode == "decoupled":
+                    ms_pods = [
+                        p for p in pods.items
+                        if p.metadata.name.startswith(f"{self.model.name}-ms")
+                    ]
+                    cg_pods = [
+                        p for p in pods.items
+                        if p.metadata.name.startswith(f"{self.model.name}-{self.model.compute_group_name}")
+                    ]
 
-                message += (
-                    f" | Pods: FE {fe_ready}/{self.model.fe_replicas}, "
-                    f"BE {be_ready}/{self.model.be_replicas}"
-                )
+                    ms_ready = sum(
+                        1 for p in ms_pods
+                        if p.status.phase == "Running" and any(c.ready for c in (p.status.container_statuses or []))
+                    )
+                    cg_ready = sum(
+                        1 for p in cg_pods
+                        if p.status.phase == "Running" and any(c.ready for c in (p.status.container_statuses or []))
+                    )
+
+                    if status == "online" and (
+                        fe_ready < self.model.fe_replicas
+                        or ms_ready < self.model.ms_replicas
+                        or cg_ready < self.model.be_replicas
+                    ):
+                        status = "pending"
+
+                    message += (
+                        f" | Pods: FE {fe_ready}/{self.model.fe_replicas}, "
+                        f"MS {ms_ready}/{self.model.ms_replicas}, "
+                        f"CG {cg_ready}/{self.model.be_replicas}"
+                    )
+                else:
+                    be_pods = [
+                        p for p in pods.items
+                        if p.metadata.name.startswith(f"{self.model.name}-be")
+                    ]
+                    be_ready = sum(
+                        1 for p in be_pods
+                        if p.status.phase == "Running" and any(c.ready for c in (p.status.container_statuses or []))
+                    )
+
+                    if status == "online" and (
+                        fe_ready < self.model.fe_replicas
+                        or be_ready < self.model.be_replicas
+                    ):
+                        status = "pending"
+
+                    message += (
+                        f" | Pods: FE {fe_ready}/{self.model.fe_replicas}, "
+                        f"BE {be_ready}/{self.model.be_replicas}"
+                    )
             except Exception as e:
                 logger.error(f"Failed to fetch pods for {self.model.name}: {e}")
                 if status == "online":

@@ -43,11 +43,15 @@ def widgets(cls) -> Dict[str, Any]:
 | `range` | Slider control | `min`, `max`, `step` |
 | `password` | Password input | |
 | `key-value` | Dynamic list of key-value pairs | |
+| `s3-location` | Composite S3 storage + bucket + path selector (`S3LocationWidget`). **Always use this** instead of separate `s3_bucket` / `s3_prefix` fields whenever a service needs S3 storage + bucket + path/location. | `scheme` (e.g. `"s3"`, `"s3a"`), `path_label` (default `"Path"`), `path_placeholder`, `storage_field` (`"s3_storage_id"`), `merged_fields` (`["s3_storage_id"]`), `column_span` (`2`) |
 
 **Common Metadata:**
 -   `order`: Integer to control field order (lower is first).
 -   `column_span`: `1` (half width) or `2` (full width).
 -   `label`: Custom label text.
+-   `visible_when`: Conditional visibility rule (`{"field": "<other_field>", "equals": <value>}`). Fieldset tabs whose fields are all hidden are also hidden.
+-   `min_stack_version`: Minimum Citadel stack version (e.g., `"0.2.0"`) required to show the field in `DynamicForm` (pair with backend `@before_create` / `@before_update` validation).
+-   `max_stack_version`: Maximum Citadel stack version (e.g., `"0.2.x"` / `"0.3.0"`) allowed to show the field in `DynamicForm`. Defaults to `None` (`null`), meaning no upper bound. Useful for hiding deprecated fields in newer stacks.
 
 ## Field Configuration
 

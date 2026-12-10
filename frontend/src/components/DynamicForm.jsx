@@ -42,6 +42,7 @@ const DynamicForm = ({
     const [relationshipOptions, setRelationshipOptions] = useState({});
     const [selectEndpointOptions, setSelectEndpointOptions] = useState({});
     const [activeFieldset, setActiveFieldset] = useState(null);
+    const [clusterStackVersion, setClusterStackVersion] = useState(null);
     const inputBg = darkMode ? "bg-slate-950 border-slate-800 text-slate-200" : "bg-slate-100 border-slate-200 text-slate-900";
     const disabledBg = darkMode ? "bg-slate-900 border-slate-800 text-slate-500" : "bg-slate-200 border-slate-300 text-slate-400";
 
@@ -70,10 +71,11 @@ const DynamicForm = ({
                         }
                         // Default name proposal for platform services at UI level
                         if (key === 'name' && entityPath && entityPath.includes('/platform/') && !initialData.name) {
-                            const serviceName = entityPath.split('/').pop().toLowerCase().replace(/[^a-z0-9-]/g, '');
+                            const rawService = entityPath.split('/').pop().toLowerCase().replace(/[^a-z0-9-]/g, '');
+                            const prefix = widget?.name_prefix || rawService;
                             const timeHash = Math.floor(Date.now() / 1000).toString(36).slice(-4);
                             const randPart = Math.random().toString(36).slice(2, 6);
-                            defaults[key] = `${serviceName}-${timeHash}${randPart}`;
+                            defaults[key] = `${prefix}-${timeHash}${randPart}`;
                         }
                     });
 
@@ -313,6 +315,56 @@ const DynamicForm = ({
             });
     }, [schema]);
 
+    useEffect(() => {
+        const hasStackGate = Object.values(schema?.widgets || {}).some(
+            w => Boolean(w?.min_stack_version || w?.max_stack_version)
+        );
+        if (!hasStackGate) return;
+        const projects = relationshipOptions?.project_id || [];
+        const selectedProj = projects.find(p => String(p.id) === String(formData?.project_id));
+        const clusterId = selectedProj?.k8s_cluster_id;
+        if (!clusterId) {
+            setClusterStackVersion(null);
+            return;
+        }
+        let cancelled = false;
+        apiClient.get(`/k8s_clusters/${clusterId}/_state`)
+            .then(res => {
+                if (!cancelled) {
+                    setClusterStackVersion(res.data?.stack_version || null);
+                }
+            })
+            .catch(() => {
+                if (!cancelled) setClusterStackVersion(null);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [schema, relationshipOptions, formData?.project_id]);
+
+    const isFieldVisible = useCallback((name) => {
+        const widget = schema?.widgets?.[name];
+        const parseVer = (v) => String(v).replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
+        const compareVer = (a, b) => {
+            const [aMaj, aMin, aPatch = 0] = parseVer(a);
+            const [bMaj, bMin, bPatch = 0] = parseVer(b);
+            if (aMaj !== bMaj) return aMaj - bMaj;
+            if (aMin !== bMin) return aMin - bMin;
+            return aPatch - bPatch;
+        };
+        if (clusterStackVersion) {
+            if (widget?.min_stack_version && compareVer(clusterStackVersion, widget.min_stack_version) < 0) {
+                return false;
+            }
+            if (widget?.max_stack_version != null && compareVer(clusterStackVersion, widget.max_stack_version) > 0) {
+                return false;
+            }
+        }
+        const rule = widget?.visible_when;
+        if (!rule || !rule.field) return true;
+        return formData[rule.field] === rule.equals;
+    }, [schema, formData, clusterStackVersion]);
+
     // Group properties into fieldsets when schema.fieldsets is provided
     const groupedFieldsets = useMemo(() => {
         if (!schema?.fieldsets || schema.fieldsets.length === 0) {
@@ -337,8 +389,10 @@ const DynamicForm = ({
             (target || fallbackBucket).properties.push([name, prop]);
         });
 
-        return buckets.filter(b => b.properties.length > 0);
-    }, [schema, properties]);
+        return buckets.filter(b =>
+            b.properties.some(([name]) => !mergedFields.has(name) && isFieldVisible(name))
+        );
+    }, [schema, properties, mergedFields, isFieldVisible]);
 
     useEffect(() => {
         if (groupedFieldsets.length > 0) {
@@ -627,7 +681,7 @@ const DynamicForm = ({
     };
 
     const renderPropertyGrid = (propsList) => {
-        const visibleProps = propsList.filter(([name]) => !mergedFields.has(name));
+        const visibleProps = propsList.filter(([name]) => !mergedFields.has(name) && isFieldVisible(name));
         let colCursor = 0;
         return (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">

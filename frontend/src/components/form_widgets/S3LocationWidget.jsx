@@ -54,6 +54,8 @@ const S3LocationWidget = React.memo(({
     required,
 }) => {
     const scheme = widget?.scheme || 's3';
+    const pathLabel = widget?.path_label || 'Path';
+    const pathPlaceholder = widget?.path_placeholder || 'e.g. data/prefix';
     const parsed = parseUri(value, scheme);
     const [bucket, setBucket] = useState(parsed.bucket);
     const [path, setPath] = useState(parsed.path);
@@ -273,7 +275,7 @@ const S3LocationWidget = React.memo(({
                         className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400"
                     >
                         <Folder size={12} />
-                        Backup Path
+                        {pathLabel}
                     </label>
                     <div className="relative">
                         <input
@@ -283,7 +285,7 @@ const S3LocationWidget = React.memo(({
                             onChange={handlePathChange}
                             onFocus={() => setShowSuggestions(true)}
                             disabled={isImmutable || !storageId || !bucket}
-                            placeholder="e.g. pgsql/backups"
+                            placeholder={pathPlaceholder}
                             className={cn(
                                 'w-full px-3.5 h-[42px] rounded-xl border text-sm outline-none focus:ring-2 focus:ring-blue-500/20 transition-all',
                                 isImmutable || !storageId || !bucket ? disabledBg : inputBg,
@@ -331,7 +333,7 @@ const S3LocationWidget = React.memo(({
 
             {!storageId ? (
                 <p className="text-xs text-slate-500 dark:text-slate-400 italic px-1">
-                    Select an S3 storage to choose a bucket and backup path.
+                    Select an S3 storage to choose a bucket and {pathLabel.toLowerCase()}.
                 </p>
             ) : previewUri ? (
                 <p className="text-xs text-slate-600 dark:text-slate-400 px-1">

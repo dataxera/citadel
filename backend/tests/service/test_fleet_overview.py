@@ -18,7 +18,7 @@ def _get_sync_engine():
 
 
 def test_fleet_overview_empty(client: TestClient):
-    """Empty fleet returns healthy summary with zeroed counts and all 9 platform types."""
+    """Empty fleet returns healthy summary with zeroed counts and all 10 platform types."""
     resp = client.get("/api/v1/fleet/_overview")
     assert resp.status_code == 200, resp.text
     data = resp.json()["data"]
@@ -32,7 +32,7 @@ def test_fleet_overview_empty(client: TestClient):
     assert data["actions_required"] == []
     assert data["clusters"] == []
     assert data["alerts"] == []
-    assert len(data["platforms"]) == 9
+    assert len(data["platforms"]) == 10
 
 
 def test_fleet_overview_healthy_fleet(

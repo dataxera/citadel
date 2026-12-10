@@ -34,18 +34,22 @@ def test_doris_resource_defaults():
     model = DorisPlatform(name="test-doris", title="Test Doris", project_id=1)
     assert model.fe_replicas == 3
     assert model.be_replicas == 3
-    assert model.fe_storage_size == "20Gi"
+    assert model.fe_storage_size == "10Gi"
     assert model.be_storage_size == "50Gi"
-    assert model.fe_cpu_request == 2.0
-    assert model.fe_cpu_limit == 4.0
-    assert model.fe_mem_request == 8.0
-    assert model.fe_mem_limit == 8.0
-    assert model.fe_jvm_xms_gb == 6.0
-    assert model.fe_jvm_xmx_gb == 6.0
-    assert model.be_cpu_request == 4.0
-    assert model.be_cpu_limit == 8.0
-    assert model.be_mem_request == 16.0
-    assert model.be_mem_limit == 16.0
+    assert model.fe_cpu_request == 1.0
+    assert model.fe_cpu_limit == 2.0
+    assert model.fe_mem_request == 3.0
+    assert model.fe_mem_limit == 4.0
+    assert model.fe_jvm_xms_gb == 3.0
+    assert model.fe_jvm_xmx_gb == 3.0
+    assert model.be_cpu_request == 2.0
+    assert model.be_cpu_limit == 4.0
+    assert model.be_mem_request == 4.0
+    assert model.be_mem_limit == 8.0
+    assert model.ms_cpu_request == 0.5
+    assert model.ms_cpu_limit == 1.0
+    assert model.ms_mem_request == 1.0
+    assert model.ms_mem_limit == 2.0
     assert model.be_mem_limit_pct == 80
     assert model.be_max_compaction_threads == 4
     assert model.admin_password is not None
@@ -427,3 +431,339 @@ async def test_doris_poller_instance_counts(
     if expected_status != "error":
         assert f"FE {fe_ready_count}/{fe_replicas}" in state.message
         assert f"BE {be_ready_count}/{be_replicas}" in state.message
+
+
+def test_doris_decoupled_validation():
+    """Test validation rules for decoupled compute-storage mode."""
+    # Valid decoupled model
+    model = DorisPlatform.model_validate(
+        {
+            "name": "doris-decoupled",
+            "title": "Doris Decoupled",
+            "project_id": 1,
+            "deployment_mode": "decoupled",
+            "platform_fdb_id": 1,
+            "s3_storage_id": 1,
+            "s3_location": "s3://doris-warehouse/doris-data",
+            "storage_vault_name": "main_s3_vault",
+            "compute_group_name": "cg_analytics",
+            "ms_replicas": 2,
+        }
+    )
+    assert model.deployment_mode == "decoupled"
+    assert model.platform_fdb_id == 1
+    assert model.s3_location == "s3://doris-warehouse/doris-data"
+    assert model.compute_group_name == "cg_analytics"
+
+    # Missing platform_fdb_id in decoupled mode
+    with pytest.raises(ValidationError) as excinfo:
+        DorisPlatform.model_validate(
+            {
+                "name": "doris-decoupled",
+                "title": "Doris Decoupled",
+                "project_id": 1,
+                "deployment_mode": "decoupled",
+                "s3_storage_id": 1,
+                "s3_location": "s3://doris-warehouse/doris-data",
+            }
+        )
+    assert "platform_fdb_id is required" in str(excinfo.value)
+
+    # Missing s3_storage_id in decoupled mode
+    with pytest.raises(ValidationError) as excinfo:
+        DorisPlatform.model_validate(
+            {
+                "name": "doris-decoupled",
+                "title": "Doris Decoupled",
+                "project_id": 1,
+                "deployment_mode": "decoupled",
+                "platform_fdb_id": 1,
+                "s3_location": "s3://doris-warehouse/doris-data",
+            }
+        )
+    assert "s3_storage_id is required" in str(excinfo.value)
+
+    # Missing s3_location in decoupled mode
+    with pytest.raises(ValidationError) as excinfo:
+        DorisPlatform.model_validate(
+            {
+                "name": "doris-decoupled",
+                "title": "Doris Decoupled",
+                "project_id": 1,
+                "deployment_mode": "decoupled",
+                "platform_fdb_id": 1,
+                "s3_storage_id": 1,
+                "s3_location": "   ",
+            }
+        )
+    assert "s3_location is required" in str(excinfo.value)
+
+    # Invalid s3_location URI format
+    with pytest.raises(ValidationError) as excinfo:
+        DorisPlatform.model_validate(
+            {
+                "name": "doris-decoupled",
+                "title": "Doris Decoupled",
+                "project_id": 1,
+                "deployment_mode": "decoupled",
+                "platform_fdb_id": 1,
+                "s3_storage_id": 1,
+                "s3_location": "doris-warehouse/prefix",
+            }
+        )
+    assert "s3_location must be a valid S3 URI" in str(excinfo.value)
+
+    # Invalid MS CPU request > limit
+    with pytest.raises(ValidationError) as excinfo:
+        DorisPlatform.model_validate(
+            {
+                "name": "doris-decoupled",
+                "title": "Doris Decoupled",
+                "project_id": 1,
+                "deployment_mode": "decoupled",
+                "platform_fdb_id": 1,
+                "s3_storage_id": 1,
+                "s3_location": "s3://doris-warehouse/doris-data",
+                "ms_cpu_request": 4.0,
+                "ms_cpu_limit": 2.0,
+            }
+        )
+    assert "MetaService CPU request cannot be greater than limit" in str(excinfo.value)
+
+    # Invalid compute_group_name
+    with pytest.raises(ValidationError) as excinfo:
+        DorisPlatform.model_validate(
+            {
+                "name": "doris-decoupled",
+                "title": "Doris Decoupled",
+                "project_id": 1,
+                "deployment_mode": "decoupled",
+                "platform_fdb_id": 1,
+                "s3_storage_id": 1,
+                "s3_location": "s3://doris-warehouse/doris-data",
+                "compute_group_name": "123-invalid",
+            }
+        )
+    assert "compute_group_name" in str(excinfo.value)
+
+
+@pytest.mark.asyncio
+async def test_doris_decoupled_template_vars_and_manifests(mock_service_dependencies):
+    """Test template_vars and manifest rendering for decoupled Doris mode."""
+    request, session = mock_service_dependencies
+    svc = DorisPlatformService(request, session)
+
+    model = DorisPlatform(
+        id=20,
+        name="doris-cloud",
+        title="Doris Cloud",
+        project_id=1,
+        deployment_mode="decoupled",
+        platform_fdb_id=3,
+        s3_storage_id=5,
+        s3_location="s3://my-doris-bucket/cluster-1",
+        storage_vault_name="s3_vault_1",
+        compute_group_name="cg1",
+        fe_replicas=1,
+        be_replicas=2,
+        ms_replicas=1,
+        admin_password=encrypt_password("adminpass123"),
+        operator_password=encrypt_password("oppass123"),
+    )
+
+    mock_project = MagicMock()
+    mock_project.name = "analytics"
+    mock_project.title = "Analytics"
+    mock_project.ingress_domain = "apps.example.com"
+    svc.project = AsyncMock(return_value=mock_project)
+    svc._resolve_namespace = AsyncMock(return_value="analytics-ns")
+
+    mock_s3 = MagicMock()
+    mock_s3.endpoint_url = "https://s3.example.com"
+    mock_s3.region = "us-east-1"
+    mock_s3.access_key = "AKIA_TEST"
+    mock_s3.secret_key = encrypt_password("SECRET_TEST")
+    mock_s3.verify_ssl = True
+
+    mock_s3_svc = MagicMock()
+    mock_s3_svc.get = AsyncMock(return_value=mock_s3)
+
+    mock_fdb_svc = MagicMock()
+    mock_fdb_svc.get = AsyncMock(return_value=MagicMock(name="fdb-shared"))
+    mock_fdb_svc.get.return_value.name = "fdb-shared"
+    mock_fdb_svc._resolve_namespace = AsyncMock(return_value="fdb-ns")
+
+    with (
+        patch(
+            "citadel.platform_service.doris.service.S3StorageService.get_service",
+            new=AsyncMock(return_value=mock_s3_svc),
+        ) as mock_get_s3_svc,
+        patch(
+            "citadel.platform_service.doris.service.FoundationDBPlatformService.get_service",
+            new=AsyncMock(return_value=mock_fdb_svc),
+        ),
+    ):
+        vars_dict = await svc.template_vars(model)
+        mock_get_s3_svc.assert_awaited_once_with(request, session)
+        assert vars_dict["deployment_mode"] == "decoupled"
+        assert vars_dict["fdb_cluster_name"] == "fdb-shared"
+        assert vars_dict["fdb_namespace"] == "fdb-ns"
+        assert vars_dict["s3_endpoint"] == "https://s3.example.com"
+        assert vars_dict["s3_region"] == "us-east-1"
+        assert vars_dict["s3_access_key"] == "AKIA_TEST"
+        assert vars_dict["s3_secret_key"] == "SECRET_TEST"
+        assert vars_dict["s3_bucket"] == "my-doris-bucket"
+        assert vars_dict["s3_prefix"] == "cluster-1"
+        assert vars_dict["ms_image"] == "apache/doris"
+        assert vars_dict["ms_image_tag"] == "ms-4.1.5"
+        assert vars_dict["disaggregated_chart_name"] == "doris-disaggregated"
+
+        manifests = await svc.render_manifests(model)
+        assert "chart: doris-disaggregated" in manifests
+        assert "fdbClusterName: \"fdb-shared\"" in manifests
+        assert "namespace: \"fdb-ns\"" in manifests
+        assert "msSpec:" in manifests
+        assert "computeGroupNames:" in manifests
+        assert "- cg1" in manifests
+        assert "computeSpec:" in manifests
+        assert "CREATE STORAGE VAULT IF NOT EXISTS" in manifests
+        assert "SET ${STORAGE_VAULT_NAME} AS DEFAULT STORAGE VAULT" in manifests
+
+
+@pytest.mark.asyncio
+async def test_doris_poller_decoupled_counts(mock_service_dependencies):
+    """Test DorisPoller checks FE, MS, CG, and FDB pods in decoupled mode."""
+    request, session = mock_service_dependencies
+    svc = DorisPlatformService(request, session)
+
+    model = DorisPlatform(
+        id=21,
+        name="doris-cloud",
+        title="Doris Cloud",
+        project_id=1,
+        deployment_mode="decoupled",
+        platform_fdb_id=3,
+        s3_storage_id=5,
+        s3_location="s3://my-doris-bucket/cluster-1",
+        compute_group_name="cg1",
+        fe_replicas=1,
+        be_replicas=2,
+        ms_replicas=1,
+        admin_password=encrypt_password("supersecret123"),
+    )
+
+    state = DorisPlatformState(platform_id=21, active=True)
+    svc.platform_state = AsyncMock(return_value=state)
+    svc.kubeconfig = AsyncMock(return_value=None)
+    svc._resolve_namespace = AsyncMock(return_value="default")
+    svc.project = AsyncMock(return_value=MagicMock(ingress_domain="example.com"))
+
+    mock_custom_api = MagicMock()
+    mock_custom_api.get_namespaced_custom_object.return_value = {
+        "status": {
+            "sync": {"status": "Synced"},
+            "health": {"status": "Healthy"},
+        }
+    }
+
+    pods = [
+        _make_mock_pod("doris-cloud-fe-0", ready=True),
+        _make_mock_pod("doris-cloud-ms-0", ready=True),
+        _make_mock_pod("doris-cloud-cg1-0", ready=True),
+        _make_mock_pod("doris-cloud-cg1-1", ready=True),
+    ]
+    mock_core_v1 = MagicMock()
+    mock_pod_list = MagicMock()
+    mock_pod_list.items = pods
+    mock_core_v1.list_namespaced_pod.return_value = mock_pod_list
+    mock_core_v1.read_namespaced_service.side_effect = Exception("not found")
+    mock_node_list = MagicMock()
+    mock_node_list.items = []
+    mock_core_v1.list_node.return_value = mock_node_list
+
+    with (
+        patch("citadel.platform_service.doris.poller.config.load_incluster_config"),
+        patch("citadel.platform_service.doris.poller.client.ApiClient"),
+        patch("citadel.platform_service.doris.poller.client.CustomObjectsApi", return_value=mock_custom_api),
+        patch("citadel.platform_service.doris.poller.client.CoreV1Api", return_value=mock_core_v1),
+    ):
+        poller = DorisPoller(svc, model)
+        await poller.poll()
+
+    assert state.status == "online"
+    assert "FE 1/1" in state.message
+    assert "MS 1/1" in state.message
+    assert "CG 2/2" in state.message
+
+
+@pytest.mark.asyncio
+async def test_doris_decoupled_requires_stack_0_2_0(mock_service_dependencies):
+    """Test that decoupled mode is rejected on stack < 0.2.0 and allowed on >= 0.2.0."""
+    from citadel.fw.exc import FieldValidationError
+
+    request, session = mock_service_dependencies
+    svc = DorisPlatformService(request, session)
+
+    model = DorisPlatform(
+        id=22,
+        name="doris-cloud",
+        title="Doris Cloud",
+        project_id=1,
+        deployment_mode="decoupled",
+        platform_fdb_id=3,
+        s3_storage_id=5,
+        s3_location="s3://my-doris-bucket/cluster-1",
+    )
+
+    # Stack 0.1.2 should be rejected
+    svc._resolve_cluster_stack = AsyncMock(return_value=MagicMock(version="0.1.2"))
+    with pytest.raises(FieldValidationError) as excinfo:
+        await svc._validate_decoupled_stack_version(model)
+    assert "0.2.0 or higher" in str(excinfo.value)
+
+    # Stack 0.2.0 should be allowed
+    svc._resolve_cluster_stack = AsyncMock(return_value=MagicMock(version="0.2.0"))
+    await svc._validate_decoupled_stack_version(model)
+
+    # Coupled mode should be allowed on 0.1.2
+    coupled_model = DorisPlatform(
+        id=23,
+        name="doris-coupled",
+        title="Doris Coupled",
+        project_id=1,
+        deployment_mode="coupled",
+    )
+    svc._resolve_cluster_stack = AsyncMock(return_value=MagicMock(version="0.1.2"))
+    await svc._validate_decoupled_stack_version(coupled_model)
+
+
+@pytest.mark.asyncio
+async def test_doris_per_component_affinity(mock_service_dependencies):
+    """Test per-component cluster_role and deployment_method generate component-scoped affinity."""
+    request, session = mock_service_dependencies
+    svc = DorisPlatformService(request, session)
+
+    model = DorisPlatform.model_validate(
+        {
+            "id": 25,
+            "name": "doris-aff",
+            "title": "Doris Aff",
+            "project_id": 1,
+            "deployment_mode": "coupled",
+            "fe_cluster_role": "fe-nodes",
+            "fe_deployment_method": "require_different_nodes",
+            "be_cluster_role": "be-nodes",
+            "be_deployment_method": "prefer_different_nodes",
+        }
+    )
+    mock_project = MagicMock(title="P1", ingress_domain="apps.example.com")
+    mock_project.name = "p1"
+    svc.project = AsyncMock(return_value=mock_project)
+    svc._resolve_namespace = AsyncMock(return_value="p1-ns")
+
+    vars_dict = await svc.template_vars(model)
+    assert "node-role.kubernetes.io/fe-nodes" in vars_dict["fe_affinity_yaml"]
+    assert "app.kubernetes.io/component: fe" in vars_dict["fe_affinity_yaml"]
+    assert "node-role.kubernetes.io/be-nodes" in vars_dict["be_affinity_yaml"]
+    assert "app.kubernetes.io/component: be" in vars_dict["be_affinity_yaml"]
+    assert "fe-nodes" not in vars_dict["be_affinity_yaml"]

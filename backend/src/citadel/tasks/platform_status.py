@@ -13,6 +13,7 @@ from citadel.platform_service.airflow import AirflowPlatformService
 from citadel.platform_service.kafka import KafkaPlatformService
 from citadel.platform_service.nifi import NifiPlatformService
 from citadel.platform_service.doris import DorisPlatformService
+from citadel.platform_service.foundationdb import FoundationDBPlatformService
 from citadel.platform_service.custom_app import CustomAppPlatformService
 from citadel.config import logger, settings
 from typing import Type
@@ -37,6 +38,7 @@ def poll_all_platforms():
         KafkaPlatformService,
         NifiPlatformService,
         DorisPlatformService,
+        FoundationDBPlatformService,
         CustomAppPlatformService,
     ]
 
@@ -90,6 +92,7 @@ async def _poll_platform_status(service_class_name: str, platform_id: int):
         "KafkaPlatformService": KafkaPlatformService,
         "NifiPlatformService": NifiPlatformService,
         "DorisPlatformService": DorisPlatformService,
+        "FoundationDBPlatformService": FoundationDBPlatformService,
         "CustomAppPlatformService": CustomAppPlatformService,
     }
 

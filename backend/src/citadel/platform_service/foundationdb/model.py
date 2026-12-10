@@ -1,0 +1,138 @@
+# SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
+# SPDX-License-Identifier: AGPLv3+
+
+from typing import Any, Literal, Optional
+from pydantic import field_validator, model_validator
+from sqlalchemy import String
+from sqlmodel import Field
+from citadel.platform_service.base import (
+    PlatformBase,
+    PlatformDeploymentMethod,
+    PlatformStateBase,
+)
+
+
+class FoundationDBPlatform(PlatformBase, table=True):
+    """Configuration model for FoundationDB platform service."""
+
+    __tablename__ = "dxc_foundationdb_platform"
+
+    redundancy_mode: Literal["double"] = Field(
+        default="double", sa_type=String()
+    )
+
+    # Cluster Controller processes
+    cluster_controller_count: int = Field(default=3)
+    controller_cpu_request: float = Field(default=0.25)
+    controller_cpu_limit: float = Field(default=0.5)
+    controller_mem_request: float = Field(default=0.5)
+    controller_mem_limit: float = Field(default=1.0)
+
+    # Log processes
+    log_count: int = Field(default=3)
+    log_cpu_request: float = Field(default=0.5)
+    log_cpu_limit: float = Field(default=1.0)
+    log_mem_request: float = Field(default=2.0)
+    log_mem_limit: float = Field(default=4.0)
+    log_storage_size: str = Field(default="10Gi")
+
+    # Storage processes
+    storage_count: int = Field(default=3)
+    storage_cpu_request: float = Field(default=0.5)
+    storage_cpu_limit: float = Field(default=1.0)
+    storage_mem_request: float = Field(default=2.0)
+    storage_mem_limit: float = Field(default=4.0)
+    storage_size: str = Field(default="10Gi")
+
+    # Stateless processes
+    stateless_count: int = Field(default=1)
+    stateless_cpu_request: float = Field(default=0.5)
+    stateless_cpu_limit: float = Field(default=1.0)
+    stateless_mem_request: float = Field(default=1.0)
+    stateless_mem_limit: float = Field(default=2.0)
+
+    # Per-component Kubernetes placement & affinity
+    controller_cluster_role: Optional[str] = Field(default=None, nullable=True)
+    controller_deployment_method: PlatformDeploymentMethod = Field(
+        default=PlatformDeploymentMethod.DEFAULT, sa_type=String()
+    )
+    log_cluster_role: Optional[str] = Field(default=None, nullable=True)
+    log_deployment_method: PlatformDeploymentMethod = Field(
+        default=PlatformDeploymentMethod.DEFAULT, sa_type=String()
+    )
+    storage_cluster_role: Optional[str] = Field(default=None, nullable=True)
+    storage_deployment_method: PlatformDeploymentMethod = Field(
+        default=PlatformDeploymentMethod.DEFAULT, sa_type=String()
+    )
+    stateless_cluster_role: Optional[str] = Field(default=None, nullable=True)
+    stateless_deployment_method: PlatformDeploymentMethod = Field(
+        default=PlatformDeploymentMethod.DEFAULT, sa_type=String()
+    )
+
+    @field_validator(
+        "controller_cluster_role",
+        "log_cluster_role",
+        "storage_cluster_role",
+        "stateless_cluster_role",
+        mode="before",
+    )
+    @classmethod
+    def _validate_component_cluster_role(cls, v: Any) -> Optional[str]:
+        """Coerce blank component cluster_role strings to None."""
+        if v is None:
+            return None
+        if isinstance(v, str):
+            stripped = v.strip()
+            return stripped if stripped else None
+        return str(v)
+
+    @field_validator(
+        "controller_deployment_method",
+        "log_deployment_method",
+        "storage_deployment_method",
+        "stateless_deployment_method",
+        mode="before",
+    )
+    @classmethod
+    def _coerce_component_deployment_method(cls, v: Any) -> PlatformDeploymentMethod:
+        """Coerce string values into PlatformDeploymentMethod enum members."""
+        if isinstance(v, PlatformDeploymentMethod):
+            return v
+        if v is None:
+            return PlatformDeploymentMethod.DEFAULT
+        return PlatformDeploymentMethod(str(v))
+
+    @model_validator(mode="after")
+    def validate_resources_and_counts(self) -> "FoundationDBPlatform":
+        """Validate process counts and per-component CPU/memory resource limits."""
+        if self.cluster_controller_count < 1:
+            raise ValueError("cluster_controller_count must be at least 1")
+        if self.log_count < 3:
+            raise ValueError("log_count must be at least 3 for double redundancy coordinator quorum")
+        if self.storage_count < 2:
+            raise ValueError("storage_count must be at least 2 for double redundancy")
+        if self.stateless_count < -1 or self.stateless_count == 0:
+            raise ValueError("stateless_count must be -1 (auto) or at least 1")
+
+        for prefix, label in (
+            ("controller", "Cluster Controller"),
+            ("log", "Log"),
+            ("storage", "Storage"),
+            ("stateless", "Stateless"),
+        ):
+            if getattr(self, f"{prefix}_cpu_request") > getattr(self, f"{prefix}_cpu_limit"):
+                raise ValueError(f"{label} CPU request cannot be greater than CPU limit")
+            if getattr(self, f"{prefix}_mem_request") > getattr(self, f"{prefix}_mem_limit"):
+                raise ValueError(f"{label} Memory request cannot be greater than Memory limit")
+        return self
+
+
+class FoundationDBPlatformState(PlatformStateBase, table=True):
+    """Runtime state tracking model for FoundationDB platform service."""
+
+    __tablename__ = "dxc_foundationdb_platform_state"
+    platform_id: int = Field(foreign_key="dxc_foundationdb_platform.id", index=True)
+
+    config_map_name: Optional[str] = Field(default=None)
+    namespace: Optional[str] = Field(default=None)
+    connection_string: Optional[str] = Field(default=None)

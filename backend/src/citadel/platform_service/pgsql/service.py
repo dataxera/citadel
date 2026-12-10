@@ -173,6 +173,8 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
                 "label": "Backup S3 Location",
                 "type": "s3-location",
                 "scheme": "s3",
+                "path_label": "Backup Path",
+                "path_placeholder": "e.g. pgsql/backups",
                 "fieldset": "backup",
                 "column_span": 2,
                 "storage_field": "s3_storage_id",

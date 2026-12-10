@@ -65,6 +65,23 @@ spec:
                 SET PASSWORD FOR '${OPERATOR_USER}'@'%' = PASSWORD('${OPERATOR_PASSWORD}');
                 GRANT NODE_PRIV, ADMIN_PRIV ON *.*.* TO '${OPERATOR_USER}'@'%';
               "
+              {% if deployment_mode == "decoupled" %}
+              echo "Configuring default S3 Storage Vault ${STORAGE_VAULT_NAME}..."
+              mysql -h "${FE_HOST}" -P "${FE_PORT}" -uroot -p"${ADMIN_PASSWORD}" -e "
+                CREATE STORAGE VAULT IF NOT EXISTS ${STORAGE_VAULT_NAME}
+                PROPERTIES (
+                  'type' = 'S3',
+                  's3.endpoint' = '${S3_ENDPOINT}',
+                  's3.region' = '${S3_REGION}',
+                  's3.bucket' = '${S3_BUCKET}',
+                  's3.root.path' = '${S3_PREFIX}',
+                  's3.access_key' = '${S3_ACCESS_KEY}',
+                  's3.secret_key' = '${S3_SECRET_KEY}',
+                  'provider' = 'S3'
+                );
+                SET ${STORAGE_VAULT_NAME} AS DEFAULT STORAGE VAULT;
+              "
+              {% endif %}
               echo "Doris authentication initialization completed successfully."
           env:
             - name: ADMIN_PASSWORD
@@ -82,3 +99,40 @@ spec:
                 secretKeyRef:
                   name: {{ name }}-auth-init-secret
                   key: operator_password
+            {% if deployment_mode == "decoupled" %}
+            - name: STORAGE_VAULT_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ name }}-auth-init-secret
+                  key: storage_vault_name
+            - name: S3_ENDPOINT
+              valueFrom:
+                secretKeyRef:
+                  name: {{ name }}-auth-init-secret
+                  key: s3_endpoint
+            - name: S3_REGION
+              valueFrom:
+                secretKeyRef:
+                  name: {{ name }}-auth-init-secret
+                  key: s3_region
+            - name: S3_BUCKET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ name }}-auth-init-secret
+                  key: s3_bucket
+            - name: S3_PREFIX
+              valueFrom:
+                secretKeyRef:
+                  name: {{ name }}-auth-init-secret
+                  key: s3_prefix
+            - name: S3_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ name }}-auth-init-secret
+                  key: s3_access_key
+            - name: S3_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ name }}-auth-init-secret
+                  key: s3_secret_key
+            {% endif %}

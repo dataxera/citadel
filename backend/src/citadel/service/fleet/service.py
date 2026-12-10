@@ -43,6 +43,10 @@ from citadel.platform_service.custom_app.model import (
     CustomAppPlatformState,
 )
 from citadel.platform_service.doris.model import DorisPlatform, DorisPlatformState
+from citadel.platform_service.foundationdb.model import (
+    FoundationDBPlatform,
+    FoundationDBPlatformState,
+)
 from citadel.platform_service.hive_metastore.model import (
     HiveMetastorePlatform,
     HiveMetastorePlatformState,
@@ -89,6 +93,13 @@ PLATFORM_REGISTRY: tuple[dict[str, Any], ...] = (
         "route": "/platform/doris",
         "model": DorisPlatform,
         "state_model": DorisPlatformState,
+    },
+    {
+        "key": "foundationdb",
+        "label": "FoundationDB",
+        "route": "/platform/foundationdb",
+        "model": FoundationDBPlatform,
+        "state_model": FoundationDBPlatformState,
     },
     {
         "key": "hms",

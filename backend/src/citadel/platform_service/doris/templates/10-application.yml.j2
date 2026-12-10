@@ -19,6 +19,79 @@ metadata:
 spec:
   project: {{ project_name }}
   source:
+    {% if deployment_mode == "decoupled" %}
+    repoURL: {{ disaggregated_chart_repo }}
+    chart: {{ disaggregated_chart_name }}
+    targetRevision: {{ disaggregated_chart_version }}
+    helm:
+      values: |
+        clusterName: "{{ name }}"
+        adminUser:
+          name: "{{ operator_username }}"
+          password: "{{ operator_password }}"
+        msSpec:
+          fdb:
+            namespace: "{{ fdb_namespace }}"
+            fdbClusterName: "{{ fdb_cluster_name }}"
+          {% if ms_cluster_role %}
+          nodeSelector:
+            "node-role.kubernetes.io/{{ ms_cluster_role }}": ""
+          {% endif %}
+          replicas: {{ ms_replicas }}
+          image:
+            repository: "{{ ms_image }}"
+            tag: "{{ ms_image_tag }}"
+          resources:
+            requests:
+              cpu: "{{ ms_cpu_request }}"
+              memory: "{{ ms_mem_request }}Gi"
+            limits:
+              cpu: "{{ ms_cpu_limit }}"
+              memory: "{{ ms_mem_limit }}Gi"
+        feSpec:
+          electionNumber: {{ fe_replicas }}
+          replicas: {{ fe_replicas }}
+          image:
+            repository: "{{ fe_image }}"
+            tag: "{{ fe_image_tag }}"
+          resources:
+            requests:
+              cpu: "{{ fe_cpu_request }}"
+              memory: "{{ fe_mem_request }}Gi"
+            limits:
+              cpu: "{{ fe_cpu_limit }}"
+              memory: "{{ fe_mem_limit }}Gi"
+          service: {}
+          persistentVolumes:
+            - persistentVolumeClaimSpec:
+                accessModes:
+                  - ReadWriteOnce
+                resources:
+                  requests:
+                    storage: "{{ fe_storage_size }}"
+        computeGroupNames:
+          - {{ compute_group_name }}
+        computeSpec:
+          replicas: {{ be_replicas }}
+          image:
+            repository: "{{ be_image }}"
+            tag: "{{ be_image_tag }}"
+          resources:
+            requests:
+              cpu: "{{ be_cpu_request }}"
+              memory: "{{ be_mem_request }}Gi"
+            limits:
+              cpu: "{{ be_cpu_limit }}"
+              memory: "{{ be_mem_limit }}Gi"
+          serviceType: ClusterIP
+          persistentVolumes:
+            - persistentVolumeClaimSpec:
+                accessModes:
+                  - ReadWriteOnce
+                resources:
+                  requests:
+                    storage: "{{ be_storage_size }}"
+    {% else %}
     repoURL: {{ chart_repo }}
     chart: {{ chart_name }}
     targetRevision: {{ chart_version }}
@@ -29,9 +102,9 @@ spec:
           authSecretName: {{ name }}-admin-secret
         feSpec:
           replicas: {{ fe_replicas }}
-          {% if affinity_yaml %}
+          {% if fe_affinity_yaml %}
           affinity:
-            {{ affinity_yaml | indent(12) }}
+            {{ fe_affinity_yaml | indent(12) }}
           {% endif %}
           image:
             repository: "{{ fe_image }}"
@@ -56,9 +129,9 @@ spec:
               storageClassName: ""
         beSpec:
           replicas: {{ be_replicas }}
-          {% if affinity_yaml %}
+          {% if be_affinity_yaml %}
           affinity:
-            {{ affinity_yaml | indent(12) }}
+            {{ be_affinity_yaml | indent(12) }}
           {% endif %}
           image:
             repository: "{{ be_image }}"
@@ -83,6 +156,7 @@ spec:
               storageClassName: ""
             logsPersistentVolume:
               storageClassName: ""
+    {% endif %}
   destination:
     server: https://kubernetes.default.svc
     namespace: {{ namespace }}

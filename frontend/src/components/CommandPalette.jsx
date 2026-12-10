@@ -40,6 +40,7 @@ const BASE_COMMAND_ITEMS = [
     { name: 'Projects', to: '/projects', category: 'Environment', icon: Briefcase, keywords: 'tenants namespaces' },
     { name: 'Database Sources', to: '/database-sources', category: 'Data Sources', icon: Database, keywords: 'connections' },
     { name: 'PostgreSQL', to: '/platform/pgsql', category: 'Infrastructure', icon: Database, keywords: 'pg cloudnativepg' },
+    { name: 'FoundationDB', to: '/platform/foundationdb', category: 'Infrastructure', icon: HardDrive, keywords: 'fdb kv metadata' },
     { name: 'Apache Doris', to: '/platform/doris', category: 'Infrastructure', icon: Database, keywords: 'olap warehouse' },
     { name: 'Hive Metastore', to: '/platform/hive-metastore', category: 'Infrastructure', icon: Boxes, keywords: 'hms catalog' },
     { name: 'Trino', to: '/platform/trino', category: 'Infrastructure', icon: Wind, keywords: 'sql query' },

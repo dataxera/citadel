@@ -18,6 +18,7 @@ const COMPONENT_TITLES = {
     hive_metastore: 'Hive Metastore',
     trino: 'Trino',
     doris: 'Apache Doris',
+    foundationdb: 'FoundationDB',
     custom_app: 'Custom Apps',
     argocd: 'ArgoCD',
     'cert-manager': 'Cert Manager',

@@ -126,6 +126,10 @@ configuration:
           repo: https://test.example.com/doris
           chart: doris
           version: "25.99.0"
+        disaggregated:
+          repo: https://test.example.com/doris
+          chart: doris-disaggregated
+          version: "25.99.0"
       images:
         fe:
           repository: test.registry/doris.fe-ubuntu
@@ -133,6 +137,20 @@ configuration:
         be:
           repository: test.registry/doris.be-ubuntu
           tag: "2.99.8"
+        ms:
+          repository: test.registry/doris.ms-ubuntu
+          tag: "2.99.8"
+    foundationdb:
+      package_type: helm
+      charts:
+        main:
+          repo: https://test.example.com/doris
+          chart: doris-foundationdb
+          version: "25.99.0"
+      images:
+        main:
+          repository: test.registry/foundationdb
+          tag: "7.1.99"
     argocd:
       package_type: helm
       charts:
