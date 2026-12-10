@@ -15,7 +15,7 @@ from sqlmodel import select
 from citadel.config import settings
 from citadel.fw.hash import get_password_hash, verify_password
 from citadel.fw.model import AsyncSession
-
+from .api_key import API_KEY_PREFIX, authenticate_api_key
 from .model import Token, User
 
 logger = logging.getLogger(__name__)
@@ -49,7 +49,7 @@ async def get_oidc_config(client: httpx.AsyncClient) -> dict:
 
 
 async def get_current_user(request: Request, session: AsyncSession) -> User:
-    """Retrieve the current authenticated user from session/token or fallback if auth disabled."""
+    """Retrieve the current authenticated user from session/token, API key, or fallback if auth disabled."""
     if not settings.enable_auth:
         # If auth is disabled, return the first superadmin (or any available user).
         # This is mainly for testing purposes.
@@ -60,11 +60,30 @@ async def get_current_user(request: Request, session: AsyncSession) -> User:
         if user:
             return user
 
+    cached_user = getattr(getattr(request, "state", None), "user", None)
+    if cached_user is not None:
+        return cached_user
+
+    token: Optional[str] = None
     auth_header = request.headers.get("Authorization")
-    if not auth_header or not auth_header.startswith("Bearer "):
+    if auth_header and auth_header.startswith("Bearer "):
+        token = auth_header.split(" ", 1)[1].strip()
+    elif request.headers.get("X-API-Key"):
+        token = request.headers.get("X-API-Key", "").strip()
+
+    if not token:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    token = auth_header.split(" ")[1]
+    if token.startswith(API_KEY_PREFIX):
+        auth_result = await authenticate_api_key(session, token)
+        if not auth_result:
+            raise HTTPException(status_code=401, detail="Invalid or expired API key")
+        user, api_key = auth_result
+        if hasattr(request, "state"):
+            request.state.api_key = api_key
+            request.state.api_key_read_only = api_key.read_only
+        return user
+
     try:
         payload = jwt.decode(token, settings.jwt_secret, algorithms=["HS256"])
         user_email = payload.get("sub")
@@ -78,6 +97,8 @@ async def get_current_user(request: Request, session: AsyncSession) -> User:
     user = result.first()
     if not user:
         raise HTTPException(status_code=401, detail="User not found")
+    if hasattr(request, "state"):
+        request.state.api_key_read_only = False
     return user
 
 
@@ -115,6 +136,12 @@ async def verify_token(
     user = await get_current_user(request, session)
     if hasattr(request, "state"):
         request.state.user = user
+        if (
+            getattr(request.state, "api_key_read_only", False)
+            and not path.startswith("/api/v1/mcp")
+            and request.method.upper() in {"POST", "PUT", "PATCH", "DELETE"}
+        ):
+            raise HTTPException(status_code=403, detail="API key is read-only")
 
 
 async def has_any_users(session: AsyncSession) -> bool:

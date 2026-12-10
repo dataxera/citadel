@@ -11,6 +11,7 @@ import { useAuth } from '../../providers/AuthProvider';
 import { useNotification } from '../../providers/NotificationProvider';
 import { ServiceViewTabs } from '../../components/service_tabs';
 import PanelCard from '../../components/PanelCard';
+import ApiKeysTab from './ApiKeysTab';
 
 const extractErrorMessage = (err, fallback) => {
     const detail = err?.response?.data?.detail;
@@ -325,6 +326,11 @@ const UserSettingsPage = () => {
                         id: 'security',
                         label: 'Security',
                         content: securityTabContent,
+                    },
+                    {
+                        id: 'api-keys',
+                        label: 'API Keys',
+                        content: <ApiKeysTab darkMode={darkMode} />,
                     },
                 ]}
             />

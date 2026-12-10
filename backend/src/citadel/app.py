@@ -41,7 +41,9 @@ from .service.fleet import fleet_router
 from .service.data_platform import router as data_platform_router
 from .service.system_update import router as system_update_router
 from .service.system_license import router as system_license_router
+from .service.api_key.views import router as api_key_router
 from .service.system_license.views import get_effective_edition, get_or_create_installation_id
+from .mcp import mcp_asgi_app, mcp_server
 from .fw.model import AsyncSession as CitadelAsyncSession, get_engine
 
 
@@ -80,7 +82,9 @@ async def lifespan(app: fastapi.FastAPI):
         recover_stuck_data_platform_deploy_tasks.delay(stale_seconds=0)
     except Exception as e:
         logger.warning(f"Failed to enqueue startup sync recovery task: {e}")
-    yield
+    mcp_asgi_app.reset_app()
+    async with mcp_server.session_manager.run():
+        yield
 
 
 app = fastapi.FastAPI(
@@ -266,6 +270,8 @@ app.include_router(fleet_router, prefix="/api/v1")
 app.include_router(data_platform_router, prefix="/api/v1")
 app.include_router(system_update_router, prefix="/api/v1")
 app.include_router(system_license_router, prefix="/api/v1")
+app.include_router(api_key_router, prefix="/api/v1")
 
 
 app.include_router(db_router, prefix="/api/v1/database-sources")
+app.mount("/api/v1/mcp", mcp_asgi_app)

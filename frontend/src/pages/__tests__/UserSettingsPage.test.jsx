@@ -14,8 +14,10 @@ const mockShowError = vi.fn();
 
 vi.mock('../../services/api', () => ({
     default: {
+        get: vi.fn(),
         put: vi.fn(),
         post: vi.fn(),
+        delete: vi.fn(),
     },
 }));
 
@@ -43,8 +45,10 @@ vi.mock('../../providers/NotificationProvider', () => ({
 describe('UserSettingsPage', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        apiClient.get.mockResolvedValue({ data: { data: [] } });
         apiClient.put.mockResolvedValue({ data: {} });
         apiClient.post.mockResolvedValue({ data: { status: 'success' } });
+        apiClient.delete.mockResolvedValue({ data: { data: { deleted: true } } });
         mockCheckAuth.mockResolvedValue();
     });
 
@@ -138,6 +142,64 @@ describe('UserSettingsPage', () => {
             expect(mockShowSuccess).toHaveBeenCalledWith('Password updated successfully');
             expect(newPasswordInput.value).toBe('');
             expect(confirmPasswordInput.value).toBe('');
+        });
+    });
+
+    it('switches to API Keys tab, creates a key with one-time reveal, revokes, and deletes it', async () => {
+        const createdKey = {
+            id: 7,
+            name: 'claude-desktop',
+            key_prefix: 'ctd_abcd1234',
+            read_only: true,
+            is_active: true,
+            created: '2026-12-10T10:00:00Z',
+            expires_at: null,
+            last_used_at: null,
+            api_key: 'ctd_abcd1234_secret_token_value',
+        };
+        apiClient.get
+            .mockResolvedValueOnce({ data: { data: [] } })
+            .mockResolvedValueOnce({ data: { data: [createdKey] } })
+            .mockResolvedValueOnce({ data: { data: [{ ...createdKey, is_active: false }] } })
+            .mockResolvedValueOnce({ data: { data: [] } });
+        apiClient.post.mockResolvedValueOnce({ data: { data: createdKey } });
+
+        render(
+            <MemoryRouter>
+                <UserSettingsPage />
+            </MemoryRouter>
+        );
+
+        fireEvent.click(screen.getByRole('tab', { name: /api keys/i }));
+        expect(screen.getByRole('tab', { name: /api keys/i })).toHaveAttribute('aria-selected', 'true');
+
+        await waitFor(() => {
+            expect(apiClient.get).toHaveBeenCalledWith('/api-keys');
+        });
+
+        fireEvent.change(screen.getByLabelText(/key name/i), {
+            target: { value: 'claude-desktop' },
+        });
+        fireEvent.click(screen.getByLabelText(/read-only/i));
+        fireEvent.click(screen.getByRole('button', { name: /create key/i }));
+
+        await waitFor(() => {
+            expect(apiClient.post).toHaveBeenCalledWith('/api-keys', {
+                name: 'claude-desktop',
+                read_only: true,
+                expires_at: null,
+            });
+            expect(screen.getByText('ctd_abcd1234_secret_token_value')).toBeInTheDocument();
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: /revoke/i }));
+        await waitFor(() => {
+            expect(apiClient.put).toHaveBeenCalledWith('/api-keys/7', { is_active: false });
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: /delete api key claude-desktop/i }));
+        await waitFor(() => {
+            expect(apiClient.delete).toHaveBeenCalledWith('/api-keys/7');
         });
     });
 });
