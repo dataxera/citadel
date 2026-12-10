@@ -60,9 +60,10 @@ from citadel.tasks.poll_coordinator import (
 )
 from sqlalchemy import Column, DateTime, Enum as SQLEnum, String
 from sqlalchemy_utils import JSONType
-from sqlmodel import Field, select, delete
+from sqlmodel import Field, SQLModel, select, delete
 from sqlmodel.ext.asyncio.session import AsyncSession
 import tempfile
+from types import SimpleNamespace
 from typing import Annotated, Any, Callable, Literal, Optional, TypeVar
 import yaml
 
@@ -132,17 +133,46 @@ class PlatformDeploymentMethod(enum.StrEnum):
     PREFER_DIFFERENT_RACKS = "prefer_different_racks"
 
 
+def validate_optional_cluster_role(v: Any) -> Optional[str]:
+    """Validate cluster_role, coercing blank strings to None."""
+    if v is None:
+        return None
+    if isinstance(v, str):
+        v = v.strip()
+        if not v:
+            return None
+    return validate_role_name(v)
+
+
+def coerce_deployment_method(v: Any) -> PlatformDeploymentMethod:
+    """Coerce string or enum values into PlatformDeploymentMethod."""
+    if isinstance(v, PlatformDeploymentMethod):
+        return v
+    if v is None or v == "":
+        return PlatformDeploymentMethod.DEFAULT
+    return PlatformDeploymentMethod(str(v))
+
+
+def deployment_method_sa_type() -> SQLEnum:
+    """Return the SQLAlchemy Enum column type for PlatformDeploymentMethod."""
+    return SQLEnum(
+        PlatformDeploymentMethod,
+        native_enum=False,
+        values_callable=lambda x: [i.value for i in x],
+    )
+
+
 class PlatformBase(ProjectScopedNamedBase):
-    """Base model for deployable platform services with node-role and placement options."""
+    """Base model for deployable platform services."""
+
+
+class PlatformPlacementMixin(SQLModel):
+    """Mixin providing single-component node-role and placement policy fields."""
 
     cluster_role: Optional[str] = Field(default=None, nullable=True)
     deployment_method: PlatformDeploymentMethod = Field(
         default=PlatformDeploymentMethod.DEFAULT,
-        sa_type=SQLEnum(
-            PlatformDeploymentMethod,
-            native_enum=False,
-            values_callable=lambda x: [i.value for i in x],
-        ),
+        sa_type=deployment_method_sa_type(),
         sa_column_kwargs={
             "nullable": False,
             "server_default": PlatformDeploymentMethod.DEFAULT.value,
@@ -153,13 +183,13 @@ class PlatformBase(ProjectScopedNamedBase):
     @classmethod
     def _validate_cluster_role(cls, v: Any) -> Optional[str]:
         """Validate cluster_role, coercing blank strings to None."""
-        if v is None:
-            return None
-        if isinstance(v, str):
-            v = v.strip()
-            if not v:
-                return None
-        return validate_role_name(v)
+        return validate_optional_cluster_role(v)
+
+    @pydantic.field_validator("deployment_method", mode="before")
+    @classmethod
+    def _coerce_deployment_method(cls, v: Any) -> PlatformDeploymentMethod:
+        """Coerce string values into PlatformDeploymentMethod enum members."""
+        return coerce_deployment_method(v)
 
 
 T = TypeVar("T", bound=PlatformBase)
@@ -275,30 +305,55 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
 
     @classmethod
     def widgets(cls) -> dict[str, Any]:
-        """Return shared form widgets for platform service scheduling options."""
+        """Return shared form widgets for platform services."""
+        return {}
+
+    @classmethod
+    def placement_widgets(
+        cls,
+        prefix: str = "",
+        label_prefix: str = "",
+        order_base: float = 5.0,
+        fieldset: str | None = None,
+        visible_when: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Return cluster_role and deployment_method widgets for a service or component."""
+        role_key = f"{prefix}_cluster_role" if prefix else "cluster_role"
+        method_key = f"{prefix}_deployment_method" if prefix else "deployment_method"
+        role_label = f"{label_prefix} Cluster Role" if label_prefix else "Cluster Role"
+        method_label = f"{label_prefix} Deployment Method" if label_prefix else "Deployment Method"
+
+        role_widget: dict[str, Any] = {
+            "order": order_base,
+            "column_span": 1,
+            "type": "select",
+            "label": role_label,
+            "endpoint": f"/api/v1{cls.service_path()}/_cluster-roles",
+            "placeholder": "Any node (no role restriction)",
+        }
+        method_widget: dict[str, Any] = {
+            "order": round(order_base + 0.1, 4),
+            "column_span": 1,
+            "type": "select",
+            "label": method_label,
+            "options": [
+                {"label": "Default (Kubernetes Scheduler)", "value": PlatformDeploymentMethod.DEFAULT.value},
+                {"label": "Prefer Same Node", "value": PlatformDeploymentMethod.PREFER_SAME_NODE.value},
+                {"label": "Prefer Different Nodes", "value": PlatformDeploymentMethod.PREFER_DIFFERENT_NODES.value},
+                {"label": "Require Different Nodes", "value": PlatformDeploymentMethod.REQUIRE_DIFFERENT_NODES.value},
+                {"label": "Prefer Different Zones", "value": PlatformDeploymentMethod.PREFER_DIFFERENT_ZONES.value},
+                {"label": "Prefer Different Racks", "value": PlatformDeploymentMethod.PREFER_DIFFERENT_RACKS.value},
+            ],
+        }
+        if fieldset:
+            role_widget["fieldset"] = fieldset
+            method_widget["fieldset"] = fieldset
+        if visible_when:
+            role_widget["visible_when"] = visible_when
+            method_widget["visible_when"] = visible_when
         return {
-            "cluster_role": {
-                "order": 5,
-                "column_span": 1,
-                "type": "select",
-                "label": "Cluster Role",
-                "endpoint": f"/api/v1{cls.service_path()}/_cluster-roles",
-                "placeholder": "Any node (no role restriction)",
-            },
-            "deployment_method": {
-                "order": 6,
-                "column_span": 1,
-                "type": "select",
-                "label": "Deployment Method",
-                "options": [
-                    {"label": "Default (Kubernetes Scheduler)", "value": PlatformDeploymentMethod.DEFAULT.value},
-                    {"label": "Prefer Same Node", "value": PlatformDeploymentMethod.PREFER_SAME_NODE.value},
-                    {"label": "Prefer Different Nodes", "value": PlatformDeploymentMethod.PREFER_DIFFERENT_NODES.value},
-                    {"label": "Require Different Nodes", "value": PlatformDeploymentMethod.REQUIRE_DIFFERENT_NODES.value},
-                    {"label": "Prefer Different Zones", "value": PlatformDeploymentMethod.PREFER_DIFFERENT_ZONES.value},
-                    {"label": "Prefer Different Racks", "value": PlatformDeploymentMethod.PREFER_DIFFERENT_RACKS.value},
-                ],
-            },
+            role_key: role_widget,
+            method_key: method_widget,
         }
 
     def build_scheduling_config(
@@ -417,6 +472,25 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
         vars["node_affinity_yaml"] = sched["node_affinity_yaml"]
         vars["pod_affinity_yaml"] = sched["pod_affinity_yaml"]
         vars["pod_anti_affinity_yaml"] = sched["pod_anti_affinity_yaml"]
+        return vars
+
+    def populate_component_scheduling_vars(
+        self,
+        model: T,
+        vars: dict[str, Any],
+        components: list[tuple[str, dict[str, str]]],
+    ) -> dict[str, Any]:
+        """Populate <comp>_affinity_yaml and <comp>_node_affinity_yaml for each component."""
+        for comp, labels in components:
+            comp_proxy = SimpleNamespace(
+                cluster_role=getattr(model, f"{comp}_cluster_role", None),
+                deployment_method=getattr(
+                    model, f"{comp}_deployment_method", PlatformDeploymentMethod.DEFAULT
+                ),
+            )
+            sched = self.build_scheduling_config(comp_proxy, pod_labels=labels)
+            vars[f"{comp}_affinity_yaml"] = sched["affinity_yaml"]
+            vars[f"{comp}_node_affinity_yaml"] = sched["node_affinity_yaml"]
         return vars
 
     async def template_vars(self, model: T) -> dict:

@@ -56,10 +56,6 @@ spec:
 
         postgresql:
           enabled: false
-        {% if affinity_yaml %}
-        affinity:
-          {{ affinity_yaml | indent(10) }}
-        {% endif %}
         
         image:
           {% if override_image %}
@@ -87,6 +83,10 @@ spec:
             tag: "{{ redis_image_tag }}"
         
         supersetNode:
+          {% if web_affinity_yaml %}
+          affinity:
+            {{ web_affinity_yaml | indent(12) }}
+          {% endif %}
           connections:
             db_type: "postgresql+psycopg2"
             db_host: "{{ db_host }}"
@@ -103,6 +103,10 @@ spec:
               memory: {{ web_mem_limit }}Gi
 
         supersetWorker:
+          {% if worker_affinity_yaml %}
+          affinity:
+            {{ worker_affinity_yaml | indent(12) }}
+          {% endif %}
           command:
             - "celery"
             - "--app=superset.tasks.celery_app:app"
@@ -119,6 +123,10 @@ spec:
 
         supersetCeleryBeat:
           enabled: true
+          {% if scheduler_affinity_yaml %}
+          affinity:
+            {{ scheduler_affinity_yaml | indent(12) }}
+          {% endif %}
           resources:
             requests:
               cpu: {{ scheduler_cpu_request }}

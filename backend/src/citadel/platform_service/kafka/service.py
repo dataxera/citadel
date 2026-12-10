@@ -90,6 +90,7 @@ class KafkaPlatformService(PlatformService[KafkaPlatform]):
         """Provides UI configuration widgets for metadata rendering."""
         return {
             **super().widgets(),
+            **cls.placement_widgets(order_base=5.0),
             "storage_size": {"order": 7, "label": "Storage Size"},
             "replica_count": {
                 "order": 10,

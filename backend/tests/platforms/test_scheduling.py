@@ -24,6 +24,11 @@ from citadel.platform_service.airflow import AirflowPlatform, AirflowPlatformSer
 from citadel.platform_service.kafka import KafkaPlatform, KafkaPlatformService
 from citadel.platform_service.nifi import NifiPlatform, NifiPlatformService
 from citadel.platform_service.doris import DorisPlatform, DorisPlatformService
+from citadel.platform_service.foundationdb import (
+    FoundationDBPlatform,
+    FoundationDBPlatformService,
+)
+from citadel.platform_service.custom_app import CustomAppPlatform, CustomAppPlatformService
 from citadel.service.k8s_cluster.model import DEFAULT_NODE_ROLES
 
 
@@ -66,18 +71,15 @@ def test_cluster_role_validation():
 
 
 def test_all_platform_services_expose_scheduling_widgets():
-    """Verify all 8 platform services include cluster_role and deployment_method widgets."""
-    services = [
+    """Verify all platform services expose component-scoped placement widgets and no global placement on multi-component services."""
+    single_component_services = [
         PgSqlPlatformService,
         HiveMetastorePlatformService,
-        TrinoPlatformService,
-        SupersetPlatformService,
-        AirflowPlatformService,
         KafkaPlatformService,
         NifiPlatformService,
-        DorisPlatformService,
+        CustomAppPlatformService,
     ]
-    for svc_cls in services:
+    for svc_cls in single_component_services:
         widgets = svc_cls.widgets()
         assert "cluster_role" in widgets, f"{svc_cls.__name__} missing cluster_role widget"
         assert "deployment_method" in widgets, f"{svc_cls.__name__} missing deployment_method widget"
@@ -86,6 +88,71 @@ def test_all_platform_services_expose_scheduling_widgets():
         assert widgets["deployment_method"]["type"] == "select"
         values = [opt["value"] for opt in widgets["deployment_method"]["options"]]
         assert set(values) == {m.value for m in PlatformDeploymentMethod}
+
+    multi_component_services = {
+        TrinoPlatformService: ["coordinator", "worker"],
+        SupersetPlatformService: ["web", "worker", "scheduler"],
+        AirflowPlatformService: ["web", "worker", "scheduler"],
+        DorisPlatformService: ["fe", "be", "ms"],
+        FoundationDBPlatformService: ["controller", "log", "storage", "stateless"],
+    }
+    for svc_cls, components in multi_component_services.items():
+        widgets = svc_cls.widgets()
+        assert "cluster_role" not in widgets, f"{svc_cls.__name__} should not expose global cluster_role widget"
+        assert "deployment_method" not in widgets, f"{svc_cls.__name__} should not expose global deployment_method widget"
+        fs_ids = {fs["id"] for fs in svc_cls.fieldsets()}
+        assert "placement" not in fs_ids, f"{svc_cls.__name__} should not have a global placement fieldset"
+        for comp in components:
+            role_key = f"{comp}_cluster_role"
+            method_key = f"{comp}_deployment_method"
+            assert role_key in widgets, f"{svc_cls.__name__} missing {role_key} widget"
+            assert method_key in widgets, f"{svc_cls.__name__} missing {method_key} widget"
+            assert widgets[role_key]["type"] == "select"
+            assert widgets[role_key]["endpoint"].endswith("/_cluster-roles")
+            assert widgets[method_key]["type"] == "select"
+            values = [opt["value"] for opt in widgets[method_key]["options"]]
+            assert set(values) == {m.value for m in PlatformDeploymentMethod}
+
+
+def test_placement_fields_before_resource_tunables():
+    """Verify placement policy fields are ordered before resource allocation tunables in every component fieldset."""
+    expected_tabs = [
+        (PgSqlPlatformService, "resources", "cluster_role", "deployment_method", ["instances", "cpu_request"]),
+        (HiveMetastorePlatformService, "resources", "cluster_role", "deployment_method", ["replica_count", "cpu_request"]),
+        (KafkaPlatformService, "resources", "cluster_role", "deployment_method", ["replica_count", "cpu_request"]),
+        (NifiPlatformService, "resources", "cluster_role", "deployment_method", ["replica_count", "cpu_request"]),
+        (CustomAppPlatformService, "resources", "cluster_role", "deployment_method", ["replicas", "cpu_request"]),
+        (TrinoPlatformService, "coordinator_resources", "coordinator_cluster_role", "coordinator_deployment_method", ["coordinator_cpu_request"]),
+        (TrinoPlatformService, "worker_resources", "worker_cluster_role", "worker_deployment_method", ["replica_count", "cpu_request"]),
+        (SupersetPlatformService, "web_resources", "web_cluster_role", "web_deployment_method", ["web_cpu_request"]),
+        (SupersetPlatformService, "worker_resources", "worker_cluster_role", "worker_deployment_method", ["worker_cpu_request"]),
+        (SupersetPlatformService, "scheduler_resources", "scheduler_cluster_role", "scheduler_deployment_method", ["scheduler_cpu_request"]),
+        (AirflowPlatformService, "web_resources", "web_cluster_role", "web_deployment_method", ["web_replicas", "web_cpu_request"]),
+        (AirflowPlatformService, "worker_resources", "worker_cluster_role", "worker_deployment_method", ["worker_storage_size", "worker_replicas", "worker_cpu_request"]),
+        (AirflowPlatformService, "scheduler_resources", "scheduler_cluster_role", "scheduler_deployment_method", ["scheduler_cpu_request"]),
+        (DorisPlatformService, "fe_resources", "fe_cluster_role", "fe_deployment_method", ["fe_replicas", "fe_cpu_request"]),
+        (DorisPlatformService, "be_resources", "be_cluster_role", "be_deployment_method", ["be_replicas", "be_cpu_request"]),
+        (DorisPlatformService, "ms_resources", "ms_cluster_role", "ms_deployment_method", ["ms_replicas", "ms_cpu_request"]),
+        (FoundationDBPlatformService, "controller_resources", "controller_cluster_role", "controller_deployment_method", ["cluster_controller_count", "controller_cpu_request"]),
+        (FoundationDBPlatformService, "log_resources", "log_cluster_role", "log_deployment_method", ["log_count", "log_cpu_request"]),
+        (FoundationDBPlatformService, "storage_resources", "storage_cluster_role", "storage_deployment_method", ["storage_count", "storage_cpu_request"]),
+        (FoundationDBPlatformService, "stateless_resources", "stateless_cluster_role", "stateless_deployment_method", ["stateless_count", "stateless_cpu_request"]),
+    ]
+    for svc_cls, fs_id, role_field, method_field, tunable_fields in expected_tabs:
+        fs = next(f for f in svc_cls.fieldsets() if f["id"] == fs_id)
+        fields = fs["fields"]
+        assert fields.index(role_field) < fields.index(method_field)
+        widgets = svc_cls.widgets()
+        assert widgets[role_field]["order"] < widgets[method_field]["order"]
+        for tunable in tunable_fields:
+            if tunable in fields:
+                assert fields.index(method_field) < fields.index(tunable), (
+                    f"{svc_cls.__name__}.{fs_id}: {method_field} should be before {tunable}"
+                )
+            assert widgets[method_field]["order"] < widgets[tunable]["order"], (
+                f"{svc_cls.__name__}.{fs_id}: {method_field} widget order ({widgets[method_field]['order']}) "
+                f"should be < {tunable} ({widgets[tunable]['order']})"
+            )
 
 
 def test_cluster_roles_endpoint(client: TestClient, test_project):
@@ -265,14 +332,16 @@ async def test_render_manifests_includes_scheduling_for_all_services():
     assert "nodeAffinity" in hms_vals["affinity"]
     assert "podAntiAffinity" in hms_vals["affinity"]
 
-    # 3. Trino
+    # 3. Trino (per-component)
     trino_svc = TrinoPlatformService(request, session)
     trino_model = TrinoPlatform(
         name="trino-sched",
         title="Trino Sched",
         project_id=1,
-        cluster_role="compute",
-        deployment_method=PlatformDeploymentMethod.PREFER_SAME_NODE,
+        coordinator_cluster_role="compute",
+        coordinator_deployment_method=PlatformDeploymentMethod.PREFER_SAME_NODE,
+        worker_cluster_role="compute-worker",
+        worker_deployment_method=PlatformDeploymentMethod.REQUIRE_DIFFERENT_NODES,
     )
     mock_project = MagicMock()
     mock_project.name = "mock-project"
@@ -284,17 +353,23 @@ async def test_render_manifests_includes_scheduling_for_all_services():
     trino_app = next(d for d in trino_docs if d and d.get("kind") == "Application")
     trino_vals = yaml.safe_load(trino_app["spec"]["source"]["helm"]["values"])
     assert "nodeAffinity" in trino_vals["coordinator"]["affinity"]
-    assert "podAffinity" in trino_vals["worker"]["affinity"]
+    assert "podAffinity" in trino_vals["coordinator"]["affinity"]
+    assert "nodeAffinity" in trino_vals["worker"]["affinity"]
+    assert "podAntiAffinity" in trino_vals["worker"]["affinity"]
 
-    # 4. Superset
+    # 4. Superset (per-component)
     superset_svc = SupersetPlatformService(request, session)
     superset_model = SupersetPlatform(
         name="superset-sched",
         title="Superset Sched",
         project_id=1,
         platform_pgsql_id=1,
-        cluster_role="application",
-        deployment_method=PlatformDeploymentMethod.PREFER_DIFFERENT_ZONES,
+        web_cluster_role="application",
+        web_deployment_method=PlatformDeploymentMethod.PREFER_DIFFERENT_ZONES,
+        worker_cluster_role="compute",
+        worker_deployment_method=PlatformDeploymentMethod.PREFER_DIFFERENT_NODES,
+        scheduler_cluster_role="system",
+        scheduler_deployment_method=PlatformDeploymentMethod.DEFAULT,
     )
     with (
         patch.object(superset_svc, "project", AsyncMock(return_value=mock_project)),
@@ -308,18 +383,25 @@ async def test_render_manifests_includes_scheduling_for_all_services():
         )
     sup_app = next(d for d in sup_docs if d and d.get("kind") == "Application")
     sup_vals = yaml.safe_load(sup_app["spec"]["source"]["helm"]["values"])
-    assert "nodeAffinity" in sup_vals["affinity"]
-    assert "podAntiAffinity" in sup_vals["affinity"]
+    assert "nodeAffinity" in sup_vals["supersetNode"]["affinity"]
+    assert "podAntiAffinity" in sup_vals["supersetNode"]["affinity"]
+    assert "nodeAffinity" in sup_vals["supersetWorker"]["affinity"]
+    assert "podAntiAffinity" in sup_vals["supersetWorker"]["affinity"]
+    assert "nodeAffinity" in sup_vals["supersetCeleryBeat"]["affinity"]
 
-    # 5. Airflow
+    # 5. Airflow (per-component)
     airflow_svc = AirflowPlatformService(request, session)
     airflow_model = AirflowPlatform(
         name="airflow-sched",
         title="Airflow Sched",
         project_id=1,
         platform_pgsql_id=1,
-        cluster_role="compute",
-        deployment_method=PlatformDeploymentMethod.PREFER_DIFFERENT_RACKS,
+        web_cluster_role="application",
+        web_deployment_method=PlatformDeploymentMethod.PREFER_DIFFERENT_NODES,
+        worker_cluster_role="compute",
+        worker_deployment_method=PlatformDeploymentMethod.PREFER_DIFFERENT_RACKS,
+        scheduler_cluster_role="system",
+        scheduler_deployment_method=PlatformDeploymentMethod.PREFER_SAME_NODE,
     )
     with (
         patch.object(airflow_svc, "project", AsyncMock(return_value=mock_project)),
@@ -333,8 +415,12 @@ async def test_render_manifests_includes_scheduling_for_all_services():
         )
     af_app = next(d for d in af_docs if d and d.get("kind") == "Application")
     af_vals = yaml.safe_load(af_app["spec"]["source"]["helm"]["values"])
-    assert "nodeAffinity" in af_vals["affinity"]
-    assert "podAntiAffinity" in af_vals["affinity"]
+    assert "nodeAffinity" in af_vals["apiServer"]["affinity"]
+    assert "podAntiAffinity" in af_vals["apiServer"]["affinity"]
+    assert "nodeAffinity" in af_vals["workers"]["affinity"]
+    assert "podAntiAffinity" in af_vals["workers"]["affinity"]
+    assert "nodeAffinity" in af_vals["scheduler"]["affinity"]
+    assert "podAffinity" in af_vals["scheduler"]["affinity"]
 
     # 6. Kafka
     kafka_svc = KafkaPlatformService(request, session)
@@ -367,19 +453,19 @@ async def test_render_manifests_includes_scheduling_for_all_services():
     assert "nodeAffinity" in ng
     assert "podAntiAffinity" in ng
 
-    # 8. Doris
+    # 8. Doris (per-component)
     doris_svc = DorisPlatformService(request, session)
     doris_model = DorisPlatform(
         name="doris-sched",
         title="Doris Sched",
         project_id=1,
-        cluster_role="warehouse",
-        deployment_method=PlatformDeploymentMethod.PREFER_DIFFERENT_NODES,
+        fe_cluster_role="warehouse",
+        fe_deployment_method=PlatformDeploymentMethod.PREFER_DIFFERENT_NODES,
+        be_cluster_role="warehouse",
+        be_deployment_method=PlatformDeploymentMethod.PREFER_DIFFERENT_NODES,
     )
     doris_docs = list(yaml.safe_load_all(await doris_svc.render_manifests(doris_model)))
     doris_app = next(d for d in doris_docs if d and d.get("kind") == "Application")
     doris_vals = yaml.safe_load(doris_app["spec"]["source"]["helm"]["values"])
     assert "nodeAffinity" in doris_vals["feSpec"]["affinity"]
     assert "podAntiAffinity" in doris_vals["beSpec"]["affinity"]
-    doris_job = next(d for d in doris_docs if d and d.get("kind") == "Job")
-    assert "nodeAffinity" in doris_job["spec"]["template"]["spec"]["affinity"]

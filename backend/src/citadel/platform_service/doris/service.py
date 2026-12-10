@@ -44,8 +44,6 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
         return super().internal_fields() + [
             "admin_password",
             "operator_password",
-            "cluster_role",
-            "deployment_method",
         ]
 
     @classmethod
@@ -93,6 +91,8 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
                 "description": "Frontend (FE) replicas, CPU/memory, JVM heap, metadata storage, and Kubernetes placement.",
                 "order": 2,
                 "fields": [
+                    "fe_cluster_role",
+                    "fe_deployment_method",
                     "fe_replicas",
                     "fe_cpu_request",
                     "fe_cpu_limit",
@@ -102,8 +102,6 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
                     "fe_jvm_xmx_gb",
                     "fe_jvm_extra_opts",
                     "fe_storage_size",
-                    "fe_cluster_role",
-                    "fe_deployment_method",
                 ],
             },
             {
@@ -112,6 +110,8 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
                 "description": "Backend / Compute Group replicas, CPU/memory, engine tunables, storage, and Kubernetes placement.",
                 "order": 3,
                 "fields": [
+                    "be_cluster_role",
+                    "be_deployment_method",
                     "be_replicas",
                     "be_cpu_request",
                     "be_cpu_limit",
@@ -120,8 +120,6 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
                     "be_mem_limit_pct",
                     "be_max_compaction_threads",
                     "be_storage_size",
-                    "be_cluster_role",
-                    "be_deployment_method",
                 ],
             },
             {
@@ -130,13 +128,13 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
                 "description": "MetaService replicas, CPU/memory resources, and Kubernetes placement for decoupled mode.",
                 "order": 4,
                 "fields": [
+                    "ms_cluster_role",
+                    "ms_deployment_method",
                     "ms_replicas",
                     "ms_cpu_request",
                     "ms_cpu_limit",
                     "ms_mem_request",
                     "ms_mem_limit",
-                    "ms_cluster_role",
-                    "ms_deployment_method",
                 ],
             },
         ]
@@ -144,37 +142,12 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
     @classmethod
     def widgets(cls) -> dict[str, Any]:
         """Returns the DynamicForm widgets configuration for UI fields."""
-        base_widgets = super().widgets()
-        role_template = base_widgets.get("cluster_role", {})
-        method_template = base_widgets.get("deployment_method", {})
-
-        def _component_placement_widgets(
-            prefix: str, label_prefix: str, order_base: float, decoupled_only: bool = False
-        ) -> dict[str, Any]:
-            role_w = {
-                **role_template,
-                "order": order_base,
-                "label": f"{label_prefix} Cluster Role",
-            }
-            method_w = {
-                **method_template,
-                "order": order_base + 0.1,
-                "label": f"{label_prefix} Deployment Method",
-            }
-            if decoupled_only:
-                cond = {"field": "deployment_mode", "equals": "decoupled"}
-                role_w["visible_when"] = cond
-                method_w["visible_when"] = cond
-            return {
-                f"{prefix}_cluster_role": role_w,
-                f"{prefix}_deployment_method": method_w,
-            }
-
+        decoupled_cond = {"field": "deployment_mode", "equals": "decoupled"}
         return {
-            **base_widgets,
-            **_component_placement_widgets("fe", "FE", 50),
-            **_component_placement_widgets("be", "BE / Compute Group", 51),
-            **_component_placement_widgets("ms", "MetaService (MS)", 52, decoupled_only=True),
+            **super().widgets(),
+            **cls.placement_widgets("fe", "FE", 7.8),
+            **cls.placement_widgets("be", "BE / Compute Group", 8.8),
+            **cls.placement_widgets("ms", "MetaService (MS)", 29.8, visible_when=decoupled_cond),
             "platform_fdb_id": {
                 "order": 3.5,
                 "label": "FoundationDB Cluster",
@@ -481,17 +454,15 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
         vars["ingress_domain"] = project.ingress_domain
 
         # Per-component scheduling / affinity
-        for comp, labels in (
-            ("fe", {"app.kubernetes.io/instance": model.name, "app.kubernetes.io/component": "fe"}),
-            ("be", {"app.kubernetes.io/instance": model.name, "app.kubernetes.io/component": "be"}),
-            ("ms", {"app.kubernetes.io/instance": model.name, "app.kubernetes.io/component": "ms"}),
-        ):
-            comp_role = getattr(model, f"{comp}_cluster_role", None) or getattr(model, "cluster_role", None)
-            comp_method = getattr(model, f"{comp}_deployment_method", None) or getattr(model, "deployment_method", None)
-            comp_proxy = SimpleNamespace(cluster_role=comp_role, deployment_method=comp_method)
-            sched = self.build_scheduling_config(comp_proxy, pod_labels=labels)
-            vars[f"{comp}_affinity_yaml"] = sched["affinity_yaml"]
-            vars[f"{comp}_node_affinity_yaml"] = sched["node_affinity_yaml"]
+        self.populate_component_scheduling_vars(
+            model,
+            vars,
+            [
+                ("fe", {"app.kubernetes.io/instance": model.name, "app.kubernetes.io/component": "fe"}),
+                ("be", {"app.kubernetes.io/instance": model.name, "app.kubernetes.io/component": "be"}),
+                ("ms", {"app.kubernetes.io/instance": model.name, "app.kubernetes.io/component": "ms"}),
+            ],
+        )
 
         return vars
 

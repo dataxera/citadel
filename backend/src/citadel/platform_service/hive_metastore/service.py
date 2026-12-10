@@ -85,6 +85,7 @@ class HiveMetastorePlatformService(PlatformService[HiveMetastorePlatform]):
     def widgets(cls) -> dict[str, Any]:
         return {
             **super().widgets(),
+            **cls.placement_widgets(order_base=5.0),
             "replica_count": {
                 "order": 10,
                 "type": "range",

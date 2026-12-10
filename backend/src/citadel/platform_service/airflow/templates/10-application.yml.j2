@@ -48,10 +48,6 @@ spec:
             pullPolicy: IfNotPresent
 
         executor: "{{ executor }}"
-        {% if affinity_yaml %}
-        affinity:
-          {{ affinity_yaml | indent(10) }}
-        {% endif %}
 
         data:
           metadataConnection:
@@ -69,6 +65,10 @@ spec:
 
         apiServer:
           replicas: {{ web_replicas }}
+          {% if web_affinity_yaml %}
+          affinity:
+            {{ web_affinity_yaml | indent(12) }}
+          {% endif %}
           resources:
             requests:
               cpu: {{ web_cpu_request }}
@@ -148,6 +148,10 @@ spec:
           {% endif %}
 
         workers:
+          {% if worker_affinity_yaml %}
+          affinity:
+            {{ worker_affinity_yaml | indent(12) }}
+          {% endif %}
           celery:
             replicas: {{ worker_replicas }}
             persistence:
@@ -162,6 +166,10 @@ spec:
                 memory: {{ worker_mem_limit }}Gi
 
         scheduler:
+          {% if scheduler_affinity_yaml %}
+          affinity:
+            {{ scheduler_affinity_yaml | indent(12) }}
+          {% endif %}
           resources:
             requests:
               cpu: {{ scheduler_cpu_request }}

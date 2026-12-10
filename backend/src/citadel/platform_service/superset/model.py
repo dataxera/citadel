@@ -4,7 +4,14 @@
 from sqlmodel import Field
 from sqlalchemy_utils import JSONType
 from pydantic import model_validator, BaseModel, field_validator, ConfigDict
-from citadel.platform_service.base import PlatformBase, PlatformStateBase
+from citadel.platform_service.base import (
+    PlatformBase,
+    PlatformDeploymentMethod,
+    PlatformStateBase,
+    coerce_deployment_method,
+    deployment_method_sa_type,
+    validate_optional_cluster_role,
+)
 import secrets
 from typing import Optional, Any
 
@@ -76,6 +83,42 @@ class SupersetPlatform(PlatformBase, table=True):
     scheduler_cpu_limit: float = Field(default=1.0)
     scheduler_mem_request: float = Field(default=0.5)
     scheduler_mem_limit: float = Field(default=1.0)
+
+    # Per-component Kubernetes placement & affinity
+    web_cluster_role: Optional[str] = Field(default=None, nullable=True)
+    web_deployment_method: PlatformDeploymentMethod = Field(
+        default=PlatformDeploymentMethod.DEFAULT, sa_type=deployment_method_sa_type()
+    )
+    worker_cluster_role: Optional[str] = Field(default=None, nullable=True)
+    worker_deployment_method: PlatformDeploymentMethod = Field(
+        default=PlatformDeploymentMethod.DEFAULT, sa_type=deployment_method_sa_type()
+    )
+    scheduler_cluster_role: Optional[str] = Field(default=None, nullable=True)
+    scheduler_deployment_method: PlatformDeploymentMethod = Field(
+        default=PlatformDeploymentMethod.DEFAULT, sa_type=deployment_method_sa_type()
+    )
+
+    @field_validator(
+        "web_cluster_role",
+        "worker_cluster_role",
+        "scheduler_cluster_role",
+        mode="before",
+    )
+    @classmethod
+    def _validate_component_cluster_role(cls, v: Any) -> Optional[str]:
+        """Coerce blank component cluster_role strings to None."""
+        return validate_optional_cluster_role(v)
+
+    @field_validator(
+        "web_deployment_method",
+        "worker_deployment_method",
+        "scheduler_deployment_method",
+        mode="before",
+    )
+    @classmethod
+    def _coerce_component_deployment_method(cls, v: Any) -> PlatformDeploymentMethod:
+        """Coerce string values into PlatformDeploymentMethod enum members."""
+        return coerce_deployment_method(v)
 
     @field_validator("database_source_ids", "trino_ids", "doris_ids", mode="before")
     @classmethod

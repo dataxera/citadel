@@ -9,6 +9,7 @@ from citadel.platform_service.base import (
     PlatformBase,
     PlatformDeploymentMethod,
     PlatformStateBase,
+    deployment_method_sa_type,
 )
 
 
@@ -54,19 +55,19 @@ class FoundationDBPlatform(PlatformBase, table=True):
     # Per-component Kubernetes placement & affinity
     controller_cluster_role: Optional[str] = Field(default=None, nullable=True)
     controller_deployment_method: PlatformDeploymentMethod = Field(
-        default=PlatformDeploymentMethod.DEFAULT, sa_type=String()
+        default=PlatformDeploymentMethod.DEFAULT, sa_type=deployment_method_sa_type()
     )
     log_cluster_role: Optional[str] = Field(default=None, nullable=True)
     log_deployment_method: PlatformDeploymentMethod = Field(
-        default=PlatformDeploymentMethod.DEFAULT, sa_type=String()
+        default=PlatformDeploymentMethod.DEFAULT, sa_type=deployment_method_sa_type()
     )
     storage_cluster_role: Optional[str] = Field(default=None, nullable=True)
     storage_deployment_method: PlatformDeploymentMethod = Field(
-        default=PlatformDeploymentMethod.DEFAULT, sa_type=String()
+        default=PlatformDeploymentMethod.DEFAULT, sa_type=deployment_method_sa_type()
     )
     stateless_cluster_role: Optional[str] = Field(default=None, nullable=True)
     stateless_deployment_method: PlatformDeploymentMethod = Field(
-        default=PlatformDeploymentMethod.DEFAULT, sa_type=String()
+        default=PlatformDeploymentMethod.DEFAULT, sa_type=deployment_method_sa_type()
     )
 
     @field_validator(

@@ -88,6 +88,7 @@ class CustomAppPlatformService(PlatformService[CustomAppPlatform]):
         """Return DynamicForm widget configuration for CustomAppPlatform fields."""
         return {
             **super().widgets(),
+            **cls.placement_widgets(order_base=5.0),
             "container_url": {
                 "order": 10,
                 "label": "Container Image URL",

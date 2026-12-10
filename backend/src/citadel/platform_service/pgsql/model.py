@@ -6,11 +6,11 @@ from typing import Any, Literal, Optional
 from pydantic import field_validator, model_validator
 from sqlmodel import Field
 
-from citadel.platform_service.base import PlatformBase, PlatformStateBase
+from citadel.platform_service.base import PlatformBase, PlatformPlacementMixin, PlatformStateBase
 from citadel.service.k8s_cluster.service import parse_k8s_bytes_to_gib
 
 
-class PgSqlPlatform(PlatformBase, table=True):
+class PgSqlPlatform(PlatformBase, PlatformPlacementMixin, table=True):
     __tablename__ = "dxc_pgsql_platform"
 
     instances: int = Field(default=3)

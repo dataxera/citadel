@@ -93,6 +93,7 @@ class NifiPlatformService(PlatformService[NifiPlatform]):
         """Returns the DynamicForm widgets configuration for UI fields."""
         return {
             **super().widgets(),
+            **cls.placement_widgets(order_base=5.0),
             "storage_size": {"order": 7, "label": "Storage Size"},
             "auth_role_mapping": {
                 "order": 8,

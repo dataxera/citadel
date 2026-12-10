@@ -90,6 +90,7 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
     def widgets(cls) -> dict[str, Any]:
         return {
             **super().widgets(),
+            **cls.placement_widgets(order_base=5.0, fieldset="resources"),
             "instances": {
                 "order": 10,
                 "type": "range",

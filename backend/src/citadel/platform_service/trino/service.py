@@ -91,9 +91,11 @@ class TrinoPlatformService(PlatformService[TrinoPlatform]):
             {
                 "id": "coordinator_resources",
                 "label": "Coordinator Resources",
-                "description": "Coordinator CPU/memory allocations, JVM heap, and scheduling.",
+                "description": "Coordinator CPU/memory allocations, JVM heap, and Kubernetes placement.",
                 "order": 1,
                 "fields": [
+                    "coordinator_cluster_role",
+                    "coordinator_deployment_method",
                     "coordinator_cpu_request",
                     "coordinator_cpu_limit",
                     "coordinator_mem_request",
@@ -106,9 +108,11 @@ class TrinoPlatformService(PlatformService[TrinoPlatform]):
             {
                 "id": "worker_resources",
                 "label": "Worker Resources & Scaling",
-                "description": "Worker replicas, CPU/memory allocations, JVM heap, and query memory limits.",
+                "description": "Worker replicas, CPU/memory allocations, JVM heap, query memory limits, and Kubernetes placement.",
                 "order": 2,
                 "fields": [
+                    "worker_cluster_role",
+                    "worker_deployment_method",
                     "replica_count",
                     "cpu_request",
                     "cpu_limit",
@@ -123,31 +127,24 @@ class TrinoPlatformService(PlatformService[TrinoPlatform]):
                 ],
             },
             {
-                "id": "placement",
-                "label": "Kubernetes Placement",
-                "description": "Cluster role and deployment method.",
-                "order": 3,
-                "fields": ["cluster_role", "deployment_method"],
-            },
-            {
                 "id": "catalogs",
                 "label": "Catalogs & Sources",
                 "description": "Connected Hive Metastores and external database sources.",
-                "order": 4,
+                "order": 3,
                 "fields": ["hms_ids", "database_source_ids"],
             },
             {
                 "id": "security",
                 "label": "Access Control",
                 "description": "Trino catalog and schema access control rules.",
-                "order": 5,
+                "order": 4,
                 "fields": ["rules"],
             },
             {
                 "id": "networking",
                 "label": "Networking",
                 "description": "External LoadBalancer exposure.",
-                "order": 6,
+                "order": 5,
                 "fields": ["enable_loadbalancer"],
             },
         ]
@@ -156,6 +153,8 @@ class TrinoPlatformService(PlatformService[TrinoPlatform]):
     def widgets(cls) -> dict[str, Any]:
         return {
             **super().widgets(),
+            **cls.placement_widgets("coordinator", "Coordinator", 14.5),
+            **cls.placement_widgets("worker", "Worker", 9.5),
             "replica_count": {
                 "order": 10,
                 "type": "range",
@@ -360,6 +359,28 @@ class TrinoPlatformService(PlatformService[TrinoPlatform]):
 
         # HTTPS is mandatory
         vars["enable_https"] = True
+
+        # Per-component scheduling / affinity
+        self.populate_component_scheduling_vars(
+            model,
+            vars,
+            [
+                (
+                    "coordinator",
+                    {
+                        "app.kubernetes.io/instance": model.name,
+                        "app.kubernetes.io/component": "coordinator",
+                    },
+                ),
+                (
+                    "worker",
+                    {
+                        "app.kubernetes.io/instance": model.name,
+                        "app.kubernetes.io/component": "worker",
+                    },
+                ),
+            ],
+        )
 
         if model.internal_shared_secret:
             try:

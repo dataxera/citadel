@@ -3,7 +3,7 @@
 
 from sqlmodel import Field
 from sqlalchemy_utils import JSONType
-from citadel.platform_service.base import PlatformBase, PlatformStateBase
+from citadel.platform_service.base import PlatformBase, PlatformPlacementMixin, PlatformStateBase
 from pydantic import model_validator, BaseModel, field_validator, ConfigDict
 from typing import Optional, Any
 
@@ -24,7 +24,7 @@ class NifiRoleMapping(BaseModel):
         return v
 
 
-class NifiPlatform(PlatformBase, table=True):
+class NifiPlatform(PlatformBase, PlatformPlacementMixin, table=True):
     __tablename__ = "dxc_nifi_platform"
     model_config = ConfigDict(validate_assignment=True)
 

@@ -68,9 +68,11 @@ class SupersetPlatformService(PlatformService[SupersetPlatform]):
             {
                 "id": "web_resources",
                 "label": "Web Resources",
-                "description": "Superset web server CPU/memory allocations.",
+                "description": "Superset web server CPU/memory allocations and Kubernetes placement.",
                 "order": 1,
                 "fields": [
+                    "web_cluster_role",
+                    "web_deployment_method",
                     "web_cpu_request",
                     "web_cpu_limit",
                     "web_mem_request",
@@ -80,9 +82,11 @@ class SupersetPlatformService(PlatformService[SupersetPlatform]):
             {
                 "id": "worker_resources",
                 "label": "Worker Resources",
-                "description": "Celery worker CPU/memory allocations and concurrency limits.",
+                "description": "Celery worker CPU/memory allocations, concurrency limits, and Kubernetes placement.",
                 "order": 2,
                 "fields": [
+                    "worker_cluster_role",
+                    "worker_deployment_method",
                     "worker_cpu_request",
                     "worker_cpu_limit",
                     "worker_mem_request",
@@ -94,9 +98,11 @@ class SupersetPlatformService(PlatformService[SupersetPlatform]):
             {
                 "id": "scheduler_resources",
                 "label": "Scheduler Resources",
-                "description": "Celery beat scheduler CPU/memory allocations.",
+                "description": "Celery beat scheduler CPU/memory allocations and Kubernetes placement.",
                 "order": 3,
                 "fields": [
+                    "scheduler_cluster_role",
+                    "scheduler_deployment_method",
                     "scheduler_cpu_request",
                     "scheduler_cpu_limit",
                     "scheduler_mem_request",
@@ -104,17 +110,10 @@ class SupersetPlatformService(PlatformService[SupersetPlatform]):
                 ],
             },
             {
-                "id": "placement",
-                "label": "Kubernetes Placement",
-                "description": "Cluster role and deployment method.",
-                "order": 4,
-                "fields": ["cluster_role", "deployment_method"],
-            },
-            {
                 "id": "integrations",
                 "label": "Data Sources & Platforms",
                 "description": "Metadata database and connected analytical engines.",
-                "order": 5,
+                "order": 4,
                 "fields": [
                     "platform_pgsql_id",
                     "database_source_ids",
@@ -126,7 +125,7 @@ class SupersetPlatformService(PlatformService[SupersetPlatform]):
                 "id": "access",
                 "label": "Access & Roles",
                 "description": "Map OIDC users or groups to Superset roles.",
-                "order": 6,
+                "order": 5,
                 "fields": ["auth_role_mapping"],
             },
         ]
@@ -135,6 +134,9 @@ class SupersetPlatformService(PlatformService[SupersetPlatform]):
     def widgets(cls) -> dict[str, Any]:
         return {
             **super().widgets(),
+            **cls.placement_widgets("web", "Web", 29.5),
+            **cls.placement_widgets("worker", "Worker", 33.5),
+            **cls.placement_widgets("scheduler", "Scheduler", 37.5),
             "override_image": {
                 "order": 6,
                 "label": "Override Image",
@@ -304,7 +306,15 @@ class SupersetPlatformService(PlatformService[SupersetPlatform]):
 
     async def template_vars(self, model: SupersetPlatform) -> dict:
         vars = model.model_dump()
-        self.populate_scheduling_vars(model, vars, pod_labels={"release": model.name})
+        self.populate_component_scheduling_vars(
+            model,
+            vars,
+            [
+                ("web", {"release": model.name, "app": "superset"}),
+                ("worker", {"release": model.name, "app": "superset-worker"}),
+                ("scheduler", {"release": model.name, "app": "superset-celerybeat"}),
+            ],
+        )
         resolved_img, resolved_tag = await self.resolve_image(
             model, "superset", "ghcr.io/kagesenshi/citadel/superset:6.1.0-rev.1"
         )

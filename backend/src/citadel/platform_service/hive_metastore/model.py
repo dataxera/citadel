@@ -2,12 +2,12 @@
 # SPDX-License-Identifier: AGPLv3+
 
 from sqlmodel import Field
-from citadel.platform_service.base import PlatformBase, PlatformStateBase
+from citadel.platform_service.base import PlatformBase, PlatformPlacementMixin, PlatformStateBase
 from pydantic import model_validator
 from typing import Any, Optional
 
 
-class HiveMetastorePlatform(PlatformBase, table=True):
+class HiveMetastorePlatform(PlatformBase, PlatformPlacementMixin, table=True):
     __tablename__ = "dxc_hive_metastore_platform"
 
     replica_count: int = Field(default=1)

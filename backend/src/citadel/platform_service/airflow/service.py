@@ -67,9 +67,11 @@ class AirflowPlatformService(PlatformService[AirflowPlatform]):
             {
                 "id": "web_resources",
                 "label": "Web Resources & Scaling",
-                "description": "Web (API server) replicas and CPU/memory allocations.",
+                "description": "Web (API server) replicas, CPU/memory allocations, and Kubernetes placement.",
                 "order": 1,
                 "fields": [
+                    "web_cluster_role",
+                    "web_deployment_method",
                     "web_replicas",
                     "web_cpu_request",
                     "web_cpu_limit",
@@ -80,9 +82,11 @@ class AirflowPlatformService(PlatformService[AirflowPlatform]):
             {
                 "id": "worker_resources",
                 "label": "Worker Resources & Scaling",
-                "description": "Celery worker replicas, CPU/memory allocations, storage, and concurrency.",
+                "description": "Celery worker replicas, CPU/memory allocations, storage, concurrency, and Kubernetes placement.",
                 "order": 2,
                 "fields": [
+                    "worker_cluster_role",
+                    "worker_deployment_method",
                     "worker_replicas",
                     "worker_cpu_request",
                     "worker_cpu_limit",
@@ -96,9 +100,11 @@ class AirflowPlatformService(PlatformService[AirflowPlatform]):
             {
                 "id": "scheduler_resources",
                 "label": "Scheduler Resources",
-                "description": "Scheduler CPU/memory allocations.",
+                "description": "Scheduler CPU/memory allocations and Kubernetes placement.",
                 "order": 3,
                 "fields": [
+                    "scheduler_cluster_role",
+                    "scheduler_deployment_method",
                     "scheduler_cpu_request",
                     "scheduler_cpu_limit",
                     "scheduler_mem_request",
@@ -106,24 +112,17 @@ class AirflowPlatformService(PlatformService[AirflowPlatform]):
                 ],
             },
             {
-                "id": "placement",
-                "label": "Kubernetes Placement",
-                "description": "Cluster role and deployment method.",
-                "order": 4,
-                "fields": ["cluster_role", "deployment_method"],
-            },
-            {
                 "id": "integrations",
                 "label": "Integrations & Storage",
                 "description": "Metadata database and S3 remote logging configuration.",
-                "order": 5,
+                "order": 4,
                 "fields": ["platform_pgsql_id", "s3_storage_id", "logs_s3_bucket"],
             },
             {
                 "id": "dags",
                 "label": "DAGs Git-Sync",
                 "description": "Synchronize Airflow DAGs from a Git repository.",
-                "order": 6,
+                "order": 5,
                 "fields": [
                     "dags_git_sync_enabled",
                     "git_repo_id",
@@ -135,7 +134,7 @@ class AirflowPlatformService(PlatformService[AirflowPlatform]):
                 "id": "access",
                 "label": "Access & Roles",
                 "description": "Map OIDC users or groups to Airflow roles.",
-                "order": 7,
+                "order": 6,
                 "fields": ["auth_role_mapping"],
             },
         ]
@@ -144,6 +143,9 @@ class AirflowPlatformService(PlatformService[AirflowPlatform]):
     def widgets(cls) -> dict[str, Any]:
         return {
             **super().widgets(),
+            **cls.placement_widgets("web", "Web", 27.5),
+            **cls.placement_widgets("worker", "Worker", 10.5),
+            **cls.placement_widgets("scheduler", "Scheduler", 37.5),
             "load_examples": {
                 "order": 8.5,
                 "label": "Load Examples",
@@ -493,6 +495,17 @@ class AirflowPlatformService(PlatformService[AirflowPlatform]):
 
         # 7. Executor (always CeleryExecutor)
         vars["executor"] = "CeleryExecutor"
+
+        # 8. Per-component scheduling / affinity
+        self.populate_component_scheduling_vars(
+            model,
+            vars,
+            [
+                ("web", {"app.kubernetes.io/instance": model.name, "app.kubernetes.io/component": "web"}),
+                ("worker", {"app.kubernetes.io/instance": model.name, "app.kubernetes.io/component": "worker"}),
+                ("scheduler", {"app.kubernetes.io/instance": model.name, "app.kubernetes.io/component": "scheduler"}),
+            ],
+        )
 
         # 8. Redis (Celery broker)
         if not vars.get("redis_password"):

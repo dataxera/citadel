@@ -5,10 +5,10 @@ from typing import Any, Optional
 from sqlmodel import Field
 from sqlalchemy_utils import JSONType
 from pydantic import model_validator
-from citadel.platform_service.base import PlatformBase, PlatformStateBase
+from citadel.platform_service.base import PlatformBase, PlatformPlacementMixin, PlatformStateBase
 
 
-class KafkaPlatform(PlatformBase, table=True):
+class KafkaPlatform(PlatformBase, PlatformPlacementMixin, table=True):
     __tablename__ = "dxc_kafka_platform"
 
     replica_count: int = Field(default=3)

@@ -34,7 +34,7 @@ class FoundationDBPlatformService(PlatformService[FoundationDBPlatform]):
     @classmethod
     def internal_fields(cls) -> list[str]:
         """Fields not exposed in standard resource representations."""
-        return super().internal_fields() + ["cluster_role", "deployment_method"]
+        return super().internal_fields()
 
     @classmethod
     def storage_size_fields(cls) -> list[str]:
@@ -58,13 +58,13 @@ class FoundationDBPlatformService(PlatformService[FoundationDBPlatform]):
                 "description": "Monitors cluster health, coordinates failure recovery, and recruits transaction/storage workers.",
                 "order": 1,
                 "fields": [
+                    "controller_cluster_role",
+                    "controller_deployment_method",
                     "cluster_controller_count",
                     "controller_cpu_request",
                     "controller_cpu_limit",
                     "controller_mem_request",
                     "controller_mem_limit",
-                    "controller_cluster_role",
-                    "controller_deployment_method",
                 ],
             },
             {
@@ -73,14 +73,14 @@ class FoundationDBPlatformService(PlatformService[FoundationDBPlatform]):
                 "description": "Write-ahead transaction log servers (tlog) that durably persist committed mutations and serve as FDB coordinators.",
                 "order": 2,
                 "fields": [
+                    "log_cluster_role",
+                    "log_deployment_method",
                     "log_count",
                     "log_cpu_request",
                     "log_cpu_limit",
                     "log_mem_request",
                     "log_mem_limit",
                     "log_storage_size",
-                    "log_cluster_role",
-                    "log_deployment_method",
                 ],
             },
             {
@@ -89,14 +89,14 @@ class FoundationDBPlatformService(PlatformService[FoundationDBPlatform]):
                 "description": "Stateful key-value storage servers that hold database shards on persistent volumes and serve read queries.",
                 "order": 3,
                 "fields": [
+                    "storage_cluster_role",
+                    "storage_deployment_method",
                     "storage_count",
                     "storage_cpu_request",
                     "storage_cpu_limit",
                     "storage_mem_request",
                     "storage_mem_limit",
                     "storage_size",
-                    "storage_cluster_role",
-                    "storage_deployment_method",
                 ],
             },
             {
@@ -105,13 +105,13 @@ class FoundationDBPlatformService(PlatformService[FoundationDBPlatform]):
                 "description": "Stateless workers running commit proxies, GRV proxies, resolvers, ratekeeper, and data distributor roles.",
                 "order": 4,
                 "fields": [
+                    "stateless_cluster_role",
+                    "stateless_deployment_method",
                     "stateless_count",
                     "stateless_cpu_request",
                     "stateless_cpu_limit",
                     "stateless_mem_request",
                     "stateless_mem_limit",
-                    "stateless_cluster_role",
-                    "stateless_deployment_method",
                 ],
             },
         ]
@@ -155,30 +155,12 @@ class FoundationDBPlatformService(PlatformService[FoundationDBPlatform]):
                 },
             }
 
-        base_widgets = super().widgets()
-        role_template = base_widgets.get("cluster_role", {})
-        method_template = base_widgets.get("deployment_method", {})
-
-        def _placement_widgets(prefix: str, label: str, order_base: float) -> dict[str, Any]:
-            return {
-                f"{prefix}_cluster_role": {
-                    **role_template,
-                    "order": order_base,
-                    "label": f"{label} Cluster Role",
-                },
-                f"{prefix}_deployment_method": {
-                    **method_template,
-                    "order": order_base + 0.1,
-                    "label": f"{label} Deployment Method",
-                },
-            }
-
         return {
-            **base_widgets,
-            **_placement_widgets("controller", "Controller", 50),
-            **_placement_widgets("log", "Log", 51),
-            **_placement_widgets("storage", "Storage", 52),
-            **_placement_widgets("stateless", "Stateless", 53),
+            **super().widgets(),
+            **cls.placement_widgets("controller", "Controller", 9.5),
+            **cls.placement_widgets("log", "Log", 19.5),
+            **cls.placement_widgets("storage", "Storage", 29.5),
+            **cls.placement_widgets("stateless", "Stateless", 39.5),
             "name": {
                 "order": 1,
                 "name_prefix": "fdb",
@@ -280,23 +262,25 @@ class FoundationDBPlatformService(PlatformService[FoundationDBPlatform]):
             model.storage_mem_limit,
             model.stateless_mem_limit,
         )
-        for comp, pclass in (
-            ("controller", "cluster_controller"),
-            ("log", "log"),
-            ("storage", "storage"),
-            ("stateless", "stateless"),
-        ):
-            comp_role = getattr(model, f"{comp}_cluster_role", None) or getattr(model, "cluster_role", None)
-            comp_method = getattr(model, f"{comp}_deployment_method", None) or getattr(model, "deployment_method", None)
-            comp_proxy = SimpleNamespace(cluster_role=comp_role, deployment_method=comp_method)
-            sched = self.build_scheduling_config(
-                comp_proxy,
-                pod_labels={
-                    "foundationdb.org/fdb-cluster-name": model.name,
-                    "foundationdb.org/fdb-process-class": pclass,
-                },
-            )
-            vars[f"{comp}_affinity_yaml"] = sched["affinity_yaml"]
+        self.populate_component_scheduling_vars(
+            model,
+            vars,
+            [
+                (
+                    comp,
+                    {
+                        "foundationdb.org/fdb-cluster-name": model.name,
+                        "foundationdb.org/fdb-process-class": pclass,
+                    },
+                )
+                for comp, pclass in (
+                    ("controller", "cluster_controller"),
+                    ("log", "log"),
+                    ("storage", "storage"),
+                    ("stateless", "stateless"),
+                )
+            ],
+        )
         return vars
 
     async def restart_service(self, model: FoundationDBPlatform) -> dict:

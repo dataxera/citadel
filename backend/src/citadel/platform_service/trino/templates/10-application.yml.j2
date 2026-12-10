@@ -87,9 +87,9 @@ spec:
             limits:
               cpu: "{{ coordinator_cpu_limit }}"
               memory: "{{ coordinator_mem_limit }}Gi"
-          {% if affinity_yaml %}
+          {% if coordinator_affinity_yaml %}
           affinity:
-            {{ affinity_yaml | indent(12) }}
+            {{ coordinator_affinity_yaml | indent(12) }}
           {% endif %}
           additionalExposedPorts:
             https:
@@ -239,9 +239,9 @@ spec:
             limits:
               cpu: "{{ cpu_limit }}"
               memory: "{{ mem_limit }}Gi"
-          {% if affinity_yaml %}
+          {% if worker_affinity_yaml %}
           affinity:
-            {{ affinity_yaml | indent(12) }}
+            {{ worker_affinity_yaml | indent(12) }}
           {% endif %}
           additionalJVMConfig:
             - "-Xms{{ (worker_jvm_xms_gb * 1024) | int }}m"

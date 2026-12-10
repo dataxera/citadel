@@ -11,6 +11,7 @@ from citadel.platform_service.base import (
     PlatformBase,
     PlatformDeploymentMethod,
     PlatformStateBase,
+    deployment_method_sa_type,
 )
 
 
@@ -66,15 +67,15 @@ class DorisPlatform(PlatformBase, table=True):
     # Per-component Kubernetes placement & affinity
     fe_cluster_role: Optional[str] = Field(default=None, nullable=True)
     fe_deployment_method: PlatformDeploymentMethod = Field(
-        default=PlatformDeploymentMethod.DEFAULT, sa_type=String()
+        default=PlatformDeploymentMethod.DEFAULT, sa_type=deployment_method_sa_type()
     )
     be_cluster_role: Optional[str] = Field(default=None, nullable=True)
     be_deployment_method: PlatformDeploymentMethod = Field(
-        default=PlatformDeploymentMethod.DEFAULT, sa_type=String()
+        default=PlatformDeploymentMethod.DEFAULT, sa_type=deployment_method_sa_type()
     )
     ms_cluster_role: Optional[str] = Field(default=None, nullable=True)
     ms_deployment_method: PlatformDeploymentMethod = Field(
-        default=PlatformDeploymentMethod.DEFAULT, sa_type=String()
+        default=PlatformDeploymentMethod.DEFAULT, sa_type=deployment_method_sa_type()
     )
 
     # Authentication credentials

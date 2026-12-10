@@ -3,9 +3,16 @@
 
 from sqlmodel import Field
 from sqlalchemy_utils import JSONType
-from citadel.platform_service.base import PlatformBase, PlatformStateBase
+from citadel.platform_service.base import (
+    PlatformBase,
+    PlatformDeploymentMethod,
+    PlatformStateBase,
+    coerce_deployment_method,
+    deployment_method_sa_type,
+    validate_optional_cluster_role,
+)
 from citadel.service.k8s_cluster.service import parse_k8s_bytes_to_gib
-from pydantic import model_validator
+from pydantic import field_validator, model_validator
 import secrets
 from typing import Optional, Any
 import json
@@ -66,6 +73,30 @@ class TrinoPlatform(PlatformBase, table=True):
 
     # Internal communication secret (required when auth is enabled)
     internal_shared_secret: str = Field(default_factory=lambda: secrets.token_hex(32))
+
+    # Per-component Kubernetes placement & affinity
+    coordinator_cluster_role: Optional[str] = Field(default=None, nullable=True)
+    coordinator_deployment_method: PlatformDeploymentMethod = Field(
+        default=PlatformDeploymentMethod.DEFAULT, sa_type=deployment_method_sa_type()
+    )
+    worker_cluster_role: Optional[str] = Field(default=None, nullable=True)
+    worker_deployment_method: PlatformDeploymentMethod = Field(
+        default=PlatformDeploymentMethod.DEFAULT, sa_type=deployment_method_sa_type()
+    )
+
+    @field_validator("coordinator_cluster_role", "worker_cluster_role", mode="before")
+    @classmethod
+    def _validate_component_cluster_role(cls, v: Any) -> Optional[str]:
+        """Coerce blank component cluster_role strings to None."""
+        return validate_optional_cluster_role(v)
+
+    @field_validator(
+        "coordinator_deployment_method", "worker_deployment_method", mode="before"
+    )
+    @classmethod
+    def _coerce_component_deployment_method(cls, v: Any) -> PlatformDeploymentMethod:
+        """Coerce string values into PlatformDeploymentMethod enum members."""
+        return coerce_deployment_method(v)
 
     @staticmethod
     def _compute_memory_defaults(data: dict[str, Any]) -> dict[str, Any]:

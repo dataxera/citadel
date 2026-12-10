@@ -6,7 +6,7 @@ from typing import Any, Literal, Optional
 from pydantic import BaseModel, field_validator, model_validator
 from sqlalchemy_utils import JSONType
 from sqlmodel import Field
-from citadel.platform_service.base import PlatformBase, PlatformStateBase
+from citadel.platform_service.base import PlatformBase, PlatformPlacementMixin, PlatformStateBase
 
 
 def _sanitize_port_name(name: str) -> str:
@@ -57,7 +57,7 @@ class LoadBalancerPortMapping(BaseModel):
         return self
 
 
-class CustomAppPlatform(PlatformBase, table=True):
+class CustomAppPlatform(PlatformBase, PlatformPlacementMixin, table=True):
     """Custom single-container web application platform configuration."""
 
     __tablename__ = "dxc_custom_app_platform"
