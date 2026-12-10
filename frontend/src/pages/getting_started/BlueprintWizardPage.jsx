@@ -120,6 +120,7 @@ const BlueprintWizardPage = () => {
     const [selectedLdapId, setSelectedLdapId] = useState('');
     const [selectedSmtpId, setSelectedSmtpId] = useState('');
     const [selectedS3StorageId, setSelectedS3StorageId] = useState('');
+    const [s3Location, setS3Location] = useState('');
     const [selectedGitRepoId, setSelectedGitRepoId] = useState('');
     const [dagsGitBranch, setDagsGitBranch] = useState('main');
     const [dagsGitSubpath, setDagsGitSubpath] = useState('dags');
@@ -204,6 +205,11 @@ const BlueprintWizardPage = () => {
 
     const selectedBlueprint = blueprints.find((b) => b.id === selectedBlueprintId) || null;
     const requiresS3Storage = Boolean(selectedBlueprint?.requires_s3_storage);
+    const requiresS3Location = Boolean(
+        selectedBlueprint?.steps?.some(
+            (s) => s.service_key === 'doris' && s.presets?.[sizePreset]?.deployment_mode === 'decoupled'
+        )
+    );
     const requiresGitRepo = Boolean(selectedBlueprint?.requires_git_repo);
     const wizardSteps = useMemo(() => {
         const list = [
@@ -260,19 +266,7 @@ const BlueprintWizardPage = () => {
             if (cfg.mem_request != null && cfg.mem_limit != null && Number(cfg.mem_request) > Number(cfg.mem_limit)) {
                 return true;
             }
-            if (cfg.fe_cpu_request != null && cfg.fe_cpu_limit != null && Number(cfg.fe_cpu_request) > Number(cfg.fe_cpu_limit)) {
-                return true;
-            }
-            if (cfg.be_cpu_request != null && cfg.be_cpu_limit != null && Number(cfg.be_cpu_request) > Number(cfg.be_cpu_limit)) {
-                return true;
-            }
-            if (cfg.fe_mem_request != null && cfg.fe_mem_limit != null && Number(cfg.fe_mem_request) > Number(cfg.fe_mem_limit)) {
-                return true;
-            }
-            if (cfg.be_mem_request != null && cfg.be_mem_limit != null && Number(cfg.be_mem_request) > Number(cfg.be_mem_limit)) {
-                return true;
-            }
-            for (const prefix of ['web', 'worker', 'scheduler']) {
+            for (const prefix of ['fe', 'be', 'ms', 'web', 'worker', 'scheduler', 'controller', 'log', 'storage', 'stateless']) {
                 const cReq = cfg[`${prefix}_cpu_request`];
                 const cLim = cfg[`${prefix}_cpu_limit`];
                 const mReq = cfg[`${prefix}_mem_request`];
@@ -592,6 +586,9 @@ const BlueprintWizardPage = () => {
             if (requiresS3Storage && selectedS3StorageId) {
                 payload.s3_storage_id = Number(selectedS3StorageId);
             }
+            if (requiresS3Location && s3Location.trim()) {
+                payload.s3_location = s3Location.trim();
+            }
             if (requiresGitRepo && selectedGitRepoId) {
                 payload.git_repo_id = Number(selectedGitRepoId);
                 payload.dags_git_branch = dagsGitBranch.trim() || 'main';
@@ -898,6 +895,9 @@ const BlueprintWizardPage = () => {
                         loading={loadingS3Storages}
                         selectedS3StorageId={selectedS3StorageId}
                         onSelectS3Storage={setSelectedS3StorageId}
+                        requiresS3Location={requiresS3Location}
+                        s3Location={s3Location}
+                        onChangeS3Location={setS3Location}
                         onS3StorageCreated={async (created) => {
                             await fetchS3Storages();
                             if (created?.id) {

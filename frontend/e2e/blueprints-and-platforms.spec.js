@@ -26,6 +26,7 @@ const EXPECTED_BLUEPRINTS = [
   'managed-postgresql',
   'sql-lakehouse',
   'analytical-warehouse',
+  'analytical-warehouse-decoupled',
   'batch-orchestration',
   'data-engineering',
   'realtime-streaming',

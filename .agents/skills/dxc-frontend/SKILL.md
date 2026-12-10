@@ -73,6 +73,28 @@ import ResourceCreatePage from '../components/ResourceCreatePage';
 ### Custom Forms
 For top-level resource creation with complex conditional logic or multi-step flows, build a dedicated `/new` page (passing custom `children` to `ResourceCreatePage` or a custom `CreateView` to `PlatformResourcePage`). Reserve `Modal` / `LargeDialog` for nested in-tab sub-resource dialogs, not top-level resource edit forms.
 
+### Reusable Form Widgets (`S3LocationWidget`)
+Whenever a custom form or wizard step (outside `DynamicForm`) needs the user to choose an S3 storage connection together with an S3 bucket and path/URI (e.g. `s3://bucket/prefix`), **always reuse `S3LocationWidget`** (`src/components/form_widgets/S3LocationWidget.jsx`) instead of building a plain text input or separate storage/bucket fields. It automatically handles S3 storage selection, live bucket listing via `/s3_storages/{id}/_fs`, and directory prefix autocomplete:
+
+```jsx
+import S3LocationWidget from '../../components/form_widgets/S3LocationWidget';
+
+<S3LocationWidget
+    name="s3_location"
+    storageField="s3_storage_id"
+    widget={{ scheme: 's3', path_label: 'Storage Vault Path', path_placeholder: 'e.g. doris-data' }}
+    value={s3Location || null}
+    storageId={selectedS3StorageId ? Number(selectedS3StorageId) : null}
+    storageOptions={storages}
+    onChange={(fieldName, val) => {
+        if (fieldName === 's3_storage_id') setSelectedS3StorageId(val ? String(val) : '');
+        else if (fieldName === 's3_location') setS3Location(val || '');
+    }}
+    darkMode={darkMode}
+    required
+/>
+```
+
 ## Resource Detail Pages (Overview & Configuration Tabs)
 
 Do **not** use modal dialogs for editing top-level configuration or platform resources. Instead, follow the Platform Service detail-page design language:

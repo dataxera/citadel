@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPLv3+
 
 from .analytical_warehouse import ANALYTICAL_WAREHOUSE
+from .analytical_warehouse_decoupled import ANALYTICAL_WAREHOUSE_DECOUPLED
 from .batch_orchestration import BATCH_ORCHESTRATION
 from .data_engineering import DATA_ENGINEERING
 from .managed_postgresql import MANAGED_POSTGRESQL
@@ -16,6 +17,7 @@ BLUEPRINT_CATALOG: dict[str, BlueprintDefinition] = {
         MANAGED_POSTGRESQL,
         SQL_LAKEHOUSE,
         ANALYTICAL_WAREHOUSE,
+        ANALYTICAL_WAREHOUSE_DECOUPLED,
         REALTIME_STREAMING,
         BATCH_ORCHESTRATION,
     )

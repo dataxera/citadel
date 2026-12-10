@@ -17,6 +17,7 @@ from citadel.tasks.base import run_async
 from citadel.platform_service.airflow.service import AirflowPlatformService
 from citadel.platform_service.base import PlatformService
 from citadel.platform_service.doris.service import DorisPlatformService
+from citadel.platform_service.foundationdb.service import FoundationDBPlatformService
 from citadel.platform_service.hive_metastore.service import HiveMetastorePlatformService
 from citadel.platform_service.kafka.service import KafkaPlatformService
 from citadel.platform_service.nifi.service import NifiPlatformService
@@ -43,6 +44,7 @@ _PLATFORM_SERVICE_MAP: dict[str, type[PlatformService[Any]]] = {
     "trino": TrinoPlatformService,
     "superset": SupersetPlatformService,
     "doris": DorisPlatformService,
+    "foundationdb": FoundationDBPlatformService,
     "kafka": KafkaPlatformService,
     "nifi": NifiPlatformService,
     "airflow": AirflowPlatformService,

@@ -6,17 +6,26 @@ SPDX-License-Identifier: AGPLv3+
 import React, { useState } from 'react';
 import { ArrowLeft, ArrowRight, HardDrive, Loader2, Plus } from 'lucide-react';
 import DynamicForm from '../../components/DynamicForm';
+import S3LocationWidget from '../../components/form_widgets/S3LocationWidget';
 import { cn } from '../../utils/cn';
+
+const isValidS3Uri = (val) => {
+    const trimmed = String(val || '').trim();
+    return trimmed.startsWith('s3://') && trimmed !== 's3://' && Boolean(trimmed.slice(5).split('/', 1)[0]);
+};
 
 /**
  * Wizard step for selecting or creating an S3-compatible object storage connection
- * when provisioning a blueprint that requires S3 (e.g., Hive Metastore in SQL Lakehouse).
+ * when provisioning a blueprint that requires S3 (e.g., Hive Metastore in SQL Lakehouse or decoupled Doris).
  */
 const S3StorageSetupStep = ({
     storages = [],
     loading = false,
     selectedS3StorageId,
     onSelectS3Storage,
+    requiresS3Location = false,
+    s3Location = '',
+    onChangeS3Location,
     onS3StorageCreated,
     darkMode,
     onBack,
@@ -25,6 +34,7 @@ const S3StorageSetupStep = ({
     const [modeOverride, setModeOverride] = useState(null);
     const mode = modeOverride ?? (storages.length > 0 ? 'select' : 'create');
     const isCreating = mode === 'create';
+    const s3LocationValid = !requiresS3Location || isValidS3Uri(s3Location);
 
     if (loading && storages.length === 0) {
         return (
@@ -44,7 +54,9 @@ const S3StorageSetupStep = ({
                         {isCreating ? 'Register S3 Storage Connection' : 'Select S3 Storage Connection'}
                     </h3>
                     <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-                        Hive Metastore requires an S3-compatible object storage connection for its data warehouse.
+                        {requiresS3Location
+                            ? 'Decoupled Apache Doris requires an S3-compatible object storage connection and S3 bucket URI for its storage vault.'
+                            : 'Hive Metastore requires an S3-compatible object storage connection for its data warehouse.'}
                     </p>
                 </div>
                 <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100/70 dark:bg-slate-900/60 p-1 shrink-0">
@@ -109,6 +121,33 @@ const S3StorageSetupStep = ({
                         Register New S3 Storage
                     </button>
                 </div>
+            ) : requiresS3Location ? (
+                <div className="space-y-2">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500">
+                        S3 Storage Connection &amp; Vault Location
+                    </label>
+                    <S3LocationWidget
+                        name="s3_location"
+                        storageField="s3_storage_id"
+                        widget={{
+                            scheme: 's3',
+                            path_label: 'Storage Vault Path',
+                            path_placeholder: 'e.g. doris-data',
+                        }}
+                        value={s3Location || null}
+                        storageId={selectedS3StorageId ? Number(selectedS3StorageId) : null}
+                        storageOptions={storages}
+                        onChange={(fieldName, val) => {
+                            if (fieldName === 's3_storage_id') {
+                                onSelectS3Storage(val ? String(val) : '');
+                            } else if (fieldName === 's3_location') {
+                                onChangeS3Location?.(val || '');
+                            }
+                        }}
+                        darkMode={darkMode}
+                        required
+                    />
+                </div>
             ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {storages.map((storage) => {
@@ -157,7 +196,7 @@ const S3StorageSetupStep = ({
                 <button
                     id="wizard-next-s3"
                     type="button"
-                    disabled={isCreating || !selectedS3StorageId}
+                    disabled={isCreating || !selectedS3StorageId || !s3LocationValid}
                     onClick={onNext}
                     className="dxc-btn-primary px-5 py-2.5 text-sm font-semibold flex items-center gap-2"
                 >

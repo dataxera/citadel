@@ -16,6 +16,7 @@ from citadel.fw.permission import has_permission
 from citadel.platform_service.airflow.service import AirflowPlatformService
 from citadel.platform_service.base import PlatformService
 from citadel.platform_service.doris.service import DorisPlatformService
+from citadel.platform_service.foundationdb.service import FoundationDBPlatformService
 from citadel.platform_service.hive_metastore.service import HiveMetastorePlatformService
 from citadel.platform_service.kafka.service import KafkaPlatformService
 from citadel.platform_service.nifi.service import NifiPlatformService
@@ -38,6 +39,7 @@ PLATFORM_SERVICE_MAP: dict[str, type[PlatformService[Any]]] = {
     "trino": TrinoPlatformService,
     "superset": SupersetPlatformService,
     "doris": DorisPlatformService,
+    "foundationdb": FoundationDBPlatformService,
     "kafka": KafkaPlatformService,
     "nifi": NifiPlatformService,
     "airflow": AirflowPlatformService,
@@ -65,6 +67,32 @@ ALLOWED_OVERRIDE_FIELDS: set[str] = {
     "be_cpu_limit",
     "be_mem_request",
     "be_mem_limit",
+    "ms_replicas",
+    "ms_cpu_request",
+    "ms_cpu_limit",
+    "ms_mem_request",
+    "ms_mem_limit",
+    "cluster_controller_count",
+    "controller_cpu_request",
+    "controller_cpu_limit",
+    "controller_mem_request",
+    "controller_mem_limit",
+    "log_count",
+    "log_cpu_request",
+    "log_cpu_limit",
+    "log_mem_request",
+    "log_mem_limit",
+    "log_storage_size",
+    "storage_count",
+    "storage_cpu_request",
+    "storage_cpu_limit",
+    "storage_mem_request",
+    "storage_mem_limit",
+    "stateless_count",
+    "stateless_cpu_request",
+    "stateless_cpu_limit",
+    "stateless_mem_request",
+    "stateless_mem_limit",
     "web_cpu_request",
     "web_cpu_limit",
     "web_mem_request",
@@ -92,6 +120,7 @@ class BlueprintProvisionRequest(BaseModel):
     size_preset: Literal["dev", "standard"] = "dev"
     deploy_immediately: bool = True
     s3_storage_id: int | None = None
+    s3_location: str | None = None
     git_repo_id: int | None = None
     dags_git_branch: str | None = None
     dags_git_subpath: str | None = None
@@ -156,6 +185,19 @@ async def provision_blueprint(
             raise HTTPException(
                 status_code=404,
                 detail=f"S3 storage {payload.s3_storage_id} not found",
+            )
+
+    requires_s3_location = any(
+        s.service_key == "doris"
+        and s.presets.get(payload.size_preset, {}).get("deployment_mode") == "decoupled"
+        for s in blueprint.steps
+    )
+    if requires_s3_location:
+        loc = (payload.s3_location or "").strip()
+        if not loc.startswith("s3://") or loc == "s3://" or not loc[5:].split("/", 1)[0]:
+            raise HTTPException(
+                status_code=422,
+                detail="A valid S3 location URI (e.g. s3://bucket/prefix) is required for decoupled Doris blueprints",
             )
 
     if blueprint.requires_git_repo:
@@ -262,6 +304,14 @@ async def provision_blueprint(
             and payload.s3_storage_id is not None
         ):
             step_data["s3_storage_id"] = payload.s3_storage_id
+        if (
+            step.service_key == "doris"
+            and step_data.get("deployment_mode") == "decoupled"
+        ):
+            if payload.s3_storage_id is not None:
+                step_data["s3_storage_id"] = payload.s3_storage_id
+            if payload.s3_location is not None and payload.s3_location.strip():
+                step_data["s3_location"] = payload.s3_location.strip()
         if (
             blueprint.requires_git_repo
             and step.service_key == "airflow"

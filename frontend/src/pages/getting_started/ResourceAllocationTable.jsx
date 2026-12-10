@@ -194,6 +194,12 @@ const ResourceAllocationTable = ({
                                 basePreset.fe_replicas != null ||
                                 basePreset.be_replicas != null ||
                                 basePreset.fe_storage_size != null;
+                            const isDecoupledDoris =
+                                isDoris &&
+                                (basePreset.deployment_mode === 'decoupled' || basePreset.ms_replicas != null);
+                            const isFoundationDB =
+                                step.service_key === 'foundationdb' ||
+                                basePreset.log_count != null;
                             const isSuperset =
                                 basePreset.web_cpu_request != null ||
                                 basePreset.worker_cpu_request != null ||
@@ -248,6 +254,38 @@ const ResourceAllocationTable = ({
                                                         onChange={(v) => onUpdateOverride(step.step_key, 'be_replicas', v)}
                                                     />
                                                 </div>
+                                                {isDecoupledDoris && (
+                                                    <div className="flex items-center justify-end gap-1.5">
+                                                        <span className="text-[10px] font-semibold text-slate-400 w-5 text-right">MS</span>
+                                                        <NumberStepper
+                                                            ariaLabel={`${step.label} MS replicas`}
+                                                            value={cfg.ms_replicas ?? 1}
+                                                            min={1}
+                                                            step={1}
+                                                            onChange={(v) => onUpdateOverride(step.step_key, 'ms_replicas', v)}
+                                                        />
+                                                    </div>
+                                                )}
+                                            </div>
+                                        ) : isFoundationDB ? (
+                                            <div className="flex flex-col items-end gap-1.5">
+                                                {[
+                                                    { key: 'cluster_controller_count', label: 'Ctrl', min: 1 },
+                                                    { key: 'log_count', label: 'Log', min: 3 },
+                                                    { key: 'storage_count', label: 'Stor', min: 2 },
+                                                    { key: 'stateless_count', label: 'Stateless', min: 1 },
+                                                ].map(({ key, label, min }) => (
+                                                    <div key={key} className="flex items-center justify-end gap-1.5">
+                                                        <span className="text-[10px] font-semibold text-slate-400 w-12 text-right">{label}</span>
+                                                        <NumberStepper
+                                                            ariaLabel={`${step.label} ${label} count`}
+                                                            value={cfg[key] ?? min}
+                                                            min={min}
+                                                            step={1}
+                                                            onChange={(v) => onUpdateOverride(step.step_key, key, v)}
+                                                        />
+                                                    </div>
+                                                ))}
                                             </div>
                                         ) : replicaField ? (
                                             <NumberStepper
@@ -307,6 +345,63 @@ const ResourceAllocationTable = ({
                                                         onChange={(v) => onUpdateOverride(step.step_key, 'be_cpu_limit', v)}
                                                     />
                                                 </div>
+                                                {isDecoupledDoris && (
+                                                    <div className="flex items-center justify-end gap-1.5">
+                                                        <span className="text-[10px] font-semibold text-slate-400 w-5 text-right">MS</span>
+                                                        <NumberStepper
+                                                            ariaLabel={`${step.label} MS CPU request`}
+                                                            value={cfg.ms_cpu_request ?? 0.5}
+                                                            min={0.25}
+                                                            step={0.25}
+                                                            invalid={Number(cfg.ms_cpu_request) > Number(cfg.ms_cpu_limit)}
+                                                            onChange={(v) => onUpdateOverride(step.step_key, 'ms_cpu_request', v)}
+                                                        />
+                                                        <span className="text-slate-400">/</span>
+                                                        <NumberStepper
+                                                            ariaLabel={`${step.label} MS CPU limit`}
+                                                            value={cfg.ms_cpu_limit ?? 1}
+                                                            min={0.25}
+                                                            step={0.25}
+                                                            invalid={Number(cfg.ms_cpu_request) > Number(cfg.ms_cpu_limit)}
+                                                            onChange={(v) => onUpdateOverride(step.step_key, 'ms_cpu_limit', v)}
+                                                        />
+                                                    </div>
+                                                )}
+                                            </div>
+                                        ) : isFoundationDB ? (
+                                            <div className="flex flex-col items-end gap-1.5">
+                                                {[
+                                                    { key: 'controller', label: 'Ctrl', defReq: 0.25, defLim: 0.5 },
+                                                    { key: 'log', label: 'Log', defReq: 0.25, defLim: 0.5 },
+                                                    { key: 'storage', label: 'Stor', defReq: 0.25, defLim: 0.5 },
+                                                    { key: 'stateless', label: 'Stateless', defReq: 0.25, defLim: 0.5 },
+                                                ].map(({ key, label, defReq, defLim }) => {
+                                                    const reqField = `${key}_cpu_request`;
+                                                    const limField = `${key}_cpu_limit`;
+                                                    const isInvalid = Number(cfg[reqField]) > Number(cfg[limField]);
+                                                    return (
+                                                        <div key={key} className="flex items-center justify-end gap-1.5">
+                                                            <span className="text-[10px] font-semibold text-slate-400 w-12 text-right">{label}</span>
+                                                            <NumberStepper
+                                                                ariaLabel={`${step.label} ${label} CPU request`}
+                                                                value={cfg[reqField] ?? defReq}
+                                                                min={0.25}
+                                                                step={0.25}
+                                                                invalid={isInvalid}
+                                                                onChange={(v) => onUpdateOverride(step.step_key, reqField, v)}
+                                                            />
+                                                            <span className="text-slate-400">/</span>
+                                                            <NumberStepper
+                                                                ariaLabel={`${step.label} ${label} CPU limit`}
+                                                                value={cfg[limField] ?? defLim}
+                                                                min={0.25}
+                                                                step={0.25}
+                                                                invalid={isInvalid}
+                                                                onChange={(v) => onUpdateOverride(step.step_key, limField, v)}
+                                                            />
+                                                        </div>
+                                                    );
+                                                })}
                                             </div>
                                         ) : isSuperset ? (
                                             <div className="flex flex-col items-end gap-1.5">
@@ -411,6 +506,63 @@ const ResourceAllocationTable = ({
                                                         onChange={(v) => onUpdateOverride(step.step_key, 'be_mem_limit', v)}
                                                     />
                                                 </div>
+                                                {isDecoupledDoris && (
+                                                    <div className="flex items-center justify-end gap-1.5">
+                                                        <span className="text-[10px] font-semibold text-slate-400 w-5 text-right">MS</span>
+                                                        <NumberStepper
+                                                            ariaLabel={`${step.label} MS RAM request`}
+                                                            value={cfg.ms_mem_request ?? 1}
+                                                            min={0.5}
+                                                            step={0.5}
+                                                            invalid={Number(cfg.ms_mem_request) > Number(cfg.ms_mem_limit)}
+                                                            onChange={(v) => onUpdateOverride(step.step_key, 'ms_mem_request', v)}
+                                                        />
+                                                        <span className="text-slate-400">/</span>
+                                                        <NumberStepper
+                                                            ariaLabel={`${step.label} MS RAM limit`}
+                                                            value={cfg.ms_mem_limit ?? 2}
+                                                            min={0.5}
+                                                            step={0.5}
+                                                            invalid={Number(cfg.ms_mem_request) > Number(cfg.ms_mem_limit)}
+                                                            onChange={(v) => onUpdateOverride(step.step_key, 'ms_mem_limit', v)}
+                                                        />
+                                                    </div>
+                                                )}
+                                            </div>
+                                        ) : isFoundationDB ? (
+                                            <div className="flex flex-col items-end gap-1.5">
+                                                {[
+                                                    { key: 'controller', label: 'Ctrl', defReq: 0.5, defLim: 1 },
+                                                    { key: 'log', label: 'Log', defReq: 1, defLim: 2 },
+                                                    { key: 'storage', label: 'Stor', defReq: 1, defLim: 2 },
+                                                    { key: 'stateless', label: 'Stateless', defReq: 0.5, defLim: 1 },
+                                                ].map(({ key, label, defReq, defLim }) => {
+                                                    const reqField = `${key}_mem_request`;
+                                                    const limField = `${key}_mem_limit`;
+                                                    const isInvalid = Number(cfg[reqField]) > Number(cfg[limField]);
+                                                    return (
+                                                        <div key={key} className="flex items-center justify-end gap-1.5">
+                                                            <span className="text-[10px] font-semibold text-slate-400 w-12 text-right">{label}</span>
+                                                            <NumberStepper
+                                                                ariaLabel={`${step.label} ${label} RAM request`}
+                                                                value={cfg[reqField] ?? defReq}
+                                                                min={0.5}
+                                                                step={0.5}
+                                                                invalid={isInvalid}
+                                                                onChange={(v) => onUpdateOverride(step.step_key, reqField, v)}
+                                                            />
+                                                            <span className="text-slate-400">/</span>
+                                                            <NumberStepper
+                                                                ariaLabel={`${step.label} ${label} RAM limit`}
+                                                                value={cfg[limField] ?? defLim}
+                                                                min={0.5}
+                                                                step={0.5}
+                                                                invalid={isInvalid}
+                                                                onChange={(v) => onUpdateOverride(step.step_key, limField, v)}
+                                                            />
+                                                        </div>
+                                                    );
+                                                })}
                                             </div>
                                         ) : isSuperset ? (
                                             <div className="flex flex-col items-end gap-1.5">
@@ -489,6 +641,25 @@ const ResourceAllocationTable = ({
                                                         ariaLabel={`${step.label} BE storage`}
                                                         value={cfg.be_storage_size ?? ''}
                                                         onChange={(v) => onUpdateOverride(step.step_key, 'be_storage_size', v)}
+                                                    />
+                                                </div>
+                                            </div>
+                                        ) : isFoundationDB ? (
+                                            <div className="flex flex-col items-end gap-1.5">
+                                                <div className="flex items-center justify-end gap-1.5">
+                                                    <span className="text-[10px] font-semibold text-slate-400 w-8 text-right">Log</span>
+                                                    <StorageStepper
+                                                        ariaLabel={`${step.label} Log storage`}
+                                                        value={cfg.log_storage_size ?? ''}
+                                                        onChange={(v) => onUpdateOverride(step.step_key, 'log_storage_size', v)}
+                                                    />
+                                                </div>
+                                                <div className="flex items-center justify-end gap-1.5">
+                                                    <span className="text-[10px] font-semibold text-slate-400 w-8 text-right">Stor</span>
+                                                    <StorageStepper
+                                                        ariaLabel={`${step.label} Storage`}
+                                                        value={cfg.storage_size ?? ''}
+                                                        onChange={(v) => onUpdateOverride(step.step_key, 'storage_size', v)}
                                                     />
                                                 </div>
                                             </div>

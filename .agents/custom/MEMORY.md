@@ -21,3 +21,7 @@ Force decommission (`force=True`) is intended to bypass Kubernetes cluster commu
 Always use `./stop.sh` and `./start.sh` in the project root to stop and start the local development containers rather than manual `docker compose` or `docker compose restart` commands.
 - `./stop.sh`: invokes `docker compose --profile=app down` ensuring all profiled services (`web`, `worker`, `scheduler`, `frontend`, `proxy`, `migrate`) are cleanly brought down.
 - `./start.sh`: invokes `docker compose --profile=app up -d` ensuring the full stack and migration checks run properly.
+
+## Always Use `S3LocationWidget` for S3 Storage + Bucket/Path Inputs (2026-12-10)
+
+Whenever a frontend form or wizard step (including custom forms and Quickstart Blueprint Wizard steps outside `DynamicForm`) needs an S3 storage connection plus an S3 bucket/path URI (`s3://bucket/prefix`), always use `S3LocationWidget` (`frontend/src/components/form_widgets/S3LocationWidget.jsx`) instead of a plain text input. It provides S3 storage selection, live bucket dropdowns, and directory prefix autocomplete.

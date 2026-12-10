@@ -10,12 +10,15 @@ from citadel.config import settings
 from citadel.platform_service.airflow.model import AirflowPlatform
 from citadel.platform_service.base import PlatformService
 from citadel.platform_service.doris.model import DorisPlatform
+from citadel.platform_service.foundationdb.model import FoundationDBPlatform
 from citadel.platform_service.hive_metastore.model import HiveMetastorePlatform
 from citadel.platform_service.pgsql.model import PgSqlPlatform
 from citadel.platform_service.superset.model import SupersetPlatform
 from citadel.platform_service.trino.model import TrinoPlatform
+from citadel.service.k8s_cluster.model import K8sCluster
 from citadel.service.name_tracker.model import NameTracker
 from citadel.service.s3_storage.model import S3Storage
+from citadel.service.stack.model import Stack
 
 
 def _create_s3_storage(name: str = "test-lakehouse-s3") -> int:
@@ -52,10 +55,22 @@ def test_list_blueprints(client: TestClient):
         "managed-postgresql",
         "sql-lakehouse",
         "analytical-warehouse",
+        "analytical-warehouse-decoupled",
         "realtime-streaming",
         "batch-orchestration",
         "data-engineering",
     } <= ids
+
+    decoupled_dw = next(bp for bp in data if bp["id"] == "analytical-warehouse-decoupled")
+    assert [s["step_key"] for s in decoupled_dw["steps"]] == [
+        "foundationdb",
+        "doris",
+        "pgsql_superset",
+        "superset",
+    ]
+    assert decoupled_dw["requires_s3_storage"] is True
+    assert decoupled_dw["requires_git_repo"] is False
+    assert decoupled_dw["category"] == "Data Warehouse"
 
     lakehouse = next(bp for bp in data if bp["id"] == "sql-lakehouse")
     assert [s["step_key"] for s in lakehouse["steps"]] == [
@@ -629,7 +644,14 @@ def test_blueprint_presets_explicit_resources_and_sizing_baselines(client: TestC
             for step in bp["steps"]:
                 preset = step["presets"][preset_name]
                 if step["service_key"] == "doris":
-                    for prefix in ("fe_", "be_"):
+                    prefixes = ("fe_", "be_", "ms_") if preset.get("deployment_mode") == "decoupled" else ("fe_", "be_")
+                    for prefix in prefixes:
+                        for field in ("cpu_request", "cpu_limit", "mem_request", "mem_limit"):
+                            assert f"{prefix}{field}" in preset, (
+                                f"{bp['id']}.{step['step_key']}.{preset_name} missing {prefix}{field}"
+                            )
+                elif step["service_key"] == "foundationdb":
+                    for prefix in ("controller_", "log_", "storage_", "stateless_"):
                         for field in ("cpu_request", "cpu_limit", "mem_request", "mem_limit"):
                             assert f"{prefix}{field}" in preset, (
                                 f"{bp['id']}.{step['step_key']}.{preset_name} missing {prefix}{field}"
@@ -712,3 +734,138 @@ def test_provision_blueprint_rejects_oversized_name_prefix_or_fqdn(
         },
     )
     assert resp_fqdn.status_code == 422, resp_fqdn.text
+
+
+def _upgrade_cluster_to_stack_0_2_0(cluster_id: int) -> None:
+    """Create a 0.2.0 Stack record and assign it to the given cluster."""
+    engine = _get_sync_engine()
+    with Session(engine) as session:
+        stack = Stack(
+            name="citadel-0.2.0-test",
+            title="Citadel 0.2.0 Test Stack",
+            version="0.2.0",
+            configuration={},
+        )
+        session.add(stack)
+        session.commit()
+        session.refresh(stack)
+        cluster = session.get(K8sCluster, cluster_id)
+        assert cluster is not None
+        cluster.stack_id = stack.id
+        session.add(cluster)
+        session.commit()
+
+
+def test_provision_blueprint_analytical_warehouse_decoupled_wires_fks_and_s3(
+    client: TestClient, test_project: dict
+):
+    """Provisioning analytical-warehouse-decoupled creates FDB, decoupled Doris, PG, Superset with wired FKs."""
+    _upgrade_cluster_to_stack_0_2_0(test_project["k8s_cluster_id"])
+    s3_id = _create_s3_storage("test-decoupled-s3")
+
+    with patch(
+        "citadel.service.fleet.blueprint_service.celery_app.send_task"
+    ) as mock_send_task:
+        resp = client.post(
+            "/api/v1/fleet/_provision-blueprint",
+            json={
+                "blueprint_id": "analytical-warehouse-decoupled",
+                "project_id": test_project["id"],
+                "name_prefix": "dwdec",
+                "size_preset": "dev",
+                "deploy_immediately": True,
+                "s3_storage_id": s3_id,
+                "s3_location": "s3://doris-warehouse/data",
+            },
+        )
+
+    assert resp.status_code == 200, resp.text
+    body = resp.json()["data"]
+    assert body["blueprint_id"] == "analytical-warehouse-decoupled"
+    services = {s["step_key"]: s for s in body["services"]}
+    assert list(services.keys()) == ["foundationdb", "doris", "pgsql_superset", "superset"]
+    assert services["foundationdb"]["route"] == f"/platform/foundationdb/{services['foundationdb']['id']}"
+    mock_send_task.assert_called_once()
+
+    engine = _get_sync_engine()
+    with Session(engine) as session:
+        fdb = session.get(FoundationDBPlatform, services["foundationdb"]["id"])
+        doris = session.get(DorisPlatform, services["doris"]["id"])
+        pg_sup = session.get(PgSqlPlatform, services["pgsql_superset"]["id"])
+        sup = session.get(SupersetPlatform, services["superset"]["id"])
+
+        assert fdb is not None
+        assert fdb.redundancy_mode == "double"
+        assert doris is not None
+        assert doris.deployment_mode == "decoupled"
+        assert doris.platform_fdb_id == fdb.id
+        assert doris.s3_storage_id == s3_id
+        assert doris.s3_location == "s3://doris-warehouse/data"
+        assert pg_sup is not None
+        assert sup is not None
+        assert sup.platform_pgsql_id == pg_sup.id
+        assert doris.id in (sup.doris_ids or [])
+
+
+def test_provision_blueprint_analytical_warehouse_decoupled_requires_s3_and_location(
+    client: TestClient, test_project: dict
+):
+    """Decoupled analytical warehouse requires both s3_storage_id and valid s3_location."""
+    _upgrade_cluster_to_stack_0_2_0(test_project["k8s_cluster_id"])
+
+    resp_no_s3 = client.post(
+        "/api/v1/fleet/_provision-blueprint",
+        json={
+            "blueprint_id": "analytical-warehouse-decoupled",
+            "project_id": test_project["id"],
+            "name_prefix": "nos3",
+            "deploy_immediately": False,
+        },
+    )
+    assert resp_no_s3.status_code == 422
+
+    s3_id = _create_s3_storage("test-decoupled-s3-neg")
+    resp_no_loc = client.post(
+        "/api/v1/fleet/_provision-blueprint",
+        json={
+            "blueprint_id": "analytical-warehouse-decoupled",
+            "project_id": test_project["id"],
+            "name_prefix": "noloc",
+            "deploy_immediately": False,
+            "s3_storage_id": s3_id,
+        },
+    )
+    assert resp_no_loc.status_code == 422
+
+    resp_bad_loc = client.post(
+        "/api/v1/fleet/_provision-blueprint",
+        json={
+            "blueprint_id": "analytical-warehouse-decoupled",
+            "project_id": test_project["id"],
+            "name_prefix": "badloc",
+            "deploy_immediately": False,
+            "s3_storage_id": s3_id,
+            "s3_location": "http://not-s3",
+        },
+    )
+    assert resp_bad_loc.status_code == 422
+
+
+def test_provision_blueprint_analytical_warehouse_decoupled_rejects_old_stack(
+    client: TestClient, test_project: dict
+):
+    """Decoupled analytical warehouse rejects clusters running Citadel stack < 0.2.0."""
+    s3_id = _create_s3_storage("test-decoupled-s3-oldstack")
+    resp = client.post(
+        "/api/v1/fleet/_provision-blueprint",
+        json={
+            "blueprint_id": "analytical-warehouse-decoupled",
+            "project_id": test_project["id"],
+            "name_prefix": "oldstk",
+            "deploy_immediately": False,
+            "s3_storage_id": s3_id,
+            "s3_location": "s3://doris-warehouse/data",
+        },
+    )
+    assert resp.status_code == 422
+    assert "0.2.0" in resp.text
