@@ -10,7 +10,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.3.9-alpha] - Unreleased
+## [0.3.9] - 2026-12-11
+
+### Added
+- **User API Keys & MCP Server**: Added user API key management (with optional read-only scope and expiration dates) in User Settings, along with an authenticated Model Context Protocol (MCP) server at `/api/v1/mcp` for inspecting and managing clusters, projects, blueprints, and platform services.
+- **Standalone FoundationDB Service**: Added FoundationDB as a standalone platform service with per-component resource and placement configuration for cluster controllers, log processes, and storage processes.
+- **Apache Doris Decoupled Compute-Storage Mode**: Added `decoupled` deployment mode for Apache Doris with FoundationDB metadata, S3 Storage Vault configuration, MetaService (MS), and Compute Groups (CG).
+- **Analytical Data Warehouse (Decoupled) Blueprint**: Added the `analytical-warehouse-decoupled` blueprint provisioning FoundationDB, decoupled Apache Doris (FE + MS + Compute Group), PostgreSQL, and Apache Superset.
+- **`citadel-0.2.0` Stack**: Added the `citadel-0.2.0` stack definition with FoundationDB support.
+
+### Changed
+- **Per-Component Placement Policies**: Moved node selector, affinity, and toleration placement policies to per-component configuration across platform services ahead of resource tunables.
+- **Blueprint Resource Estimates**: Updated CPU and memory estimates across blueprints and switched the blueprint wizard RAM indicator to the `MemoryStick` icon.
+
+### Fixed
+- **Offline Container Startup**: Set `UV_NO_SYNC=1` and `UV_OFFLINE=1` in the container image and compose startup commands so `uv run` no longer requires network access on startup.
 
 ## [0.3.8] - 2026-12-10
 
