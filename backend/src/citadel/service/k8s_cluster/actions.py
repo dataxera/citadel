@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPLv3+
 
 import asyncio
+import copy
 import inspect
 import logging
 import re
@@ -1260,7 +1261,7 @@ class ResumeSyncCoreIntegrationsAction(BaseAction):
     """Resume an interrupted core integrations synchronization from persisted state."""
 
     async def available(self) -> bool:
-        """Return True only when cluster is reachable and a sync is currently in_progress."""
+        """Return True when cluster is reachable and a sync is in_progress or failed."""
         stmt = select(K8sClusterStatus).where(
             K8sClusterStatus.k8s_cluster_id == self.model.id
         )
@@ -1270,12 +1271,38 @@ class ResumeSyncCoreIntegrationsAction(BaseAction):
             return False
         return (
             isinstance(status.sync_state, dict)
-            and status.sync_state.get("status") == "in_progress"
+            and status.sync_state.get("status") in ("in_progress", "error", "failed")
         )
 
     async def __call__(self, **kwargs):
-        """Enqueue immediate recovery of incomplete core integration sync tasks."""
+        """Enqueue immediate recovery of incomplete or failed core integration sync tasks."""
         from citadel.tasks.k8s_cluster_status import recover_stuck_sync_tasks
+
+        stmt = select(K8sClusterStatus).where(
+            K8sClusterStatus.k8s_cluster_id == self.model.id
+        )
+        result = await self.session.exec(stmt)
+        status_model = result.one_or_none()
+        if (
+            status_model
+            and isinstance(status_model.sync_state, dict)
+            and status_model.sync_state.get("status") in ("error", "failed")
+        ):
+            now_iso = ts_now().isoformat()
+            updated = copy.deepcopy(status_model.sync_state)
+            updated["status"] = "in_progress"
+            updated["updated_at"] = now_iso
+            for task_info in (updated.get("tasks") or {}).values():
+                if isinstance(task_info, dict) and task_info.get("status") in (
+                    "failed",
+                    "error",
+                ):
+                    task_info["status"] = "pending"
+                    task_info["message"] = "Queued for retry..."
+                    task_info["updated_at"] = now_iso
+            status_model.sync_state = updated
+            flag_modified(status_model, "sync_state")
+            await self.session.flush()
 
         recover_stuck_sync_tasks.delay(stale_seconds=0, k8s_cluster_id=self.model.id)
         return {

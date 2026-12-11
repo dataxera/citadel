@@ -817,3 +817,68 @@ def test_data_platform_status_includes_airflow_dags_config(
         "subpath": "pipelines/dags",
     }
 
+
+def test_resume_deploy_from_error_state(client: TestClient, test_project: dict):
+    """POST /_resume-deploy resets failed steps to pending and re-enqueues deploy when status is error."""
+    from sqlmodel import Session
+    from sqlalchemy.orm.attributes import flag_modified
+    from citadel.service.data_platform.model import DataPlatform
+
+    engine = _get_sync_engine()
+
+    s3_id = _create_s3_storage("reserr-s3")
+    resp = client.post(
+        "/api/v1/fleet/_provision-blueprint",
+        json={
+            "blueprint_id": "sql-lakehouse",
+            "project_id": test_project["id"],
+            "name_prefix": "reserr",
+            "size_preset": "dev",
+            "deploy_immediately": False,
+            "s3_storage_id": s3_id,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    dp_id = resp.json()["data"]["data_platform_id"]
+
+    with Session(engine) as session:
+        dp = session.get(DataPlatform, dp_id)
+        dp.deploy_state = {
+            "status": "error",
+            "message": "hms failed to deploy",
+            "steps": {
+                "hms_pg": {"status": "completed", "message": "Online"},
+                "hms": {"status": "failed", "message": "Helm timeout"},
+                "trino": {"status": "pending", "message": "Pending"},
+            },
+        }
+        flag_modified(dp, "deploy_state")
+        session.add(dp)
+        session.commit()
+
+    with patch(
+        "citadel.service.data_platform.service.celery_app.send_task"
+    ) as mock_send_task:
+        resume_resp = client.post(f"/api/v1/data-platforms/{dp_id}/_resume-deploy")
+        assert resume_resp.status_code == 200, resume_resp.text
+        mock_send_task.assert_called_once_with(
+            "citadel.tasks.data_platform_tasks.deploy_data_platform_task",
+            args=[dp_id],
+        )
+
+    with Session(engine) as session:
+        dp = session.get(DataPlatform, dp_id)
+        assert dp.deploy_state["status"] == "in_progress"
+        assert dp.deploy_state["steps"]["hms_pg"]["status"] == "completed"
+        assert dp.deploy_state["steps"]["hms"]["status"] == "pending"
+        assert dp.deploy_state["steps"]["trino"]["status"] == "pending"
+
+        # Negative test: completed deployment cannot be resumed
+        dp.deploy_state = {"status": "completed", "steps": {}}
+        flag_modified(dp, "deploy_state")
+        session.add(dp)
+        session.commit()
+
+    completed_resp = client.post(f"/api/v1/data-platforms/{dp_id}/_resume-deploy")
+    assert completed_resp.status_code == 400
+

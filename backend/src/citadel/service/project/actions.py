@@ -4,6 +4,7 @@
 import asyncio
 import base64
 import contextvars
+import copy
 import functools
 import jinja2 as j2
 import json
@@ -418,16 +419,35 @@ class ResumeSyncProjectIntegrationsAction(BaseAction):
     """Resume an interrupted or stale project integrations synchronization."""
 
     async def available(self) -> bool:
-        """Return True when a project integrations sync is currently marked in_progress."""
+        """Return True when a project integrations sync is in_progress or failed."""
         return (
             self.model.k8s_cluster_id is not None
             and isinstance(self.model.sync_state, dict)
-            and self.model.sync_state.get("status") == "in_progress"
+            and self.model.sync_state.get("status") in ("in_progress", "error", "failed")
         )
 
     async def __call__(self, **kwargs):
-        """Enqueue immediate recovery of incomplete project integration sync tasks."""
+        """Enqueue immediate recovery of incomplete or failed project integration sync tasks."""
         from citadel.tasks.project_tasks import recover_stuck_project_sync_tasks
+
+        if isinstance(self.model.sync_state, dict) and self.model.sync_state.get(
+            "status"
+        ) in ("error", "failed"):
+            now_iso = ts_now().isoformat()
+            updated = copy.deepcopy(self.model.sync_state)
+            updated["status"] = "in_progress"
+            updated["updated_at"] = now_iso
+            for task_info in (updated.get("tasks") or {}).values():
+                if isinstance(task_info, dict) and task_info.get("status") in (
+                    "failed",
+                    "error",
+                ):
+                    task_info["status"] = "pending"
+                    task_info["message"] = "Queued for retry..."
+                    task_info["updated_at"] = now_iso
+            self.model.sync_state = updated
+            flag_modified(self.model, "sync_state")
+            await self.session.flush()
 
         recover_stuck_project_sync_tasks.delay(stale_seconds=0, project_id=self.model.id)
         return {

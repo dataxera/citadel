@@ -1,12 +1,15 @@
 # SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 # SPDX-License-Identifier: AGPLv3+
 
+import copy
 import logging
 from typing import Any
 from fastapi import HTTPException
+from sqlalchemy.orm.attributes import flag_modified
 from sqlmodel import select
 
 from citadel.celery_app import app as celery_app
+from citadel.fw.model import ts_now
 from citadel.fw.service import Service, before_delete
 from citadel.platform_service.airflow.service import AirflowPlatformService
 from citadel.platform_service.base import PlatformService
@@ -407,22 +410,52 @@ class DataPlatformService(Service[DataPlatform]):
         return {"id": suite_id, "deploy_state": deploy_state}
 
     async def resume_deploy(self, model_id: int) -> dict[str, Any]:
-        """Manually trigger recovery for an in_progress DataPlatform deployment."""
+        """Manually trigger recovery for an in_progress or failed DataPlatform deployment."""
         suite = await self.get(model_id)
         if not suite:
             raise HTTPException(status_code=404, detail="Data platform not found")
 
-        if (suite.deploy_state or {}).get("status") != "in_progress":
+        status = (suite.deploy_state or {}).get("status")
+        if status == "in_progress":
+            celery_app.send_task(
+                "citadel.tasks.data_platform_tasks.recover_stuck_data_platform_deploy_tasks",
+                kwargs={"stale_seconds": 0},
+            )
+            return {"id": suite.id, "status": "recovery_queued"}
+
+        if status not in ("error", "failed"):
             raise HTTPException(
                 status_code=400,
-                detail="Deployment is not currently in progress",
+                detail="Deployment is not currently in progress or failed",
             )
 
+        now_iso = ts_now().isoformat()
+        state = copy.deepcopy(suite.deploy_state or {})
+        state["status"] = "in_progress"
+        state["message"] = "Resuming deployment..."
+        state["updated_at"] = now_iso
+        state.pop("completed_at", None)
+        for step_info in (state.get("steps") or {}).values():
+            if isinstance(step_info, dict) and step_info.get("status") in (
+                "failed",
+                "error",
+            ):
+                step_info["status"] = "pending"
+                step_info["message"] = "Queued for retry..."
+                step_info["updated_at"] = now_iso
+
+        suite_id = suite.id
+        suite.deploy_state = state
+        flag_modified(suite, "deploy_state")
+        self.session.add(suite)
+        await self.session.flush()
+        await self.session.commit()
+
         celery_app.send_task(
-            "citadel.tasks.data_platform_tasks.recover_stuck_data_platform_deploy_tasks",
-            kwargs={"stale_seconds": 0},
+            "citadel.tasks.data_platform_tasks.deploy_data_platform_task",
+            args=[suite_id],
         )
-        return {"id": suite.id, "status": "recovery_queued"}
+        return {"id": suite_id, "status": "recovery_queued"}
 
     async def decommission_all(
         self, model_id: int, force: bool = False

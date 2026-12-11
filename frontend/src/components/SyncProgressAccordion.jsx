@@ -31,6 +31,7 @@ const SyncProgressAccordion = ({
     resumeId,
 }) => {
     const [manualExpanded, setManualExpanded] = useState(null);
+    const isError = status === 'error' || status === 'failed';
     const isExpanded = manualExpanded !== null ? manualExpanded : status !== 'completed';
     const progressPercent =
         progressPercentProp !== undefined
@@ -65,7 +66,7 @@ const SyncProgressAccordion = ({
                     {status === 'completed' && (
                         <CheckCircle2 size={16} className="text-emerald-500 shrink-0" />
                     )}
-                    {status === 'error' && (
+                    {isError && (
                         <AlertCircle size={16} className="text-rose-500 shrink-0" />
                     )}
                     <span className="text-sm font-semibold text-slate-800 dark:text-slate-100 truncate">
@@ -74,7 +75,7 @@ const SyncProgressAccordion = ({
                 </div>
 
                 <div className="flex items-center gap-3 shrink-0">
-                    {status === 'in_progress' && onResume && (
+                    {isError && onResume && (
                         <button
                             type="button"
                             id={resumeId}
@@ -115,7 +116,7 @@ const SyncProgressAccordion = ({
                         <div
                             className={cn(
                                 'h-full transition-all duration-500 rounded-full',
-                                status === 'error'
+                                isError
                                     ? 'bg-rose-500'
                                     : status === 'completed'
                                         ? 'bg-emerald-500'

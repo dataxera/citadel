@@ -376,6 +376,49 @@ def test_project_resume_sync_action(client: TestClient):
 
 
 @pytest.mark.asyncio
+async def test_project_resume_sync_action_from_error_state(client: TestClient):
+    """resume_sync_project_integrations is available when sync_state is error and resets failed tasks."""
+    from sqlalchemy.orm.attributes import flag_modified
+    from citadel.service.project.model import Project
+
+    _, project = _make_project_and_cluster_sync(client, "resume-err")
+    pid = project["id"]
+
+    engine = get_engine()
+    async with AsyncSession(engine) as session:
+        proj = await session.get(Project, pid)
+        proj.sync_state = {
+            "status": "error",
+            "total": 2,
+            "completed": 1,
+            "tasks": {
+                "namespace": {"status": "completed", "label": "Namespace"},
+                "argocd_project": {"status": "failed", "label": "ArgoCD Project", "message": "Timeout"},
+            },
+        }
+        flag_modified(proj, "sync_state")
+        session.add(proj)
+        await session.commit()
+
+    actions_err = client.get(f"/api/v1/projects/{pid}/_actions").json()["actions"]
+    assert "resume_sync_project_integrations" in actions_err
+
+    with patch("citadel.tasks.project_tasks.recover_stuck_project_sync_tasks.delay") as mock_recover:
+        resume_resp = client.post(
+            f"/api/v1/projects/{pid}/_actions",
+            json={"action": "resume_sync_project_integrations"},
+        )
+    assert resume_resp.status_code == 200
+    mock_recover.assert_called_once_with(stale_seconds=0, project_id=pid)
+
+    async with AsyncSession(engine) as session:
+        proj = await session.get(Project, pid)
+        assert proj.sync_state["status"] == "in_progress"
+        assert proj.sync_state["tasks"]["namespace"]["status"] == "completed"
+        assert proj.sync_state["tasks"]["argocd_project"]["status"] == "pending"
+
+
+@pytest.mark.asyncio
 async def test_project_sync_orchestrator_and_subtasks_flow(client: TestClient):
     """Orchestrator runs namespace first, dispatches subtasks, and subtasks complete sync_state."""
     from citadel.tasks.project_tasks import (

@@ -1955,6 +1955,70 @@ def test_resume_sync_core_integrations_action(client: TestClient):
 
 
 @pytest.mark.asyncio
+async def test_resume_sync_core_integrations_from_error_state(client: TestClient):
+    """resume_sync_core_integrations is available when sync_state is error and resets failed tasks."""
+    from sqlmodel import select
+    from sqlmodel.ext.asyncio.session import AsyncSession
+    from sqlalchemy.orm.attributes import flag_modified
+    from citadel.fw.model import get_engine
+    from citadel.service.k8s_cluster.model import K8sClusterStatus
+
+    p1 = client.post(
+        "/api/v1/k8s_clusters",
+        json={
+            "name": "sync-resume-err",
+            "title": "Sync Resume Err",
+            "type": "in-cluster",
+        },
+    ).json()["data"]
+    cid = p1["id"]
+
+    engine = get_engine()
+    async with AsyncSession(engine) as session:
+        st = (
+            await session.exec(
+                select(K8sClusterStatus).where(K8sClusterStatus.k8s_cluster_id == cid)
+            )
+        ).one_or_none()
+        if not st:
+            st = K8sClusterStatus(k8s_cluster_id=cid, status="online")
+            session.add(st)
+        st.status = "online"
+        st.sync_state = {
+            "status": "error",
+            "total": 2,
+            "completed": 1,
+            "tasks": {
+                "argocd": {"status": "completed", "label": "ArgoCD"},
+                "cert_manager": {"status": "failed", "label": "Cert Manager", "message": "Failed"},
+            },
+        }
+        flag_modified(st, "sync_state")
+        session.add(st)
+        await session.commit()
+
+    with patch(
+        "citadel.tasks.k8s_cluster_status.recover_stuck_sync_tasks.delay"
+    ) as mock_recover:
+        resp_resume = client.post(
+            f"/api/v1/k8s_clusters/{cid}/_actions",
+            json={"action": "resume_sync_core_integrations"},
+        )
+        assert resp_resume.status_code == 200, resp_resume.text
+        mock_recover.assert_called_once_with(stale_seconds=0, k8s_cluster_id=cid)
+
+    async with AsyncSession(engine) as session:
+        st = (
+            await session.exec(
+                select(K8sClusterStatus).where(K8sClusterStatus.k8s_cluster_id == cid)
+            )
+        ).one()
+        assert st.sync_state["status"] == "in_progress"
+        assert st.sync_state["tasks"]["argocd"]["status"] == "completed"
+        assert st.sync_state["tasks"]["cert_manager"]["status"] == "pending"
+
+
+@pytest.mark.asyncio
 async def test_install_argocd_deploys_load_balancer_service():
     """InstallArgoCDAction.run deploys a LoadBalancer Service for ArgoCD after Helm install."""
     from unittest.mock import AsyncMock
