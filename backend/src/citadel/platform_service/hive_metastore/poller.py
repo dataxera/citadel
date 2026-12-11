@@ -6,6 +6,7 @@ import logging
 import tempfile
 from kubernetes import client, config
 from citadel.fw.model import ts_now
+from citadel.platform_service.base import evaluate_argocd_app_status
 from .model import HiveMetastorePlatform
 from .service import HiveMetastorePlatformService
 
@@ -51,34 +52,7 @@ class HiveMetastorePoller:
                     plural="applications",
                     name=self.model.name,
                 )
-                sync_status = (
-                    argo_app.get("status", {}).get("sync", {}).get("status", "Unknown")
-                )
-                health_status = (
-                    argo_app.get("status", {})
-                    .get("health", {})
-                    .get("status", "Unknown")
-                )
-
-                conditions = argo_app.get("status", {}).get("conditions") or []
-                error_conditions = [
-                    c for c in conditions
-                    if str(c.get("type", "")).endswith("Error")
-                ]
-
-                if error_conditions:
-                    status = "error"
-                    err_cond = error_conditions[0]
-                    message = f"Sync: {sync_status}, {err_cond.get('type')}: {err_cond.get('message', '')}"
-                elif health_status == "Healthy":
-                    status = "online"
-                    message = f"Sync: {sync_status}, Health: {health_status}"
-                elif health_status in ["Progressing", "Pending", "Missing", "Unknown"]:
-                    status = "pending"
-                    message = f"Sync: {sync_status}, Health: {health_status}"
-                else:
-                    status = "error"
-                    message = f"Sync: {sync_status}, Health: {health_status}"
+                status, message = evaluate_argocd_app_status(argo_app)
             except Exception as e:
                 if not active:
                     status = "offline"

@@ -162,6 +162,44 @@ def deployment_method_sa_type() -> SQLEnum:
     )
 
 
+def evaluate_argocd_app_status(argo_app: dict[str, Any]) -> tuple[str, str]:
+    """Evaluate an ArgoCD Application status dict into (status, message).
+
+    Treats initial/unreconciled states (Unknown, Missing, Suspended, Progressing,
+    Pending, or an active sync operation) as 'pending' unless an explicit error
+    condition, failed operation, or Degraded health status is present.
+    """
+    argo_status = argo_app.get("status") or {}
+    sync_status = (argo_status.get("sync") or {}).get("status", "Unknown")
+    health_status = (argo_status.get("health") or {}).get("status", "Unknown")
+
+    conditions = argo_status.get("conditions") or []
+    error_conditions = [
+        c for c in conditions if str(c.get("type", "")).endswith("Error")
+    ]
+    if error_conditions:
+        err_cond = error_conditions[0]
+        return (
+            "error",
+            f"Sync: {sync_status}, {err_cond.get('type')}: {err_cond.get('message', '')}",
+        )
+
+    operation_state = argo_status.get("operationState") or {}
+    operation_phase = operation_state.get("phase")
+    if operation_phase in ("Running", "Terminating"):
+        return "pending", f"Sync: {sync_status}, Health: {health_status} (Initializing)"
+    if operation_phase in ("Failed", "Error"):
+        op_msg = operation_state.get("message") or operation_phase
+        return "error", f"Sync: {sync_status}, Operation {operation_phase}: {op_msg}"
+
+    if health_status == "Healthy":
+        return "online", f"Sync: {sync_status}, Health: {health_status}"
+    if health_status in ("Progressing", "Pending", "Missing", "Unknown", "Suspended"):
+        return "pending", f"Sync: {sync_status}, Health: {health_status}"
+
+    return "error", f"Sync: {sync_status}, Health: {health_status}"
+
+
 class PlatformBase(ProjectScopedNamedBase):
     """Base model for deployable platform services."""
 

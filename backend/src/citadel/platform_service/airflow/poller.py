@@ -6,6 +6,7 @@ import logging
 import tempfile
 from kubernetes import client, config
 from citadel.fw.model import ts_now
+from citadel.platform_service.base import evaluate_argocd_app_status
 from citadel.crypto import decrypt_password
 from .model import AirflowPlatform
 from .service import AirflowPlatformService
@@ -63,23 +64,7 @@ class AirflowPoller:
                     plural="applications",
                     name=self.model.name,
                 )
-                sync_status = (
-                    argo_app.get("status", {}).get("sync", {}).get("status", "Unknown")
-                )
-                health_status = (
-                    argo_app.get("status", {})
-                    .get("health", {})
-                    .get("status", "Unknown")
-                )
-
-                if health_status == "Healthy":
-                    status = "online"
-                elif health_status in ["Progressing", "Pending"]:
-                    status = "pending"
-                else:
-                    status = "error"
-
-                message = f"Sync: {sync_status}, Health: {health_status}"
+                status, message = evaluate_argocd_app_status(argo_app)
             except Exception as e:
                 if not active:
                     status = "offline"

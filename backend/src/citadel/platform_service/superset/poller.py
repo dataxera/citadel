@@ -6,6 +6,7 @@ import logging
 import tempfile
 from kubernetes import client, config
 from citadel.fw.model import ts_now
+from citadel.platform_service.base import evaluate_argocd_app_status
 from citadel.crypto import decrypt_password
 from .model import SupersetPlatform
 from .service import SupersetPlatformService
@@ -51,33 +52,7 @@ class SupersetPoller:
                     plural="applications",
                     name=self.model.name,
                 )
-                sync_status = (
-                    argo_app.get("status", {}).get("sync", {}).get("status", "Unknown")
-                )
-                health_status = (
-                    argo_app.get("status", {})
-                    .get("health", {})
-                    .get("status", "Unknown")
-                )
-
-                operation_phase = (
-                    argo_app.get("status", {})
-                    .get("operationState", {})
-                    .get("phase")
-                )
-
-                if operation_phase in ("Running", "Terminating"):
-                    status = "pending"
-                    message = f"Sync: {sync_status}, Health: {health_status} (Initializing)"
-                elif health_status == "Healthy":
-                    status = "online"
-                    message = f"Sync: {sync_status}, Health: {health_status}"
-                elif health_status in ["Progressing", "Pending"]:
-                    status = "pending"
-                    message = f"Sync: {sync_status}, Health: {health_status}"
-                else:
-                    status = "error"
-                    message = f"Sync: {sync_status}, Health: {health_status}"
+                status, message = evaluate_argocd_app_status(argo_app)
             except Exception as e:
                 if not active:
                     status = "offline"
