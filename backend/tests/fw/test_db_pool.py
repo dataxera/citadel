@@ -33,7 +33,9 @@ async def test_verify_token_with_session_dependency():
     """Verify verify_token correctly uses the injected session without unclosed generator leaks."""
     request = MagicMock(spec=Request)
     request.url.path = "/api/v1/projects"
+    request.method = "GET"
     request.headers = {"Authorization": "Bearer invalid_token"}
+    request.state.user = None
 
     mock_session = MagicMock()
     
