@@ -5,6 +5,7 @@ import fastapi
 from fastapi import Depends, Header, HTTPException
 import asyncio
 from typing import Annotated, Any
+from pydantic import SkipValidation
 from ..schema import ListResult, FormResult, Result, BaseResult
 from ..exc import ModelValidationError
 from ..action import ActionRequest
@@ -138,7 +139,7 @@ class ServiceViewMixin:
             dependencies=extra_deps + [require(cls.get_permission("list"))],
             tags=path_tags,
         )
-        async def list_all(svc: Annotated[cls, Depends(cls.get_service)]) -> ListResult[model_class]:  # type: ignore
+        async def list_all(svc: Annotated[cls, Depends(cls.get_service)]) -> ListResult[SkipValidation[model_class]]:  # type: ignore
             records = await svc.all()
             return {"data": [await svc.post_process_model(r) for r in records]}
 
@@ -215,7 +216,7 @@ class ServiceViewMixin:
         async def get(
             svc: Annotated[cls, Depends(cls.get_service)],
             model: Annotated[model_class, Depends(cls.get_model)],
-        ) -> Result[model_class]:  # type: ignore
+        ) -> Result[SkipValidation[model_class]]:  # type: ignore
             return {"data": await svc.post_process_model(model)}
 
         if UpdateModel.model_fields:

@@ -6,6 +6,7 @@ import bcrypt
 from typing import Any, Optional
 from fastapi import Depends
 from citadel.fw.service import Service, before_create, before_update
+from citadel.fw.model import copy_model_with_updates
 from citadel.fw.exc import FieldValidationError
 from citadel.service.base import x_project_id
 from .model import ProjectLocalUser, ProjectLocalUserSchema
@@ -155,13 +156,14 @@ class ProjectLocalUserService(Service[ProjectLocalUser]):
         Redact password hash fields before returning data to the client.
         """
         model = await super().post_process_model(model)
-        model_dict = model.model_dump()
-        for field in [
-            "password_hash_bcrypt",
-            "password_hash_md5",
-            "password_hash_sha256",
-            "password_hash_sha512",
-        ]:
-            if field in model_dict:
-                model_dict[field] = "__REDACTED__"
-        return ProjectLocalUser.model_validate(model_dict)
+        updates = {
+            field: "__REDACTED__"
+            for field in [
+                "password_hash_bcrypt",
+                "password_hash_md5",
+                "password_hash_sha256",
+                "password_hash_sha512",
+            ]
+            if hasattr(model, field)
+        }
+        return copy_model_with_updates(model, updates)

@@ -4,8 +4,8 @@
 from sqlmodel import SQLModel, Field, Column
 from sqlalchemy.orm import declared_attr
 from sqlalchemy import UniqueConstraint
-from typing import Optional, Annotated, AsyncIterator
-from pydantic import AfterValidator
+from typing import Any, Optional, Annotated, AsyncIterator, TypeVar
+from pydantic import AfterValidator, ValidationError
 from uuid import UUID
 from uuid_extensions import uuid7
 from datetime import datetime, timezone
@@ -106,3 +106,18 @@ async def get_session(
 AsyncSession = Annotated[
     SQLModelAsyncSession, Depends(get_session, scope="function")
 ]
+
+
+_ModelT = TypeVar("_ModelT", bound=SQLModel)
+
+
+def copy_model_with_updates(model: _ModelT, updates: dict[str, Any]) -> _ModelT:
+    """Return a copy of the model with updated fields, falling back to model_copy on ValidationError."""
+    model_dict = model.model_dump()
+    for field, value in updates.items():
+        if field in model_dict:
+            model_dict[field] = value
+    try:
+        return model.__class__.model_validate(model_dict)
+    except ValidationError:
+        return model.model_copy(update=updates)

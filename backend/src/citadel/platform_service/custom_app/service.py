@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from citadel.platform_service.overview import ServiceOverviewSpec
 from citadel.crypto import EncryptionError, decrypt_password, encrypt_password
 from citadel.fw.hooks import before_create, before_update
+from citadel.fw.model import copy_model_with_updates
 from citadel.platform_service.base import PlatformService
 
 from .model import CustomAppPlatform, CustomAppPlatformState
@@ -237,11 +238,10 @@ class CustomAppPlatformService(PlatformService[CustomAppPlatform]):
         if not secrets_map:
             return model
 
-        model_dict = model.model_dump()
-        model_dict["env_secrets"] = {
+        redacted_secrets = {
             k: "__REDACTED__" for k, v in secrets_map.items() if v
         }
-        return model.__class__.model_validate(model_dict)
+        return copy_model_with_updates(model, {"env_secrets": redacted_secrets})
 
     async def template_vars(self, model: CustomAppPlatform) -> dict[str, Any]:
         """Resolve template variables for rendering Kubernetes manifests."""

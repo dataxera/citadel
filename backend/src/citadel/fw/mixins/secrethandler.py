@@ -4,7 +4,7 @@
 from fastapi import HTTPException
 from sqlmodel import SQLModel
 from citadel.crypto import encrypt_password, EncryptionError
-from ..model import NamedBase
+from ..model import NamedBase, copy_model_with_updates
 from ..hooks import before_create, before_update, S
 
 
@@ -72,10 +72,9 @@ class SecretHandlerMixin:
         if not has_sensitive_data:
             return model
 
-        # Create a copy and redact
-        model_dict = model.model_dump()
-        for field in redacted_fields:
-            if field in model_dict:
-                model_dict[field] = "__REDACTED__"
-
-        return model.__class__.model_validate(model_dict)
+        updates = {
+            field: "__REDACTED__"
+            for field in redacted_fields
+            if hasattr(model, field)
+        }
+        return copy_model_with_updates(model, updates)

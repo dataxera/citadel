@@ -484,5 +484,115 @@ def test_hms_warehouse_composite_widget(client):
         assert widgets["s3_storage_id"]["endpoint"] == "/api/v1/s3_storages"
 
 
+def test_hms_get_and_list_with_invalid_saved_jvm_values(client, test_project):
+    """Saved rows with invalid/NULL JVM values should still be returned by GET list and detail endpoints."""
+    from sqlalchemy import create_engine, text
+    from citadel.config import settings
+
+    project_id = test_project["id"]
+    headers = {"X-Project-Id": str(project_id)}
+
+    pg_resp = client.post(
+        "/api/v1/platform/pgsql",
+        json={
+            "name": "hms-test-pg",
+            "title": "HMS Test PG",
+            "project_id": project_id,
+        },
+        headers=headers,
+    )
+    assert pg_resp.status_code == 200, pg_resp.text
+    db_id = pg_resp.json()["data"]["id"]
+
+    s3_resp = client.post(
+        "/api/v1/s3_storages",
+        json={
+            "name": "hms-test-s3",
+            "title": "HMS Test S3",
+            "project_id": project_id,
+            "endpoint": "http://s3.example.com",
+            "access_key": "ak",
+            "secret_key": "sk",
+            "region": "us-east-1",
+        },
+        headers=headers,
+    )
+    assert s3_resp.status_code == 200, s3_resp.text
+    s3_id = s3_resp.json()["data"]["id"]
+
+    hms_resp = client.post(
+        "/api/v1/platform/hive-metastore",
+        json={
+            "name": "starter-s4u1-hms",
+            "title": "STARTER-S4U1 Hive Metastore",
+            "project_id": project_id,
+            "database_id": db_id,
+            "s3_storage_id": s3_id,
+        },
+        headers=headers,
+    )
+    assert hms_resp.status_code == 200, hms_resp.text
+    hms_id = hms_resp.json()["data"]["id"]
+
+    # Simulate legacy/invalid saved data in the database
+    engine = create_engine(settings.db_uri)
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE dxc_hive_metastore_platform "
+                "SET jvm_xms_gb = NULL, jvm_xmx_gb = NULL "
+                "WHERE id = :id"
+            ),
+            {"id": hms_id},
+        )
+
+    list_resp = client.get("/api/v1/platform/hive-metastore", headers=headers)
+    assert list_resp.status_code == 200, list_resp.text
+    items = list_resp.json()["data"]
+    assert len(items) == 1
+    assert items[0]["id"] == hms_id
+    assert items[0]["jvm_xms_gb"] is None
+    assert items[0]["jvm_xmx_gb"] is None
+
+    get_resp = client.get(f"/api/v1/platform/hive-metastore/{hms_id}", headers=headers)
+    assert get_resp.status_code == 200, get_resp.text
+    item = get_resp.json()["data"]
+    assert item["id"] == hms_id
+    assert item["jvm_xms_gb"] is None
+    assert item["jvm_xmx_gb"] is None
+
+    # POST and PUT with invalid JVM values must still be rejected
+    bad_post = client.post(
+        "/api/v1/platform/hive-metastore",
+        json={
+            "name": "bad-hms",
+            "title": "Bad HMS",
+            "project_id": project_id,
+            "database_id": db_id,
+            "s3_storage_id": s3_id,
+            "jvm_xms_gb": 0,
+            "jvm_xmx_gb": 1.0,
+        },
+        headers=headers,
+    )
+    assert bad_post.status_code == 422
+
+    bad_put = client.put(
+        f"/api/v1/platform/hive-metastore/{hms_id}",
+        json={
+            "name": "starter-s4u1-hms",
+            "title": "STARTER-S4U1 Hive Metastore",
+            "project_id": project_id,
+            "database_id": db_id,
+            "s3_storage_id": s3_id,
+            "jvm_xms_gb": 0,
+            "jvm_xmx_gb": 1.0,
+        },
+        headers=headers,
+    )
+    assert bad_put.status_code == 422
+
+
+
 
 
