@@ -127,7 +127,7 @@ class HiveMetastorePlatformService(PlatformService[HiveMetastorePlatform]):
                 "order": 15,
                 "type": "range",
                 "min": 0.5,
-                "max": 48,
+                "max": 1.0,
                 "step": 0.5,
                 "label": "JVM Initial Heap -Xms (Gi)",
             },

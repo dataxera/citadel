@@ -47,7 +47,8 @@ class HiveMetastorePlatform(PlatformBase, PlatformPlacementMixin, table=True):
             xmx = max(0.25, round((mem_limit - metaspace_gb) * 0.8, 2))
             out["jvm_xmx_gb"] = xmx
         if data.get("jvm_xms_gb") is None:
-            out["jvm_xms_gb"] = xmx
+            # Cap default Xms at 0.5 GB (512 MB buffer below schematool's -Xmx1G limit)
+            out["jvm_xms_gb"] = min(float(xmx), 0.5)
         return out
 
     def __init__(self, **data: Any) -> None:
@@ -77,6 +78,8 @@ class HiveMetastorePlatform(PlatformBase, PlatformPlacementMixin, table=True):
             raise ValueError("JVM Xms and Xmx must be positive")
         if self.jvm_xms_gb > self.jvm_xmx_gb:
             raise ValueError("JVM Xms cannot be greater than JVM Xmx")
+        if self.jvm_xms_gb > 1.0:
+            raise ValueError("JVM Xms cannot exceed 1.0 GB (schematool runs with -Xmx1G)")
         if self.jvm_xmx_gb + metaspace_gb > self.mem_limit:
             raise ValueError(
                 "JVM max heap (jvm_xmx_gb) + metaspace cannot exceed memory limit"

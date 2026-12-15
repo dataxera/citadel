@@ -29,7 +29,7 @@ def test_hms_resource_defaults():
     assert model.cpu_limit == 2.0
     assert model.mem_request == 3.0
     assert model.mem_limit == 3.0
-    assert model.jvm_xms_gb == 2.0
+    assert model.jvm_xms_gb == 0.5
     assert model.jvm_xmx_gb == 2.0
     assert model.jvm_max_metaspace_mb == 512
     assert "-XX:+UseG1GC" in model.jvm_extra_opts
@@ -106,6 +106,35 @@ def test_hms_validation():
             }
         )
     assert "JVM Xms cannot be greater than JVM Xmx" in str(excinfo.value)
+
+    # Invalid JVM: Xms > 1.0 GB (schematool runs with HADOOP_CLIENT_OPTS=-Xmx1G)
+    with pytest.raises(ValidationError) as excinfo:
+        HiveMetastorePlatform.model_validate(
+            {
+                "name": "test-hms",
+                "title": "Test HMS",
+                "project_id": 1,
+                "database_id": 10,
+                "s3_storage_id": 100,
+                "jvm_xms_gb": 1.5,
+                "jvm_xmx_gb": 2.0,
+            }
+        )
+    assert "JVM Xms cannot exceed 1.0 GB" in str(excinfo.value)
+
+    # Valid JVM: Xms == 1.0 GB is allowed
+    valid_xms = HiveMetastorePlatform.model_validate(
+        {
+            "name": "test-hms",
+            "title": "Test HMS",
+            "project_id": 1,
+            "database_id": 10,
+            "s3_storage_id": 100,
+            "jvm_xms_gb": 1.0,
+            "jvm_xmx_gb": 2.0,
+        }
+    )
+    assert valid_xms.jvm_xms_gb == 1.0
 
     # Invalid JVM: Xmx + Metaspace > mem_limit
     with pytest.raises(ValidationError) as excinfo:
