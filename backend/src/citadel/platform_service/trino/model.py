@@ -11,12 +11,59 @@ from citadel.platform_service.base import (
     deployment_method_sa_type,
     validate_optional_cluster_role,
 )
-from citadel.service.k8s_cluster.service import parse_k8s_bytes_to_gib
 from pydantic import field_validator, model_validator
 import secrets
 from typing import Optional, Any
 import json
 
+
+
+_TRINO_DATASIZE_UNITS: tuple[tuple[str, int], ...] = (
+    ("pib", 1024**5),
+    ("tib", 1024**4),
+    ("gib", 1024**3),
+    ("mib", 1024**2),
+    ("kib", 1024),
+    ("pb", 1024**5),
+    ("tb", 1024**4),
+    ("gb", 1024**3),
+    ("mb", 1024**2),
+    ("kb", 1024),
+    ("pi", 1024**5),
+    ("ti", 1024**4),
+    ("gi", 1024**3),
+    ("mi", 1024**2),
+    ("ki", 1024),
+    ("p", 1024**5),
+    ("t", 1024**4),
+    ("g", 1024**3),
+    ("m", 1024**2),
+    ("k", 1024),
+    ("b", 1),
+)
+
+
+def parse_trino_datasize_to_bytes(res: str | None) -> int:
+    """Parse a Trino DataSize string (e.g. '8GB', '704MB') into bytes using binary (1024-based) units."""
+    if not res:
+        return 0
+    val = str(res).strip()
+    if not val:
+        return 0
+    lowered = val.lower()
+    for suffix, multiplier in _TRINO_DATASIZE_UNITS:
+        if lowered.endswith(suffix):
+            num_part = val[: -len(suffix)].strip()
+            try:
+                parsed = float(num_part)
+            except ValueError:
+                return 0
+            return int(parsed * multiplier) if parsed > 0 else 0
+    try:
+        parsed = float(val)
+    except ValueError:
+        return 0
+    return int(parsed) if parsed > 0 else 0
 
 
 def get_default_rules() -> dict[str, Any]:
@@ -106,30 +153,32 @@ class TrinoPlatform(PlatformBase, table=True):
         out: dict[str, Any] = {}
         w_xmx = data.get("worker_jvm_xmx_gb")
         if w_xmx is None:
-            w_xmx = max(0.5, round(mem_limit * 0.6875, 2))
+            w_xmx = max(0.1, round(mem_limit * 0.6875, 2))
             out["worker_jvm_xmx_gb"] = w_xmx
         if data.get("worker_jvm_xms_gb") is None:
             out["worker_jvm_xms_gb"] = w_xmx
         c_xmx = data.get("coordinator_jvm_xmx_gb")
         if c_xmx is None:
-            c_xmx = max(0.5, round(coord_mem_limit * 0.75, 2))
+            c_xmx = max(0.1, round(coord_mem_limit * 0.75, 2))
             out["coordinator_jvm_xmx_gb"] = c_xmx
         if data.get("coordinator_jvm_xms_gb") is None:
             out["coordinator_jvm_xms_gb"] = c_xmx
         w_xmx_f = float(w_xmx)
+        w_xmx_mib = int(w_xmx_f * 1024)
         headroom = data.get("memory_heap_headroom_per_node")
         if headroom is None:
             if w_xmx_f >= 4.0:
                 headroom = f"{max(1, round(w_xmx_f * 0.27))}GB"
             else:
-                headroom = f"{max(128, int(w_xmx_f * 0.25 * 1024))}MB"
+                headroom = f"{max(64, int(w_xmx_mib * 0.25))}MB"
             out["memory_heap_headroom_per_node"] = headroom
         if data.get("query_max_memory_per_node") is None:
-            headroom_gib = parse_k8s_bytes_to_gib(headroom)
-            if w_xmx_f >= 4.0:
-                out["query_max_memory_per_node"] = f"{max(1, int(w_xmx_f - headroom_gib))}GB"
+            headroom_mib = parse_trino_datasize_to_bytes(headroom) / (1024 * 1024)
+            remaining_mib = max(1, int(w_xmx_mib - headroom_mib))
+            if remaining_mib >= 1024 and remaining_mib % 1024 == 0:
+                out["query_max_memory_per_node"] = f"{remaining_mib // 1024}GB"
             else:
-                out["query_max_memory_per_node"] = f"{max(256, int((w_xmx_f - headroom_gib) * 1024))}MB"
+                out["query_max_memory_per_node"] = f"{remaining_mib}MB"
         return out
 
     def __init__(self, **data: Any) -> None:
@@ -169,11 +218,13 @@ class TrinoPlatform(PlatformBase, table=True):
         if self.coordinator_jvm_xmx_gb >= self.coordinator_mem_limit:
             raise ValueError("Coordinator JVM max heap must be less than Coordinator memory limit")
 
-        q_per_node = parse_k8s_bytes_to_gib(self.query_max_memory_per_node)
-        headroom = parse_k8s_bytes_to_gib(self.memory_heap_headroom_per_node)
-        if q_per_node <= 0 or headroom <= 0:
+        q_per_node_bytes = parse_trino_datasize_to_bytes(self.query_max_memory_per_node)
+        headroom_bytes = parse_trino_datasize_to_bytes(self.memory_heap_headroom_per_node)
+        if q_per_node_bytes <= 0 or headroom_bytes <= 0:
             raise ValueError("query_max_memory_per_node and memory_heap_headroom_per_node must be positive memory sizes")
-        if q_per_node + headroom > self.worker_jvm_xmx_gb:
+        # Template renders -Xmx{{ (worker_jvm_xmx_gb * 1024) | int }}m, so validate against truncated MiB.
+        worker_xmx_bytes = int(self.worker_jvm_xmx_gb * 1024) * 1024 * 1024
+        if q_per_node_bytes + headroom_bytes > worker_xmx_bytes:
             raise ValueError(
                 "query_max_memory_per_node + memory_heap_headroom_per_node cannot exceed worker_jvm_xmx_gb"
             )

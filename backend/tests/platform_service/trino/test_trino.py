@@ -53,6 +53,57 @@ def test_trino_resource_defaults():
     assert "process_forwarded" not in TrinoPlatformService.widgets()
 
 
+def test_trino_memory_defaults_various_limits():
+    """Test auto-computed Trino JVM and query memory defaults across memory limits."""
+    # 4Gi worker limit (exact scenario that triggered LocalMemoryManager error)
+    m4 = TrinoPlatform.model_validate(
+        {
+            "name": "trino-4g",
+            "title": "Trino 4G",
+            "project_id": 1,
+            "mem_request": 4.0,
+            "mem_limit": 4.0,
+            "hms_ids": [1],
+        }
+    )
+    assert m4.worker_jvm_xmx_gb == 2.75
+    assert m4.memory_heap_headroom_per_node == "704MB"
+    assert m4.query_max_memory_per_node == "2112MB"
+
+    # 8Gi worker limit (5.5Gi heap -> 1GB headroom + 4608MB query memory)
+    m8 = TrinoPlatform.model_validate(
+        {
+            "name": "trino-8g",
+            "title": "Trino 8G",
+            "project_id": 1,
+            "mem_request": 8.0,
+            "mem_limit": 8.0,
+            "hms_ids": [1],
+        }
+    )
+    assert m8.worker_jvm_xmx_gb == 5.5
+    assert m8.memory_heap_headroom_per_node == "1GB"
+    assert m8.query_max_memory_per_node == "4608MB"
+
+    # 0.5Gi minimum worker/coordinator limits must produce valid < mem_limit defaults
+    m_min = TrinoPlatform.model_validate(
+        {
+            "name": "trino-min",
+            "title": "Trino Min",
+            "project_id": 1,
+            "mem_request": 0.5,
+            "mem_limit": 0.5,
+            "coordinator_mem_request": 0.5,
+            "coordinator_mem_limit": 0.5,
+            "hms_ids": [1],
+        }
+    )
+    assert m_min.worker_jvm_xmx_gb < 0.5
+    assert m_min.coordinator_jvm_xmx_gb < 0.5
+    assert m_min.memory_heap_headroom_per_node == "87MB"
+    assert m_min.query_max_memory_per_node == "261MB"
+
+
 def test_trino_validation():
     """Test validation logic for Trino"""
     # Valid case
@@ -107,6 +158,59 @@ def test_trino_validation():
                 "worker_jvm_xmx_gb": 8.0,
                 "query_max_memory_per_node": "8GB",
                 "memory_heap_headroom_per_node": "3GB",
+                "hms_ids": [1],
+            }
+        )
+    assert "worker_jvm_xmx_gb" in str(excinfo.value)
+
+    # Invalid Worker JVM: binary MB units (Trino DataSize uses powers of 1024)
+    # 2144MB + 704MB = 2848MiB > 2816MiB (2.75GiB)
+    with pytest.raises(ValidationError) as excinfo:
+        TrinoPlatform.model_validate(
+            {
+                "name": "test-trino",
+                "title": "Test Trino",
+                "project_id": 1,
+                "mem_request": 4.0,
+                "mem_limit": 4.0,
+                "worker_jvm_xms_gb": 2.75,
+                "worker_jvm_xmx_gb": 2.75,
+                "query_max_memory_per_node": "2144MB",
+                "memory_heap_headroom_per_node": "704MB",
+                "hms_ids": [1],
+            }
+        )
+    assert "worker_jvm_xmx_gb" in str(excinfo.value)
+
+    # Invalid Worker JVM: binary GB units (8GB + 3GB = 11GiB > 10.5GiB)
+    with pytest.raises(ValidationError) as excinfo:
+        TrinoPlatform.model_validate(
+            {
+                "name": "test-trino",
+                "title": "Test Trino",
+                "project_id": 1,
+                "worker_jvm_xms_gb": 10.5,
+                "worker_jvm_xmx_gb": 10.5,
+                "query_max_memory_per_node": "8GB",
+                "memory_heap_headroom_per_node": "3GB",
+                "hms_ids": [1],
+            }
+        )
+    assert "worker_jvm_xmx_gb" in str(excinfo.value)
+
+    # Invalid Worker JVM: respects int(worker_jvm_xmx_gb * 1024)m truncation (1.38 * 1024 -> 1413m)
+    with pytest.raises(ValidationError) as excinfo:
+        TrinoPlatform.model_validate(
+            {
+                "name": "test-trino",
+                "title": "Test Trino",
+                "project_id": 1,
+                "mem_request": 2.0,
+                "mem_limit": 2.0,
+                "worker_jvm_xms_gb": 1.38,
+                "worker_jvm_xmx_gb": 1.38,
+                "query_max_memory_per_node": "1061MB",
+                "memory_heap_headroom_per_node": "353MB",
                 "hms_ids": [1],
             }
         )
