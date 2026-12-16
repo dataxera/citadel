@@ -46,6 +46,7 @@ def test_pgsql_form_fieldsets(client: TestClient):
                 "backup_schedule",
                 "backup_destination",
                 "backup_retention_policy",
+                "backup_encryption",
             ]
         ).issubset(set(by_id["backup"]["fields"]))
         assert set(

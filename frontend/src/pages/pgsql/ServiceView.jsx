@@ -4,6 +4,7 @@ import { useNotification } from '../../providers/NotificationProvider';
 import PlatformServiceView from '../../components/PlatformServiceView';
 import { InternalNetworkAccessBlock, ExternalNetworkAccessBlock, CredentialBlock } from '../../components/ServiceBlocks';
 import { useVisibilityPolling } from '../../hooks/useStatePolling';
+import BackupsTab from './BackupsTab';
 
 const ServiceView = ({
     darkMode,
@@ -225,6 +226,22 @@ const ServiceView = ({
             entityPath="/platform/pgsql"
             fetchPlatforms={fetchPlatforms}
             renderConnectTab={renderConnectTab}
+            extraTabs={[
+                {
+                    id: 'backups',
+                    label: 'Backups',
+                    render: ({ setActiveTab }) => (
+                        <BackupsTab
+                            darkMode={darkMode}
+                            platformId={selectedPlatformId}
+                            selectedPlatform={selectedPlatform}
+                            isActive={Boolean(platformState?.active)}
+                            pgsql={pgsql}
+                            onOpenConfigure={() => setActiveTab('configure')}
+                        />
+                    ),
+                },
+            ]}
             decommissionWarningText="Decommissioning this cluster will permanently delete all associated Kubernetes resources and database data. This action cannot be undone."
             notDeployedTitle="Cluster Not Deployed"
             notDeployedDescription="This PostgreSQL cluster is currently not deployed. Deploy the cluster to see connection details and access endpoints."

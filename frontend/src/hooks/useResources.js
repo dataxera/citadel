@@ -226,6 +226,32 @@ export const usePgSql = () => {
         return response.data;
     }, []);
 
+    const listBackups = useCallback(async (id) => {
+        const response = await apiClient.get(`/platform/pgsql/${id}/_backups`);
+        return response.data?.data || { backups: [], scheduled_backup: null };
+    }, []);
+
+    const getBackupDetails = useCallback(async (id, backupName) => {
+        const response = await apiClient.get(`/platform/pgsql/${id}/_backups/${encodeURIComponent(backupName)}`);
+        return response.data?.data;
+    }, []);
+
+    const triggerBackup = useCallback(async (id, payload = {}) => {
+        const response = await apiClient.post(`/platform/pgsql/${id}/_backups`, payload);
+        return response.data?.data;
+    }, []);
+
+    const deleteBackup = useCallback(async (id, backupName) => {
+        const response = await apiClient.delete(`/platform/pgsql/${id}/_backups/${encodeURIComponent(backupName)}`);
+        return response.data?.data;
+    }, []);
+
+    const restoreFromBackup = useCallback(async (id, payload) => {
+        const response = await apiClient.post(`/platform/pgsql/${id}/_restore`, payload);
+        await fetchPlatforms();
+        return response.data?.data;
+    }, [fetchPlatforms]);
+
     useEffect(() => {
         fetchPlatforms();
     }, [fetchPlatforms]);
@@ -241,7 +267,12 @@ export const usePgSql = () => {
         getPlatformState,
         refreshPlatformState,
         fetchActions,
-        executeAction
+        executeAction,
+        listBackups,
+        getBackupDetails,
+        triggerBackup,
+        deleteBackup,
+        restoreFromBackup,
     };
 };
 

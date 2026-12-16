@@ -8,6 +8,7 @@ from .superset import SupersetReleaser
 from .trino import TrinoReleaser
 from .airflow import AirflowReleaser
 from .kafka import KafkaReleaser
+from .pgsql import PgSqlReleaser
 from .custom_app import CustomAppReleaser
 from .project_integrations import ProjectIntegrationsReleaser
 
@@ -80,6 +81,12 @@ def airflow():
 @cli.group()
 def kafka():
     """Apache Kafka release commands"""
+    pass
+
+
+@cli.group()
+def pgsql():
+    """PostgreSQL image release commands"""
     pass
 
 
@@ -231,6 +238,7 @@ create_command(superset, SupersetReleaser)
 create_command(trino, TrinoReleaser)
 create_command(airflow, AirflowReleaser)
 create_command(kafka, KafkaReleaser)
+create_command(pgsql, PgSqlReleaser)
 create_command(custom_app, CustomAppReleaser)
 create_command(project_integrations, ProjectIntegrationsReleaser)
 

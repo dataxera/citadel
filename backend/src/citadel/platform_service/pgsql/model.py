@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 # SPDX-License-Identifier: AGPLv3+
 
+from datetime import datetime
 from typing import Any, Literal, Optional
 
 from pydantic import field_validator, model_validator
@@ -35,6 +36,7 @@ class PgSqlPlatform(PlatformBase, PlatformPlacementMixin, table=True):
     backup_schedule: str = Field(default="0 0 * * *")
     backup_destination: str | None = Field(default=None)
     backup_retention_policy: str = Field(default="30d")
+    backup_encryption: str = Field(default="")
     s3_storage_id: int | None = Field(default=None, foreign_key="dxc_s3_storage.id")
 
     # PgBouncer configuration (always enabled)
@@ -43,6 +45,26 @@ class PgSqlPlatform(PlatformBase, PlatformPlacementMixin, table=True):
 
     # Network exposure configuration
     enable_loadbalancer: bool = Field(default=False)
+
+    # Recovery / Restore bootstrap configuration (internal, set on restored clusters)
+    restore_source_cluster: Optional[str] = Field(default=None)
+    restore_backup_destination: Optional[str] = Field(default=None)
+    restore_s3_storage_id: Optional[int] = Field(
+        default=None, foreign_key="dxc_s3_storage.id"
+    )
+    restore_backup_id: Optional[str] = Field(default=None)
+    restore_target_time: Optional[str] = Field(default=None)
+
+    @field_validator("backup_encryption")
+    @classmethod
+    def validate_backup_encryption(cls, v: str) -> str:
+        """Validates that backup_encryption is one of '', 'AES256', or 'aws:kms'."""
+        allowed = {"", "AES256", "aws:kms"}
+        if v not in allowed:
+            raise ValueError(
+                "backup_encryption must be one of: '' (none), AES256, aws:kms"
+            )
+        return v
 
     @field_validator("pgbouncer_pool_mode")
     @classmethod
@@ -55,7 +77,7 @@ class PgSqlPlatform(PlatformBase, PlatformPlacementMixin, table=True):
             )
         return v
 
-    @field_validator("backup_destination")
+    @field_validator("backup_destination", "restore_backup_destination")
     @classmethod
     def validate_backup_destination(cls, v: str | None) -> str | None:
         """Validates that backup_destination is a valid S3 URI when provided."""
@@ -66,6 +88,21 @@ class PgSqlPlatform(PlatformBase, PlatformPlacementMixin, table=True):
                 )
             if v == "s3://":
                 raise ValueError("Backup destination must include a bucket name")
+        return v
+
+    @field_validator("restore_target_time")
+    @classmethod
+    def validate_restore_target_time(cls, v: str | None) -> str | None:
+        """Validates that restore_target_time is a valid ISO8601/RFC3339 timestamp when provided."""
+        if v:
+            normalized = v.strip()
+            try:
+                datetime.fromisoformat(normalized.replace("Z", "+00:00"))
+            except ValueError as exc:
+                raise ValueError(
+                    "restore_target_time must be a valid ISO8601/RFC3339 timestamp (e.g. 2026-12-14T12:00:00Z)"
+                ) from exc
+            return normalized
         return v
 
     @field_validator("instances")

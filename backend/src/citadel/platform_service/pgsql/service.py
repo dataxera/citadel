@@ -44,6 +44,18 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
         return "/platform/pgsql"
 
     @classmethod
+    def internal_fields(cls) -> list[str]:
+        """Hide recovery bootstrap fields from standard create and edit forms."""
+        return [
+            *super().internal_fields(),
+            "restore_source_cluster",
+            "restore_backup_destination",
+            "restore_s3_storage_id",
+            "restore_backup_id",
+            "restore_target_time",
+        ]
+
+    @classmethod
     def storage_size_fields(cls) -> list[str]:
         """Return storage size fields subject to non-shrinking validation."""
         return ["storage_size"]
@@ -182,6 +194,17 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
                 "merged_fields": ["s3_storage_id"],
             },
             "backup_retention_policy": {"order": 19, "fieldset": "backup"},
+            "backup_encryption": {
+                "order": 19.5,
+                "label": "Backup Encryption",
+                "type": "select",
+                "options": [
+                    {"label": "None (Disabled)", "value": ""},
+                    {"label": "AES256 (SSE-S3)", "value": "AES256"},
+                    {"label": "AWS KMS (SSE-KMS)", "value": "aws:kms"},
+                ],
+                "fieldset": "backup",
+            },
             "s3_storage_id": {"order": 20, "fieldset": "backup"},
             "pgbouncer_pool_mode": {
                 "order": 25,
@@ -245,6 +268,12 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
         vars["pgbouncer_image"] = f"{pgbouncer_img}:{pgbouncer_tag}"
 
 
+        if model.backup_destination:
+            stripped = model.backup_destination.removeprefix("s3://")
+            bucket, _, path = stripped.partition("/")
+            vars["backup_bucket"] = bucket
+            vars["backup_path"] = f"/{path}" if path else "/"
+
         if model.s3_storage_id:
             s3_svc = S3StorageService(self.request, self.session)
             s3_storage = await s3_svc.get(model.s3_storage_id)
@@ -256,6 +285,20 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
                     vars["s3_secret_key"] = decrypt_password(s3_storage.secret_key)
                 except Exception:
                     vars["s3_secret_key"] = s3_storage.secret_key
+
+        if model.restore_s3_storage_id:
+            s3_svc = S3StorageService(self.request, self.session)
+            restore_s3 = await s3_svc.get(model.restore_s3_storage_id)
+            vars["restore_s3_region"] = restore_s3.region
+            vars["restore_s3_access_key"] = restore_s3.access_key
+            vars["restore_s3_endpoint_url"] = restore_s3.endpoint_url
+            if restore_s3.secret_key:
+                try:
+                    vars["restore_s3_secret_key"] = decrypt_password(
+                        restore_s3.secret_key
+                    )
+                except Exception:
+                    vars["restore_s3_secret_key"] = restore_s3.secret_key
         return vars
 
     async def restart_service(self, model: PgSqlPlatform) -> dict:
@@ -328,10 +371,291 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
             alert_match_names=[model.name, f"{model.name}-pooler-rw"],
         )
 
+    @staticmethod
+    def _serialize_backup(item: dict[str, Any]) -> dict[str, Any]:
+        """Convert a CNPG Backup custom resource into an API-friendly dictionary."""
+        metadata = item.get("metadata") or {}
+        spec = item.get("spec") or {}
+        status = item.get("status") or {}
+        owners = metadata.get("ownerReferences") or []
+        is_scheduled = any(o.get("kind") == "ScheduledBackup" for o in owners)
+        return {
+            "name": metadata.get("name"),
+            "namespace": metadata.get("namespace"),
+            "creation_timestamp": metadata.get("creationTimestamp"),
+            "cluster_name": (spec.get("cluster") or {}).get("name"),
+            "method": spec.get("method", "barmanObjectStore"),
+            "trigger_type": "scheduled" if is_scheduled else "manual",
+            "phase": status.get("phase") or "pending",
+            "backup_id": status.get("backupId"),
+            "backup_name": status.get("backupName") or metadata.get("name"),
+            "started_at": status.get("startedAt"),
+            "stopped_at": status.get("stoppedAt"),
+            "begin_wal": status.get("beginWal"),
+            "end_wal": status.get("endWal"),
+            "begin_lsn": status.get("beginLSN"),
+            "end_lsn": status.get("endLSN"),
+            "destination_path": status.get("destinationPath"),
+            "server_name": status.get("serverName"),
+            "instance_id": status.get("instanceID"),
+            "error": status.get("error"),
+        }
+
+    async def list_backups(self, model: PgSqlPlatform) -> dict[str, Any]:
+        """List CNPG Backup CRs and ScheduledBackup status for this cluster."""
+        kubeconfig = await self.kubeconfig(model)
+        namespace = await self._resolve_namespace(model)
+
+        def _list() -> dict[str, Any]:
+            k8s_client = self._build_k8s_client(kubeconfig)
+            custom_api = client.CustomObjectsApi(k8s_client)
+
+            try:
+                raw_backups = custom_api.list_namespaced_custom_object(
+                    group="postgresql.cnpg.io",
+                    version="v1",
+                    namespace=namespace,
+                    plural="backups",
+                )
+            except client.exceptions.ApiException as exc:
+                if exc.status == 404:
+                    raw_backups = {"items": []}
+                else:
+                    raise RuntimeError(f"Failed to list backups: {exc.reason}") from exc
+
+            backups = []
+            for item in raw_backups.get("items") or []:
+                cluster_ref = ((item.get("spec") or {}).get("cluster") or {}).get("name")
+                if cluster_ref == model.name:
+                    backups.append(self._serialize_backup(item))
+
+            backups.sort(
+                key=lambda b: b.get("started_at") or b.get("creation_timestamp") or "",
+                reverse=True,
+            )
+
+            scheduled_backup = None
+            try:
+                sb = custom_api.get_namespaced_custom_object(
+                    group="postgresql.cnpg.io",
+                    version="v1",
+                    namespace=namespace,
+                    plural="scheduledbackups",
+                    name=f"{model.name}-scheduled-backup",
+                )
+                sb_meta = sb.get("metadata") or {}
+                sb_spec = sb.get("spec") or {}
+                sb_status = sb.get("status") or {}
+                scheduled_backup = {
+                    "name": sb_meta.get("name"),
+                    "schedule": sb_spec.get("schedule"),
+                    "suspend": bool(sb_spec.get("suspend", False)),
+                    "last_check_time": sb_status.get("lastCheckTime"),
+                    "last_schedule_time": sb_status.get("lastScheduleTime"),
+                    "next_schedule_time": sb_status.get("nextScheduleTime"),
+                }
+            except client.exceptions.ApiException as exc:
+                if exc.status != 404:
+                    logger.warning(
+                        f"Failed to read ScheduledBackup for {model.name}: {exc}"
+                    )
+
+            return {
+                "backups": backups,
+                "scheduled_backup": scheduled_backup,
+            }
+
+        return await asyncio.to_thread(_list)
+
+    async def get_backup(self, model: PgSqlPlatform, backup_name: str) -> dict[str, Any]:
+        """Fetch details of a single CNPG Backup CR belonging to this cluster."""
+        kubeconfig = await self.kubeconfig(model)
+        namespace = await self._resolve_namespace(model)
+
+        def _get() -> dict[str, Any]:
+            k8s_client = self._build_k8s_client(kubeconfig)
+            custom_api = client.CustomObjectsApi(k8s_client)
+            try:
+                item = custom_api.get_namespaced_custom_object(
+                    group="postgresql.cnpg.io",
+                    version="v1",
+                    namespace=namespace,
+                    plural="backups",
+                    name=backup_name,
+                )
+            except client.exceptions.ApiException as exc:
+                if exc.status == 404:
+                    raise FileNotFoundError(
+                        f"Backup '{backup_name}' not found"
+                    ) from exc
+                raise RuntimeError(f"Failed to fetch backup: {exc.reason}") from exc
+
+            cluster_ref = ((item.get("spec") or {}).get("cluster") or {}).get("name")
+            if cluster_ref != model.name:
+                raise ValueError(
+                    f"Backup '{backup_name}' does not belong to cluster '{model.name}'"
+                )
+            return self._serialize_backup(item)
+
+        return await asyncio.to_thread(_get)
+
+    async def trigger_backup(
+        self, model: PgSqlPlatform, backup_name: str | None = None
+    ) -> dict[str, Any]:
+        """Create an on-demand CNPG Backup CR using barmanObjectStore."""
+        kubeconfig = await self.kubeconfig(model)
+        namespace = await self._resolve_namespace(model)
+
+        if backup_name:
+            name = backup_name.strip()
+            if not name:
+                name = f"backup-{datetime.now(tz=timezone.utc).strftime('%Y%m%d-%H%M%S')}"
+        else:
+            name = f"backup-{datetime.now(tz=timezone.utc).strftime('%Y%m%d-%H%M%S')}"
+
+        def _create() -> dict[str, Any]:
+            k8s_client = self._build_k8s_client(kubeconfig)
+            custom_api = client.CustomObjectsApi(k8s_client)
+            backup_body = {
+                "apiVersion": "postgresql.cnpg.io/v1",
+                "kind": "Backup",
+                "metadata": {"name": name, "namespace": namespace},
+                "spec": {
+                    "method": "barmanObjectStore",
+                    "cluster": {"name": model.name},
+                },
+            }
+            try:
+                custom_api.create_namespaced_custom_object(
+                    group="postgresql.cnpg.io",
+                    version="v1",
+                    namespace=namespace,
+                    plural="backups",
+                    body=backup_body,
+                )
+                logger.info(f"Triggered backup {name} for cluster {model.name}")
+                return {"status": "success", "backup_name": name}
+            except client.exceptions.ApiException as exc:
+                logger.error(f"Failed to trigger backup: {exc}")
+                raise RuntimeError(f"Failed to trigger backup: {exc.reason}") from exc
+
+        return await asyncio.to_thread(_create)
+
+    async def delete_backup(
+        self, model: PgSqlPlatform, backup_name: str
+    ) -> dict[str, Any]:
+        """Delete a CNPG Backup CR after verifying it belongs to this cluster."""
+        kubeconfig = await self.kubeconfig(model)
+        namespace = await self._resolve_namespace(model)
+
+        def _delete() -> dict[str, Any]:
+            k8s_client = self._build_k8s_client(kubeconfig)
+            custom_api = client.CustomObjectsApi(k8s_client)
+            try:
+                item = custom_api.get_namespaced_custom_object(
+                    group="postgresql.cnpg.io",
+                    version="v1",
+                    namespace=namespace,
+                    plural="backups",
+                    name=backup_name,
+                )
+            except client.exceptions.ApiException as exc:
+                if exc.status == 404:
+                    raise FileNotFoundError(
+                        f"Backup '{backup_name}' not found"
+                    ) from exc
+                raise RuntimeError(f"Failed to read backup: {exc.reason}") from exc
+
+            cluster_ref = ((item.get("spec") or {}).get("cluster") or {}).get("name")
+            if cluster_ref != model.name:
+                raise ValueError(
+                    f"Backup '{backup_name}' does not belong to cluster '{model.name}'"
+                )
+
+            try:
+                custom_api.delete_namespaced_custom_object(
+                    group="postgresql.cnpg.io",
+                    version="v1",
+                    namespace=namespace,
+                    plural="backups",
+                    name=backup_name,
+                )
+            except client.exceptions.ApiException as exc:
+                raise RuntimeError(f"Failed to delete backup: {exc.reason}") from exc
+
+            logger.info(f"Deleted Backup CR {backup_name} for cluster {model.name}")
+            return {"status": "success", "backup_name": backup_name}
+
+        return await asyncio.to_thread(_delete)
+
+    async def restore_from_backup(
+        self,
+        source_model: PgSqlPlatform,
+        *,
+        target_name: str,
+        target_title: str | None = None,
+        target_project_id: int | None = None,
+        backup_name: str | None = None,
+        backup_id: str | None = None,
+        target_time: str | None = None,
+        instances: int | None = None,
+        storage_size: str | None = None,
+        deploy: bool = True,
+    ) -> PgSqlPlatform:
+        """Provision a new PgSqlPlatform cluster bootstrapped from a backup or PITR timestamp."""
+        if not source_model.backup_destination:
+            raise ValueError(
+                "Source cluster does not have a backup destination configured."
+            )
+
+        clean_target_name = target_name.strip()
+        if not clean_target_name:
+            raise ValueError("Target cluster name is required.")
+        if len(clean_target_name) > 32:
+            raise ValueError("Target cluster name cannot be longer than 32 characters.")
+
+        resolved_backup_id = backup_id
+        if backup_name and not resolved_backup_id:
+            backup_info = await self.get_backup(source_model, backup_name)
+            resolved_backup_id = backup_info.get("backup_id")
+
+        new_cluster = PgSqlPlatform(
+            project_id=target_project_id or source_model.project_id,
+            name=clean_target_name,
+            title=target_title or f"{source_model.title or source_model.name} (Restored)",
+            description=f"Restored from {source_model.name}"
+            + (f" ({backup_name})" if backup_name else ""),
+            instances=instances or source_model.instances,
+            storage_size=storage_size or source_model.storage_size,
+            cpu_request=source_model.cpu_request,
+            cpu_limit=source_model.cpu_limit,
+            mem_request=source_model.mem_request,
+            mem_limit=source_model.mem_limit,
+            pg_shared_buffers=source_model.pg_shared_buffers,
+            pg_effective_cache_size=source_model.pg_effective_cache_size,
+            pg_work_mem=source_model.pg_work_mem,
+            pg_maintenance_work_mem=source_model.pg_maintenance_work_mem,
+            pg_max_connections=source_model.pg_max_connections,
+            pgbouncer_pool_mode=source_model.pgbouncer_pool_mode,
+            pgbouncer_pool_size=source_model.pgbouncer_pool_size,
+            enable_loadbalancer=source_model.enable_loadbalancer,
+            cluster_role=source_model.cluster_role,
+            deployment_method=source_model.deployment_method,
+            restore_source_cluster=source_model.name,
+            restore_backup_destination=source_model.backup_destination,
+            restore_s3_storage_id=source_model.s3_storage_id,
+            restore_backup_id=resolved_backup_id,
+            restore_target_time=target_time,
+        )
+
+        created = await self.create(new_cluster)
+        if deploy:
+            await self.deploy(created)
+        return created
+
 
 
 PgSqlPlatformService.with_state()(PgSqlState)
-router = PgSqlPlatformService.router()
 
 # Register the poller class
 from .poller import PgSQLPoller
