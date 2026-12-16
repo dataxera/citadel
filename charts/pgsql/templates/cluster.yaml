@@ -1,0 +1,128 @@
+# SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
+# SPDX-License-Identifier: AGPLv3+
+
+{{- $name := .Values.cluster.name | default .Values.fullnameOverride | default .Release.Name -}}
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  instances: {{ .Values.cluster.instances }}
+  imageName: {{ .Values.cluster.imageName | quote }}
+  {{- if .Values.cluster.certificates }}
+  certificates:
+    serverTLSSecret: {{ .Values.cluster.certificates.serverTLSSecret | quote }}
+    serverCASecret: {{ .Values.cluster.certificates.serverCASecret | quote }}
+  {{- end }}
+  storage:
+    size: {{ .Values.cluster.storage.size | quote }}
+  {{- if .Values.cluster.postgresql }}
+  postgresql:
+    {{- if .Values.cluster.postgresql.parameters }}
+    parameters:
+      {{- toYaml .Values.cluster.postgresql.parameters | nindent 6 }}
+    {{- end }}
+  {{- end }}
+  {{- if .Values.cluster.resources }}
+  resources:
+    {{- toYaml .Values.cluster.resources | nindent 4 }}
+  {{- end }}
+  {{- if .Values.cluster.affinity }}
+  affinity:
+    {{- toYaml .Values.cluster.affinity | nindent 4 }}
+  {{- end }}
+  {{- if eq .Values.mode "recovery" }}
+  bootstrap:
+    recovery:
+      source: {{ .Values.recovery.clusterName | quote }}
+      {{- if and .Values.recovery.pitrTarget (or .Values.recovery.pitrTarget.backupID .Values.recovery.pitrTarget.time) }}
+      recoveryTarget:
+        {{- if .Values.recovery.pitrTarget.backupID }}
+        backupID: {{ .Values.recovery.pitrTarget.backupID | quote }}
+        {{- end }}
+        {{- if .Values.recovery.pitrTarget.time }}
+        targetTime: {{ .Values.recovery.pitrTarget.time | quote }}
+        {{- end }}
+      {{- end }}
+  externalClusters:
+    - name: {{ .Values.recovery.clusterName | quote }}
+      barmanObjectStore:
+        destinationPath: {{ .Values.recovery.destinationPath | quote }}
+        {{- if .Values.recovery.endpointURL }}
+        endpointURL: {{ .Values.recovery.endpointURL | quote }}
+        {{- end }}
+        {{- if .Values.recovery.s3Credentials }}
+        s3Credentials:
+          {{- toYaml .Values.recovery.s3Credentials | nindent 10 }}
+        {{- end }}
+  {{- else if eq .Values.mode "replica" }}
+  replica:
+    enabled: true
+    source: {{ .Values.replica.clusterName | quote }}
+  bootstrap:
+    {{- if eq .Values.replica.replicationMode "object_store" }}
+    recovery:
+      source: {{ .Values.replica.clusterName | quote }}
+    {{- else }}
+    pg_basebackup:
+      source: {{ .Values.replica.clusterName | quote }}
+    {{- end }}
+  externalClusters:
+    - name: {{ .Values.replica.clusterName | quote }}
+      {{- if or (eq .Values.replica.replicationMode "streaming") (eq .Values.replica.replicationMode "hybrid") }}
+      connectionParameters:
+        host: {{ .Values.replica.sourceHost | quote }}
+        port: {{ .Values.replica.sourcePort | default "5432" | quote }}
+        user: "streaming_replica"
+        sslmode: "verify-ca"
+      {{- if .Values.replica.tlsSecretName }}
+      sslRootCert:
+        name: {{ .Values.replica.tlsSecretName | quote }}
+        key: ca.crt
+      sslCert:
+        name: {{ .Values.replica.tlsSecretName | quote }}
+        key: tls.crt
+      sslKey:
+        name: {{ .Values.replica.tlsSecretName | quote }}
+        key: tls.key
+      {{- end }}
+      {{- end }}
+      {{- if or (eq .Values.replica.replicationMode "object_store") (eq .Values.replica.replicationMode "hybrid") }}
+      barmanObjectStore:
+        destinationPath: {{ .Values.replica.destinationPath | quote }}
+        {{- if .Values.replica.endpointURL }}
+        endpointURL: {{ .Values.replica.endpointURL | quote }}
+        {{- end }}
+        {{- if .Values.replica.s3Credentials }}
+        s3Credentials:
+          {{- toYaml .Values.replica.s3Credentials | nindent 10 }}
+        {{- end }}
+      {{- end }}
+  {{- end }}
+  {{- if and .Values.backups.enabled (ne .Values.mode "replica") }}
+  backup:
+    retentionPolicy: {{ .Values.backups.retentionPolicy | default "30d" | quote }}
+    barmanObjectStore:
+      destinationPath: {{ .Values.backups.destinationPath | quote }}
+      {{- if .Values.backups.endpointURL }}
+      endpointURL: {{ .Values.backups.endpointURL | quote }}
+      {{- end }}
+      {{- if and .Values.backups.secret .Values.backups.secret.name }}
+      s3Credentials:
+        accessKeyId:
+          name: {{ .Values.backups.secret.name | quote }}
+          key: ACCESS_KEY_ID
+        secretAccessKey:
+          name: {{ .Values.backups.secret.name | quote }}
+          key: SECRET_ACCESS_KEY
+      {{- end }}
+      {{- if .Values.backups.wal }}
+      wal:
+        {{- toYaml .Values.backups.wal | nindent 8 }}
+      {{- end }}
+      {{- if .Values.backups.data }}
+      data:
+        {{- toYaml .Values.backups.data | nindent 8 }}
+      {{- end }}
+  {{- end }}

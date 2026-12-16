@@ -1,0 +1,62 @@
+# SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
+# SPDX-License-Identifier: AGPLv3+
+
+fullnameOverride: "pgsql"
+
+mode: standalone
+
+cluster:
+  name: "pgsql"
+  instances: 3
+  imageName: "ghcr.io/dataxera/citadel/pgsql:18-rev.1"
+  certificates:
+    serverTLSSecret: "pgsql-tls"
+    serverCASecret: "pgsql-tls"
+  storage:
+    size: "5Gi"
+  postgresql:
+    parameters: {}
+  resources:
+    requests:
+      cpu: "500m"
+      memory: "2Gi"
+    limits:
+      cpu: "1000m"
+      memory: "2Gi"
+  affinity: {}
+
+recovery:
+  method: object_store
+  clusterName: ""
+  destinationPath: ""
+  endpointURL: ""
+  s3Credentials: {}
+  pitrTarget: {}
+
+replica:
+  replicationMode: object_store
+  clusterName: ""
+  sourceHost: ""
+  sourcePort: "5432"
+  tlsSecretName: ""
+  destinationPath: ""
+  endpointURL: ""
+  s3Credentials: {}
+
+poolers: []
+
+backups:
+  enabled: false
+  destinationPath: ""
+  endpointURL: ""
+  retentionPolicy: "30d"
+  wal:
+    compression: gzip
+    encryption: ""
+  data:
+    compression: gzip
+    encryption: ""
+  secret:
+    create: false
+    name: ""
+  scheduledBackups: []
