@@ -73,7 +73,7 @@ Options:
       --bootstrap-k3s              Install single-node K3s (with Cilium CNI & OS tuning) + Helm
       --no-bootstrap-k3s           Never install K3s; require an existing Kubernetes cluster
       --k3s-node-ip <ip>           Primary node IPv4 for K3s + Cilium API endpoint (auto-detected if omitted)
-      --lb-ip-range <range>        LoadBalancer IP range for Cilium L2 (e.g. 10.0.0.230-10.0.0.240 or 10.0.0.224/28)
+      --lb-ip-range <range>        LoadBalancer IP range for Cilium L2 (min 3 IPs, e.g. 10.0.0.230-10.0.0.240 or 10.0.0.248/30)
       --lb-interface <iface>       Network interface for Cilium L2 announcements (auto-detected if omitted)
       --openebs-lvm-vg <vg>        Install OpenEBS lvm-localpv during K3s bootstrap using existing LVM VG <vg>
       --cluster                    Deploy 3-node HA setup for Valkey
@@ -190,22 +190,128 @@ is_valid_ipv4() {
   (( 10#$o1 <= 255 && 10#$o2 <= 255 && 10#$o3 <= 255 && 10#$o4 <= 255 ))
 }
 
-# Validate a Cilium LoadBalancer IP range (start-stop, CIDR, or single IP).
+# Convert a valid IPv4 address to an unsigned 32-bit integer.
+ipv4_to_int() {
+  local ip="$1"
+  local o1 o2 o3 o4
+  IFS='.' read -r o1 o2 o3 o4 <<< "$ip"
+  echo $(( (10#$o1 << 24) + (10#$o2 << 16) + (10#$o3 << 8) + 10#$o4 ))
+}
+
+# Convert an unsigned 32-bit integer to an IPv4 address.
+int_to_ipv4() {
+  local n="$1"
+  printf '%d.%d.%d.%d\n' \
+    $(( (n >> 24) & 255 )) \
+    $(( (n >> 16) & 255 )) \
+    $(( (n >> 8) & 255 )) \
+    $(( n & 255 ))
+}
+
+# Infer a candidate LoadBalancer IP range (at least 3 IPs, smallest CIDR /30) from the host's IPv4 address.
+infer_lb_ip_range() {
+  local node_ip="$1"
+  is_valid_ipv4 "$node_ip" || return 1
+
+  local prefix=""
+  if command -v ip >/dev/null 2>&1; then
+    prefix=$(ip -4 -o addr show 2>/dev/null | awk -v target="$node_ip" '$4 ~ ("^" target "/") {split($4, a, "/"); print a[2]; exit}' || true)
+  fi
+  if ! [[ "$prefix" =~ ^[0-9]+$ ]] || (( 10#$prefix < 1 || 10#$prefix >= 30 )); then
+    prefix=24
+  fi
+
+  local host_int mask network_int broadcast_int
+  host_int=$(ipv4_to_int "$node_ip")
+  mask=$(( (0xFFFFFFFF << (32 - 10#$prefix)) & 0xFFFFFFFF ))
+  network_int=$(( host_int & mask ))
+  broadcast_int=$(( network_int | (0xFFFFFFFF ^ mask) ))
+
+  # Prefer a /30 CIDR block (4 IPs, smallest CIDR >= 3 IPs) near the top of the subnet,
+  # avoiding network, broadcast, and the host's own IP.
+  local cand_start=$(( (broadcast_int - 4) & ~3 ))
+  if (( host_int >= cand_start && host_int <= cand_start + 3 )); then
+    cand_start=$(( cand_start - 4 ))
+  fi
+  if (( cand_start > network_int && cand_start + 3 < broadcast_int )); then
+    echo "$(int_to_ipv4 "$cand_start")/30"
+    return 0
+  fi
+
+  # Fallback for very small subnets (e.g. /29): pick a 3-IP start-stop range excluding network, broadcast, and host.
+  local usable_start=$(( network_int + 1 ))
+  local usable_end=$(( broadcast_int - 1 ))
+  if (( host_int - usable_start >= 3 )); then
+    echo "$(int_to_ipv4 "$usable_start")-$(int_to_ipv4 $(( usable_start + 2 )))"
+    return 0
+  elif (( usable_end - host_int >= 3 )); then
+    echo "$(int_to_ipv4 $(( host_int + 1 )))-$(int_to_ipv4 $(( host_int + 3 )))"
+    return 0
+  fi
+
+  return 1
+}
+
+# Validate a Cilium LoadBalancer IP range (start-stop or CIDR, minimum 3 IPs; smallest CIDR is /30).
 validate_lb_ip_range() {
   local range="$1"
   if [[ "$range" == *:* ]]; then
-    return 0
+    if [[ "$range" == */* ]]; then
+      local prefix="${range#*/}"
+      [[ "$prefix" =~ ^[0-9]+$ ]] && (( 10#$prefix >= 0 && 10#$prefix <= 126 ))
+    elif [[ "$range" == *-* ]]; then
+      local start="${range%%-*}"
+      local stop="${range#*-}"
+      [[ -n "$start" && -n "$stop" ]]
+    else
+      return 1
+    fi
   elif [[ "$range" == */* ]]; then
     local ip="${range%%/*}"
     local prefix="${range#*/}"
     is_valid_ipv4 "$ip" || return 1
-    [[ "$prefix" =~ ^[0-9]+$ ]] && (( 10#$prefix >= 0 && 10#$prefix <= 32 ))
+    # Smallest IPv4 CIDR block with at least 3 IPs is /30 (4 IPs); /31 has 2 and /32 has 1.
+    [[ "$prefix" =~ ^[0-9]+$ ]] && (( 10#$prefix >= 0 && 10#$prefix <= 30 ))
   elif [[ "$range" == *-* ]]; then
     local start="${range%%-*}"
     local stop="${range#*-}"
-    is_valid_ipv4 "$start" && is_valid_ipv4 "$stop"
+    is_valid_ipv4 "$start" && is_valid_ipv4 "$stop" || return 1
+    local start_int stop_int
+    start_int=$(ipv4_to_int "$start")
+    stop_int=$(ipv4_to_int "$stop")
+    (( stop_int >= start_int && (stop_int - start_int + 1) >= 3 ))
   else
-    is_valid_ipv4 "$range"
+    return 1
+  fi
+}
+
+# Return 0 if an IPv4 address falls within a validated LoadBalancer IP range (CIDR or start-stop).
+lb_range_contains_ip() {
+  local range="$1"
+  local ip="$2"
+  is_valid_ipv4 "$ip" || return 1
+
+  local ip_int
+  ip_int=$(ipv4_to_int "$ip")
+
+  if [[ "$range" == *:* ]]; then
+    return 1
+  elif [[ "$range" == */* ]]; then
+    local net_ip="${range%%/*}"
+    local prefix="${range#*/}"
+    local net_ip_int mask net_start net_end
+    net_ip_int=$(ipv4_to_int "$net_ip")
+    mask=$(( (0xFFFFFFFF << (32 - 10#$prefix)) & 0xFFFFFFFF ))
+    net_start=$(( net_ip_int & mask ))
+    net_end=$(( net_start | (0xFFFFFFFF ^ mask) ))
+    (( ip_int >= net_start && ip_int <= net_end ))
+  elif [[ "$range" == *-* ]]; then
+    local start_int stop_int
+    start_int=$(ipv4_to_int "${range%%-*}")
+    stop_int=$(ipv4_to_int "${range#*-}")
+    (( ip_int >= start_int && ip_int <= stop_int ))
+  else
+    return 1
   fi
 }
 
@@ -264,40 +370,71 @@ configure_cilium_lb_pool() {
     return 0
   fi
 
+  if [[ -z "$k3s_node_ip" ]]; then
+    k3s_node_ip="$(detect_primary_ipv4)"
+  fi
+
   if [[ -z "$CITADEL_LB_IP_RANGE" ]]; then
+    local inferred_range=""
+    if [[ -n "$k3s_node_ip" ]]; then
+      inferred_range="$(infer_lb_ip_range "$k3s_node_ip" || true)"
+    fi
+
     if [[ "$CITADEL_ASSUME_YES" != "true" ]] && [[ -r /dev/tty || -t 0 ]]; then
       if [[ -n "$k3s_node_ip" ]]; then
-        log "Node primary IPv4 is ${k3s_node_ip}. Choose an unused IP range on the same L2 subnet for LoadBalancer services."
+        log "Node primary IPv4 is ${k3s_node_ip}. Choose an unused IP range on the same L2 subnet for LoadBalancer services (minimum 3 IPs; smallest CIDR is /30)."
       else
-        log "No Cilium LoadBalancer IP pool found. Choose an unused IP range on your cluster's L2 subnet for LoadBalancer services."
+        log "No Cilium LoadBalancer IP pool found. Choose an unused IP range on your cluster's L2 subnet for LoadBalancer services (minimum 3 IPs; smallest CIDR is /30)."
+      fi
+      local prompt_text="[citadel-install] Enter LoadBalancer IP range (min 3 IPs, e.g. 10.210.14.230-10.210.14.240 or 10.210.14.248/30)"
+      if [[ -n "$inferred_range" ]]; then
+        prompt_text="${prompt_text} [${inferred_range}]: "
+      else
+        prompt_text="${prompt_text}: "
       fi
       while true; do
         local input_range=""
         if [[ -r /dev/tty ]]; then
-          read -r -p "[citadel-install] Enter LoadBalancer IP range (e.g. 10.210.14.230-10.210.14.240 or 10.210.14.224/28, leave blank to skip): " input_range </dev/tty
+          read -r -p "$prompt_text" input_range </dev/tty
         else
-          read -r -p "[citadel-install] Enter LoadBalancer IP range (e.g. 10.210.14.230-10.210.14.240 or 10.210.14.224/28, leave blank to skip): " input_range
+          read -r -p "$prompt_text" input_range
         fi
         input_range="${input_range//[[:space:]]/}"
         if [[ -z "$input_range" ]]; then
-          break
+          if [[ -n "$inferred_range" ]]; then
+            input_range="$inferred_range"
+          else
+            warn "LoadBalancer IP range is required and cannot be skipped."
+            continue
+          fi
         fi
         if validate_lb_ip_range "$input_range"; then
+          if [[ -n "$k3s_node_ip" ]] && lb_range_contains_ip "$input_range" "$k3s_node_ip"; then
+            warn "IP range '${input_range}' overlaps with host IP '${k3s_node_ip}'. Please choose an unused range."
+            continue
+          fi
           CITADEL_LB_IP_RANGE="$input_range"
           break
         fi
-        warn "Invalid IP range '${input_range}'. Expected 'start-stop' (e.g. 10.0.0.230-10.0.0.240) or CIDR (e.g. 10.0.0.224/28)."
+        warn "Invalid IP range '${input_range}'. Expected 'start-stop' or CIDR with at least 3 IPs (smallest CIDR is /30, e.g. 10.0.0.248/30 or 10.0.0.230-10.0.0.232)."
       done
+    elif [[ "$CITADEL_ASSUME_YES" == "true" && -n "$inferred_range" ]]; then
+      CITADEL_LB_IP_RANGE="$inferred_range"
+      log "Using inferred LoadBalancer IP range '${CITADEL_LB_IP_RANGE}' (--yes)."
+    elif [[ "$CITADEL_ASSUME_YES" == "true" ]]; then
+      err "Unable to infer a LoadBalancer IP range from host IP. Pass --lb-ip-range <range> (minimum 3 IPs, smallest CIDR is /30)."
+    else
+      err "LoadBalancer IP range is required and cannot be skipped in non-interactive mode. Pass --lb-ip-range <range> (minimum 3 IPs, smallest CIDR is /30) or --yes to use inferred range."
     fi
   else
     CITADEL_LB_IP_RANGE="${CITADEL_LB_IP_RANGE//[[:space:]]/}"
-    validate_lb_ip_range "$CITADEL_LB_IP_RANGE" || err "Invalid --lb-ip-range '${CITADEL_LB_IP_RANGE}'. Expected 'start-stop' (e.g. 10.0.0.230-10.0.0.240) or CIDR (e.g. 10.0.0.224/28)."
+    validate_lb_ip_range "$CITADEL_LB_IP_RANGE" || err "Invalid --lb-ip-range '${CITADEL_LB_IP_RANGE}'. Expected 'start-stop' or CIDR with at least 3 IPs (smallest CIDR is /30, e.g. 10.0.0.248/30 or 10.0.0.230-10.0.0.232)."
+    if [[ -n "$k3s_node_ip" ]] && lb_range_contains_ip "$CITADEL_LB_IP_RANGE" "$k3s_node_ip"; then
+      err "Invalid --lb-ip-range '${CITADEL_LB_IP_RANGE}': range overlaps with host IP '${k3s_node_ip}'."
+    fi
   fi
 
-  if [[ -z "$CITADEL_LB_IP_RANGE" ]]; then
-    log "Skipping Cilium LoadBalancer IP pool configuration (no IP range provided)."
-    return 0
-  fi
+  [[ -n "$CITADEL_LB_IP_RANGE" ]] || err "LoadBalancer IP range is required and cannot be skipped."
 
   local block_yaml=""
   if [[ "$CITADEL_LB_IP_RANGE" == */* ]]; then
