@@ -39,7 +39,7 @@ from .model import PgSqlPlatform, PgSqlPlatformState
 def build_promote_dr_state(
     *,
     source_id: int | None = None,
-    replication_mode: str = "object_store",
+    replication_mode: str = "streaming",
     replica_source_port: int = 5432,
     run_id: int | None = None,
     initial_message: str = "Waiting to start",
@@ -341,8 +341,8 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
                 "label": "Replication Mode",
                 "type": "select",
                 "options": [
-                    {"label": "Object Store (S3 / Barman WAL)", "value": "object_store"},
                     {"label": "Direct Streaming (pg_basebackup / Cilium)", "value": "streaming"},
+                    {"label": "Object Store (S3 / Barman WAL)", "value": "object_store"},
                     {"label": "Hybrid (Streaming + S3 WAL Fallback)", "value": "hybrid"},
                 ],
                 "fieldset": "replication",
@@ -359,6 +359,51 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
                 "fieldset": "replication",
             },
         }
+
+    async def _validate_replica_backup_requirement(
+        self,
+        *,
+        is_replica: bool,
+        replica_source_id: int | None,
+        replication_mode: str | None,
+    ) -> None:
+        """Reject object-store-based replication when the source primary has no backup configured."""
+        if not is_replica or not replica_source_id:
+            return
+        if replication_mode not in ("object_store", "hybrid"):
+            return
+        source_model = await self.session.get(PgSqlPlatform, replica_source_id)
+        if source_model is not None and not source_model.backup_destination:
+            raise FieldValidationError(
+                field_location=["replication_mode"],
+                message=(
+                    f"Source cluster '{source_model.name}' does not have an S3 backup "
+                    f"destination configured for {replication_mode} replication."
+                ),
+            )
+
+    async def validate_data(
+        self, data: Any, mode: Optional[VALIDATION_MODE] = None
+    ) -> Any:
+        """Validate PostgreSQL cluster configuration including DR replica backup requirements."""
+        data = await super().validate_data(data, mode)
+        await self._validate_replica_backup_requirement(
+            is_replica=bool(getattr(data, "is_replica", False)),
+            replica_source_id=getattr(data, "replica_source_id", None),
+            replication_mode=getattr(data, "replication_mode", "streaming"),
+        )
+        return data
+
+    async def update(self, model_id: int, data: Any) -> PgSqlPlatform:
+        """Update a PostgreSQL cluster while enforcing DR replica backup requirements."""
+        model = await self.get(model_id)
+        update_data = data.model_dump(exclude_unset=True)
+        await self._validate_replica_backup_requirement(
+            is_replica=bool(update_data.get("is_replica", model.is_replica)),
+            replica_source_id=update_data.get("replica_source_id", model.replica_source_id),
+            replication_mode=update_data.get("replication_mode", model.replication_mode),
+        )
+        return await super().update(model_id, data)
 
     async def template_vars(self, model: PgSqlPlatform) -> dict:
         vars = model.model_dump()
@@ -923,7 +968,7 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
         target_name: str,
         target_title: str | None = None,
         target_project_id: int | None = None,
-        replication_mode: str = "object_store",
+        replication_mode: str = "streaming",
         replica_source_host: str | None = None,
         replica_source_port: int = 5432,
         instances: int | None = None,

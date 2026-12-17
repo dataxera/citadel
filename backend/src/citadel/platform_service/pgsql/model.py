@@ -60,7 +60,7 @@ class PgSqlPlatform(PlatformBase, PlatformPlacementMixin, table=True):
     replica_source_id: Optional[int] = Field(
         default=None, foreign_key="dxc_pgsql_platform.id"
     )
-    replication_mode: str = Field(default="object_store")
+    replication_mode: str = Field(default="streaming")
     replica_source_host: Optional[str] = Field(default=None)
     replica_source_port: int = Field(default=5432)
     promoted_from_id: Optional[int] = Field(default=None)

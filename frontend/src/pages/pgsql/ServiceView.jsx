@@ -43,7 +43,7 @@ const ServiceView = ({
         target_name: '',
         target_title: '',
         target_project_id: '',
-        replication_mode: 'object_store',
+        replication_mode: 'streaming',
         replica_source_host: '',
         replica_source_port: 5432,
         instances: 3,
@@ -200,7 +200,7 @@ const ServiceView = ({
             target_name: `${selectedPlatform.name}-dr`.slice(0, 32),
             target_title: `${selectedPlatform.title || selectedPlatform.name} (DR Replica)`,
             target_project_id: selectedPlatform.project_id || '',
-            replication_mode: selectedPlatform.backup_destination ? 'object_store' : 'streaming',
+            replication_mode: 'streaming',
             replica_source_host: '',
             replica_source_port: 5432,
             instances: selectedPlatform.instances || 3,
@@ -213,6 +213,15 @@ const ServiceView = ({
     const handleCreateReplicaSubmit = async (e) => {
         e.preventDefault();
         if (!selectedPlatformId) return;
+        if (
+            !selectedPlatform?.backup_destination &&
+            (replicaForm.replication_mode === 'object_store' || replicaForm.replication_mode === 'hybrid')
+        ) {
+            showError(
+                `Source cluster '${selectedPlatform?.name}' does not have an S3 backup destination configured for ${replicaForm.replication_mode} replication.`
+            );
+            return;
+        }
         setIsCreatingReplica(true);
         try {
             const payload = {
@@ -275,7 +284,7 @@ const ServiceView = ({
         streaming: 'Streaming',
         hybrid: 'Hybrid (Object Store + Streaming)',
     };
-    const replicationMode = selectedPlatform?.replication_mode || 'object_store';
+    const replicationMode = selectedPlatform?.replication_mode || 'streaming';
     const replicationModeLabel = replicationModeLabels[replicationMode] || replicationMode;
 
     const replicaHeaderBadges = isReplica ? (
@@ -434,7 +443,7 @@ const ServiceView = ({
                                     Disaster Recovery Replica (Read-Only)
                                 </div>
                                 <div className="text-xs text-amber-700 dark:text-slate-400 mt-0.5">
-                                    Replication Mode: <span className="font-mono text-amber-950 dark:text-slate-200">{selectedPlatform?.replication_mode || 'object_store'}</span>
+                                    Replication Mode: <span className="font-mono text-amber-950 dark:text-slate-200">{selectedPlatform?.replication_mode || 'streaming'}</span>
                                 </div>
                             </div>
                         </div>
@@ -610,10 +619,19 @@ const ServiceView = ({
                         onChange={(e) => setReplicaForm((f) => ({ ...f, replication_mode: e.target.value }))}
                         className="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100"
                     >
-                        <option value="object_store">Object Store (S3 / Barman WAL)</option>
                         <option value="streaming">Direct Streaming (pg_basebackup / Cilium)</option>
-                        <option value="hybrid">Hybrid (Streaming + S3 WAL Fallback)</option>
+                        <option value="object_store" disabled={!selectedPlatform?.backup_destination}>
+                            Object Store (S3 / Barman WAL){!selectedPlatform?.backup_destination ? ' — Requires Backup' : ''}
+                        </option>
+                        <option value="hybrid" disabled={!selectedPlatform?.backup_destination}>
+                            Hybrid (Streaming + S3 WAL Fallback){!selectedPlatform?.backup_destination ? ' — Requires Backup' : ''}
+                        </option>
                     </select>
+                    {!selectedPlatform?.backup_destination && (
+                        <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-1">
+                            Object Store and Hybrid replication are disabled because this cluster has no S3 backup destination configured.
+                        </p>
+                    )}
                 </div>
                 {(replicaForm.replication_mode === 'streaming' || replicaForm.replication_mode === 'hybrid') && (
                     <div className="grid grid-cols-3 gap-3">

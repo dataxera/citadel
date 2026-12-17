@@ -25,7 +25,7 @@ spec:
         {% if is_replica %}
         mode: replica
         replica:
-          replicationMode: {{ replication_mode | default('object_store') }}
+          replicationMode: {{ replication_mode | default('streaming') }}
           clusterName: {{ replica_source_cluster }}
           {% if replica_source_host %}
           sourceHost: "{{ replica_source_host }}"

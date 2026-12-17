@@ -163,7 +163,7 @@ const DisasterRecoveryTab = ({
                         </h3>
                         <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
                             {isReplica
-                                ? `This cluster is a read-only DR replica replicating via ${selectedPlatform?.replication_mode || 'object_store'}.`
+                                ? `This cluster is a read-only DR replica replicating via ${selectedPlatform?.replication_mode || 'streaming'}.`
                                 : isPromoted
                                 ? 'This cluster was promoted from a DR replica to a standalone primary.'
                                 : 'Deploy a separate DR replica in the same or another Kubernetes cluster (over S3 Object Store or Cilium ClusterMesh).'}

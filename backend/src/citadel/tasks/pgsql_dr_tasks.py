@@ -53,7 +53,7 @@ def _make_background_request() -> Request:
 def _build_promote_dr_state(
     *,
     source_id: int | None = None,
-    replication_mode: str = "object_store",
+    replication_mode: str = "streaming",
     replica_source_port: int = 5432,
     run_id: int | None = None,
 ) -> dict[str, Any]:
@@ -494,7 +494,7 @@ async def _step_reconfigure_source_as_replica(
 
         source_model.is_replica = True
         source_model.replica_source_id = model.id
-        source_model.replication_mode = ctx.get("replication_mode") or "object_store"
+        source_model.replication_mode = ctx.get("replication_mode") or "streaming"
         source_model.replica_source_port = int(ctx.get("replica_source_port") or 5432)
         source_model.replica_source_host = replica_host
         source_model.enable_backup = False

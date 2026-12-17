@@ -36,7 +36,7 @@ class CreateReplicaPayload(BaseModel):
     target_name: str
     target_title: Optional[str] = None
     target_project_id: Optional[int] = None
-    replication_mode: str = "object_store"
+    replication_mode: str = "streaming"
     replica_source_host: Optional[str] = None
     replica_source_port: int = 5432
     instances: Optional[int] = None

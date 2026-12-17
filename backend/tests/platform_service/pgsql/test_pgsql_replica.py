@@ -128,6 +128,7 @@ def test_pgsql_replica_form_metadata(client: TestClient):
     assert widgets["replica_source_id"]["type"] == "relationship"
     assert widgets["replica_source_id"]["endpoint"] == "/api/v1/platform/pgsql"
     assert widgets["replication_mode"]["type"] == "select"
+    assert widgets["replication_mode"]["options"][0]["value"] == "streaming"
 
 
 @pytest.mark.asyncio
@@ -747,3 +748,137 @@ def test_background_task_runs_endpoint(client: TestClient):
     assert data[0]["id"] == 1
     assert data[0]["task_type"] == "pgsql_failover"
     mock_list.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_streaming_is_default_replication_mode():
+    """Verify streaming is the default DR replication mode across model, payload, service, and template."""
+    import os
+    from citadel.platform_service.pgsql import service as pgsql_service_mod
+    from citadel.platform_service.pgsql.service import build_promote_dr_state
+    from citadel.platform_service.pgsql.views import CreateReplicaPayload
+
+    # 1. Model default
+    default_model = PgSqlPlatform(
+        name="pg-dr-default",
+        project_id=2,
+        is_replica=True,
+        replica_source_id=10,
+    )
+    assert default_model.replication_mode == "streaming"
+
+    # 2. View payload default
+    payload = CreateReplicaPayload(target_name="pg-dr-default")
+    assert payload.replication_mode == "streaming"
+
+    # 3. Promote DR state builder default
+    dr_state = build_promote_dr_state(source_id=10)
+    assert dr_state["context"]["replication_mode"] == "streaming"
+
+    # 4. Service create_replica default
+    svc = _make_service()
+    primary = PgSqlPlatform(id=1, name="pg-primary", title="Primary PG", project_id=10)
+    svc.create = AsyncMock(side_effect=lambda m: m)
+    svc.deploy = AsyncMock()
+    created = await svc.create_replica(primary, target_name="pg-dr-default", deploy=False)
+    assert created.replication_mode == "streaming"
+
+    # 5. Template default when replication_mode is omitted
+    tmpl_dir = os.path.join(os.path.dirname(pgsql_service_mod.__file__), "templates")
+    env = Environment(loader=FileSystemLoader(tmpl_dir))
+    env.filters["k8s_resource"] = lambda v, u="": f"{v}{u}"
+    cluster_yaml = env.get_template("10-cluster.yml.j2").render(
+        name="pg-dr-default",
+        namespace="dr-ns",
+        project_name="dr-proj",
+        chart_repo="ghcr.io/dataxera/citadel/charts",
+        chart_name="pgsql",
+        chart_version="0.1.0",
+        instances=3,
+        image_name="ghcr.io/dataxera/citadel/pgsql:18-rev.1",
+        pgbouncer_image="ghcr.io/cloudnative-pg/pgbouncer:1.25.1",
+        storage_size="10Gi",
+        cpu_request=0.5,
+        cpu_limit=1.0,
+        mem_request=2.0,
+        mem_limit=2.0,
+        pg_shared_buffers="512MB",
+        pg_effective_cache_size="1536MB",
+        pg_work_mem="8MB",
+        pg_maintenance_work_mem="128MB",
+        pg_max_connections=100,
+        pgbouncer_pool_mode="transaction",
+        pgbouncer_pool_size=50,
+        enable_loadbalancer=True,
+        is_replica=True,
+        replica_source_cluster="pg-primary",
+        enable_backup=False,
+    )
+    assert "replicationMode: streaming" in cluster_yaml
+
+
+@pytest.mark.asyncio
+async def test_reject_object_store_replication_without_backup():
+    """Reject object_store and hybrid replication when source cluster has no backup configured."""
+    from citadel.fw.exc import FieldValidationError
+
+    svc = _make_service()
+    source_no_backup = PgSqlPlatform(
+        id=10,
+        name="pg-primary-no-bak",
+        title="Primary No Backup",
+        project_id=2,
+        backup_destination=None,
+    )
+    svc.session.get = AsyncMock(return_value=source_no_backup)
+
+    # 1. create_replica rejects object_store and hybrid without backup_destination
+    for mode in ("object_store", "hybrid"):
+        with pytest.raises(ValueError, match="backup destination"):
+            await svc.create_replica(
+                source_no_backup,
+                target_name="pg-dr-fail",
+                replication_mode=mode,
+                deploy=False,
+            )
+
+    # 2. validate_data (used by standard create) rejects object_store and hybrid without backup_destination
+    with patch("citadel.platform_service.base.PlatformService.validate_data", new=AsyncMock(side_effect=lambda d, mode=None: d)):
+        for mode in ("object_store", "hybrid"):
+            replica_data = PgSqlPlatform(
+                name="pg-dr-fail",
+                project_id=2,
+                is_replica=True,
+                replica_source_id=10,
+                replication_mode=mode,
+            )
+            with pytest.raises(FieldValidationError) as exc_info:
+                await svc.validate_data(replica_data, mode="create")
+            assert exc_info.value.status_code == 422
+
+        # streaming succeeds without backup_destination
+        streaming_data = PgSqlPlatform(
+            name="pg-dr-stream",
+            project_id=2,
+            is_replica=True,
+            replica_source_id=10,
+            replication_mode="streaming",
+        )
+        validated = await svc.validate_data(streaming_data, mode="create")
+        assert validated.replication_mode == "streaming"
+
+    # 3. update rejects switching an existing replica to object_store or hybrid without backup_destination
+    existing_replica = PgSqlPlatform(
+        id=20,
+        name="pg-dr-stream",
+        project_id=2,
+        is_replica=True,
+        replica_source_id=10,
+        replication_mode="streaming",
+    )
+    svc.get = AsyncMock(return_value=existing_replica)
+    update_payload = PgSqlPlatform.model_construct(replication_mode="object_store")
+    update_payload.__pydantic_fields_set__ = {"replication_mode"}
+    with pytest.raises(FieldValidationError) as exc_info:
+        await svc.update(20, update_payload)
+    assert exc_info.value.status_code == 422

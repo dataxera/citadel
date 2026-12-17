@@ -35,7 +35,7 @@ recovery:
   pitrTarget: {}
 
 replica:
-  replicationMode: object_store
+  replicationMode: streaming
   clusterName: ""
   sourceHost: ""
   sourcePort: "5432"
