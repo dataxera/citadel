@@ -19,6 +19,7 @@ const ServiceDetailHeader = ({
     iconClassName = 'text-blue-400',
     title,
     status,
+    titleBadges,
     instanceName,
     projectLabel,
     metaContent,
@@ -55,6 +56,7 @@ const ServiceDetailHeader = ({
                             {title}
                         </h2>
                         {status && <ServiceStatusBadge status={status} />}
+                        {titleBadges}
                     </div>
                     <div className="flex flex-wrap items-center gap-2.5 mt-1.5">
                         {instanceName && (

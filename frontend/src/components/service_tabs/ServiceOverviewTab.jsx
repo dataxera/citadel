@@ -182,6 +182,7 @@ const ServiceOverviewTab = ({
     notDeployedTitle = 'Cluster Not Deployed',
     notDeployedDescription = 'Deploy the service to view pods, port health, resource usage, and alerts.',
     deployButtonText = 'DEPLOY CLUSTER',
+    headerContent = null,
 }) => {
     const [overview, setOverview] = useState(null);
     const [loading, setLoading] = useState(false);
@@ -219,6 +220,7 @@ const ServiceOverviewTab = ({
     if (!isActive) {
         return (
             <div className="dxc-overview-tab space-y-6 animate-in fade-in duration-500">
+                {headerContent}
                 <PageLayout.EmptyState
                     icon={<Zap size={40} />}
                     title={notDeployedTitle}
@@ -243,9 +245,12 @@ const ServiceOverviewTab = ({
 
     if (loading && !overview) {
         return (
-            <div className="dxc-overview-tab flex items-center justify-center py-16 text-slate-400 gap-2">
-                <Loader2 size={20} className="animate-spin text-blue-500" />
-                <span>Loading service overview...</span>
+            <div className="dxc-overview-tab space-y-6 animate-in fade-in duration-500">
+                {headerContent}
+                <div className="flex items-center justify-center py-16 text-slate-400 gap-2">
+                    <Loader2 size={20} className="animate-spin text-blue-500" />
+                    <span>Loading service overview...</span>
+                </div>
             </div>
         );
     }
@@ -260,6 +265,7 @@ const ServiceOverviewTab = ({
 
     return (
         <div className="dxc-overview-tab space-y-6 animate-in fade-in duration-500">
+            {headerContent}
             {isDecommissioning && (
                 <div className="dxc-decommissioning-banner flex items-center gap-3 p-4 rounded-2xl border border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200">
                     <Loader2 size={18} className="animate-spin text-amber-500 shrink-0" />

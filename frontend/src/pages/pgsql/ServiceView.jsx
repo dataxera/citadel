@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Database, ShieldAlert, ArrowUpRight } from 'lucide-react';
+import { Database, ShieldAlert, ArrowUpRight, GitFork, ArrowRightLeft, ExternalLink } from 'lucide-react';
 import { useNotification } from '../../providers/NotificationProvider';
 import PlatformServiceView from '../../components/PlatformServiceView';
 import Modal from '../../components/Modal';
@@ -255,6 +255,159 @@ const ServiceView = ({
         }
     };
 
+    const isReplica = Boolean(selectedPlatform?.is_replica);
+    const replicaSourceId = selectedPlatform?.replica_source_id;
+    const replicaSourceCluster = isReplica && replicaSourceId
+        ? (pgsql?.platforms || []).find((p) => String(p.id) === String(replicaSourceId))
+        : null;
+    const replicaSourceProject = replicaSourceCluster
+        ? (projects || []).find((proj) => String(proj.id) === String(replicaSourceCluster.project_id))
+        : null;
+    const replicaSourceDisplay = replicaSourceCluster
+        ? (replicaSourceCluster.title || replicaSourceCluster.name)
+        : replicaSourceId
+            ? `Cluster #${replicaSourceId}`
+            : selectedPlatform?.replica_source_host
+                ? `${selectedPlatform.replica_source_host}:${selectedPlatform.replica_source_port || 5432}`
+                : null;
+    const replicationModeLabels = {
+        object_store: 'Object Store (S3 / Barman WAL)',
+        streaming: 'Streaming',
+        hybrid: 'Hybrid (Object Store + Streaming)',
+    };
+    const replicationMode = selectedPlatform?.replication_mode || 'object_store';
+    const replicationModeLabel = replicationModeLabels[replicationMode] || replicationMode;
+
+    const replicaHeaderBadges = isReplica ? (
+        <span
+            id="pgsql-header-replica-badge"
+            className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 shrink-0"
+            title="This PostgreSQL cluster is a read-only Disaster Recovery (DR) replica"
+        >
+            <GitFork size={12} />
+            <span>DR Replica</span>
+        </span>
+    ) : null;
+
+    const replicaHeaderMeta = isReplica && replicaSourceDisplay ? (
+        replicaSourceId ? (
+            <button
+                id="pgsql-header-replicating-source-btn"
+                type="button"
+                onClick={() => navigate(`/platform/pgsql/${replicaSourceId}`)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/25 transition-colors cursor-pointer shrink-0"
+                title={`Replicating from ${replicaSourceDisplay}${replicaSourceCluster?.name ? ` (${replicaSourceCluster.name})` : ''} — click to open source cluster`}
+            >
+                <ArrowRightLeft size={12} />
+                <span>
+                    Replicating:{' '}
+                    <span className="font-bold">{replicaSourceDisplay}</span>
+                    {replicaSourceCluster?.name && replicaSourceCluster?.title && replicaSourceCluster.title !== replicaSourceCluster.name && (
+                        <span className="font-mono opacity-80 ml-1">({replicaSourceCluster.name})</span>
+                    )}
+                </span>
+                <ExternalLink size={11} className="opacity-70" />
+            </button>
+        ) : (
+            <span
+                id="pgsql-header-replicating-source"
+                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/25 shrink-0"
+            >
+                <ArrowRightLeft size={12} />
+                <span>
+                    Replicating: <span className="font-mono font-bold">{replicaSourceDisplay}</span>
+                </span>
+            </span>
+        )
+    ) : null;
+
+    const replicaOverviewBanner = isReplica ? (
+        <div
+            id="pgsql-overview-replica-banner"
+            className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+        >
+            <div className="flex items-start gap-3.5 min-w-0">
+                <div className="p-2.5 rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-400 shrink-0">
+                    <GitFork size={20} />
+                </div>
+                <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <h4 className="text-sm font-bold uppercase tracking-wide text-amber-800 dark:text-amber-300">
+                            Disaster Recovery Replica (Read-Only)
+                        </h4>
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                            {replicationModeLabel}
+                        </span>
+                    </div>
+                    <div className="text-sm text-amber-900/90 dark:text-amber-100/90 flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <span>Replicating source instance:</span>
+                        {replicaSourceDisplay ? (
+                            replicaSourceId ? (
+                                <button
+                                    id="pgsql-overview-replicating-source-btn"
+                                    type="button"
+                                    onClick={() => navigate(`/platform/pgsql/${replicaSourceId}`)}
+                                    className="inline-flex items-center gap-1.5 font-bold text-amber-950 dark:text-white underline decoration-amber-500/60 hover:decoration-amber-400 underline-offset-2 cursor-pointer"
+                                >
+                                    <span>{replicaSourceDisplay}</span>
+                                    {replicaSourceCluster?.name && (
+                                        <span className="font-mono text-xs font-semibold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-800 dark:text-amber-200 no-underline">
+                                            {replicaSourceCluster.name}
+                                        </span>
+                                    )}
+                                    {replicaSourceProject && (
+                                        <span className="text-xs font-medium text-amber-700 dark:text-amber-300 no-underline">
+                                            ({replicaSourceProject.title || replicaSourceProject.name})
+                                        </span>
+                                    )}
+                                    <ExternalLink size={13} className="shrink-0 opacity-75" />
+                                </button>
+                            ) : (
+                                <span className="font-mono font-bold text-amber-950 dark:text-white">
+                                    {replicaSourceDisplay}
+                                </span>
+                            )
+                        ) : (
+                            <span className="italic text-amber-700 dark:text-amber-300">Unknown source instance</span>
+                        )}
+                    </div>
+                    {selectedPlatform?.replica_source_host && (
+                        <div className="text-xs text-amber-800/80 dark:text-slate-300">
+                            Source Host:{' '}
+                            <span className="font-mono">
+                                {selectedPlatform.replica_source_host}:{selectedPlatform.replica_source_port || 5432}
+                            </span>
+                        </div>
+                    )}
+                </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {replicaSourceId && (
+                    <button
+                        id="pgsql-overview-view-source-btn"
+                        type="button"
+                        onClick={() => navigate(`/platform/pgsql/${replicaSourceId}`)}
+                        className="px-3.5 py-2 rounded-xl bg-white/70 hover:bg-white dark:bg-slate-900/60 dark:hover:bg-slate-900 border border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                        <span>View Source Instance</span>
+                        <ExternalLink size={13} />
+                    </button>
+                )}
+                {platformState?.active && (
+                    <button
+                        id="pgsql-overview-promote-btn"
+                        type="button"
+                        onClick={() => setPromoteModalOpen(true)}
+                        className="px-3.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-800 dark:text-amber-300 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                        <ArrowUpRight size={14} />
+                        <span>Promote to Primary</span>
+                    </button>
+                )}
+            </div>
+        </div>
+    ) : null;
+
     const renderConnectTab = () => {
         const lbIps = platformState?.extra_data?.load_balancer_ips || [];
         const isLbEnabled = selectedPlatform?.enable_loadbalancer || lbIps.length > 0;
@@ -364,6 +517,9 @@ const ServiceView = ({
             iconClassName="text-blue-400"
             entityPath="/platform/pgsql"
             fetchPlatforms={fetchPlatforms}
+            headerBadges={replicaHeaderBadges}
+            headerMetaContent={replicaHeaderMeta}
+            overviewHeaderContent={replicaOverviewBanner}
             renderConnectTab={renderConnectTab}
             extraTabs={[
                 {

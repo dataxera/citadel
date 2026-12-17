@@ -56,6 +56,9 @@ const PlatformServiceView = ({
     notDeployedDescription = "Deploy the cluster to see connection details and access endpoints.",
     deployButtonText = "DEPLOY CLUSTER",
     extraTabs = [],
+    headerBadges = null,
+    headerMetaContent = null,
+    overviewHeaderContent = null,
 }) => {
     const outletContext = useOutletContext() || {};
     const projects = projectsProp ?? outletContext.projects ?? [];
@@ -164,6 +167,7 @@ const PlatformServiceView = ({
                 iconClassName={iconClassName}
                 title={selectedPlatform.title}
                 status={platformState?.status || (platformState?.active ? 'active' : 'stopped')}
+                titleBadges={headerBadges}
                 instanceName={instanceName}
                 projectLabel={projectLabel}
                 onRefresh={onRefresh}
@@ -171,6 +175,7 @@ const PlatformServiceView = ({
                 onBack={onBack}
                 metaContent={
                     <>
+                        {headerMetaContent}
                         <span className="flex items-center gap-1.5 text-sm text-slate-500 font-mono shrink-0">
                             <Terminal size={14} /> {selectedPlatform.image}
                         </span>
@@ -336,6 +341,7 @@ const PlatformServiceView = ({
                                 notDeployedTitle={notDeployedTitle}
                                 notDeployedDescription={notDeployedDescription}
                                 deployButtonText={deployButtonText}
+                                headerContent={overviewHeaderContent}
                             />
                         ),
                     }] : []),
