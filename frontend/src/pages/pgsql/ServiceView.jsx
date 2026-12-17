@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Database, ShieldAlert, ArrowUpRight, GitFork, ArrowRightLeft, ExternalLink } from 'lucide-react';
+import { Database, ShieldAlert, ArrowUpRight, GitFork, ArrowRightLeft, ExternalLink, Briefcase } from 'lucide-react';
 import { useNotification } from '../../providers/NotificationProvider';
 import PlatformServiceView from '../../components/PlatformServiceView';
 import Modal from '../../components/Modal';
@@ -339,31 +339,38 @@ const ServiceView = ({
                             {replicationModeLabel}
                         </span>
                     </div>
-                    <div className="text-sm text-amber-900/90 dark:text-amber-100/90 flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <div className="text-sm text-amber-900/90 dark:text-amber-100/90 flex flex-wrap items-center gap-2">
                         <span>Replicating source instance:</span>
                         {replicaSourceDisplay ? (
                             replicaSourceId ? (
-                                <button
-                                    id="pgsql-overview-replicating-source-btn"
-                                    type="button"
-                                    onClick={() => navigate(`/platform/pgsql/${replicaSourceId}`)}
-                                    className="inline-flex items-center gap-1.5 font-bold text-amber-950 dark:text-white underline decoration-amber-500/60 hover:decoration-amber-400 underline-offset-2 cursor-pointer"
-                                >
-                                    <span>{replicaSourceDisplay}</span>
-                                    {replicaSourceCluster?.name && (
-                                        <span className="font-mono text-xs font-semibold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-800 dark:text-amber-200 no-underline">
-                                            {replicaSourceCluster.name}
-                                        </span>
-                                    )}
+                                <>
+                                    <button
+                                        id="pgsql-overview-replicating-source-btn"
+                                        type="button"
+                                        onClick={() => navigate(`/platform/pgsql/${replicaSourceId}`)}
+                                        className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-200 border border-amber-500/30 transition-colors cursor-pointer"
+                                        title={`Click to open ${replicaSourceDisplay}`}
+                                    >
+                                        <ArrowRightLeft size={12} className="shrink-0" />
+                                        <span className="font-bold">{replicaSourceDisplay}</span>
+                                        {replicaSourceCluster?.name && replicaSourceCluster?.title && replicaSourceCluster.title !== replicaSourceCluster.name && (
+                                            <span className="font-mono opacity-80">({replicaSourceCluster.name})</span>
+                                        )}
+                                        <ExternalLink size={11} className="shrink-0 opacity-70" />
+                                    </button>
                                     {replicaSourceProject && (
-                                        <span className="text-xs font-medium text-amber-700 dark:text-amber-300 no-underline">
-                                            ({replicaSourceProject.title || replicaSourceProject.name})
+                                        <span
+                                            className="dxc-project-pill inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-500/10 text-slate-700 dark:text-slate-300 border border-slate-500/20"
+                                            title={`Source Project: ${replicaSourceProject.title || replicaSourceProject.name}`}
+                                        >
+                                            <Briefcase size={12} />
+                                            <span>{replicaSourceProject.title || replicaSourceProject.name}</span>
                                         </span>
                                     )}
-                                    <ExternalLink size={13} className="shrink-0 opacity-75" />
-                                </button>
+                                </>
                             ) : (
-                                <span className="font-mono font-bold text-amber-950 dark:text-white">
+                                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold font-mono bg-amber-500/15 text-amber-800 dark:text-amber-200 border border-amber-500/30">
+                                    <ArrowRightLeft size={12} className="shrink-0" />
                                     {replicaSourceDisplay}
                                 </span>
                             )
