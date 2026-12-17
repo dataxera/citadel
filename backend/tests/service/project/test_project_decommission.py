@@ -117,7 +117,7 @@ async def test_decommission_project_deletes_integrations_in_reverse_order(
         res_mock = MagicMock()
         res_mock.namespaced = kind != "Namespace"
 
-        def _delete(name=None, namespace=None):
+        def _delete(name=None, namespace=None, **kwargs):
             deleted_resources.append((kind, name, namespace))
 
         res_mock.delete.side_effect = _delete

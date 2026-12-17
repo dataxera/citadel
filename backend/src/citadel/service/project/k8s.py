@@ -695,14 +695,37 @@ async def decommission_manifest_from_cluster(
                 if resource.namespaced and not target_namespace:
                     target_namespace = default_namespace
 
+                delete_opts = client.V1DeleteOptions(propagation_policy="Foreground")
                 if resource.namespaced:
-                    resource.delete(name=name, namespace=target_namespace)
+                    resource.delete(
+                        name=name, namespace=target_namespace, body=delete_opts
+                    )
                 else:
-                    resource.delete(name=name)
+                    resource.delete(name=name, body=delete_opts)
                 logger.info(
                     f"Deleted {kind} {name}"
                     + (f" in namespace {target_namespace}" if target_namespace else "")
                 )
+                if kind == "Certificate" and str(api_version).startswith(
+                    "cert-manager.io/"
+                ):
+                    secret_name = (doc.get("spec") or {}).get("secretName")
+                    if secret_name:
+                        try:
+                            secret_res = dynamic_client.resources.get(
+                                api_version="v1", kind="Secret"
+                            )
+                            secret_res.delete(
+                                name=secret_name,
+                                namespace=target_namespace or default_namespace,
+                                body=delete_opts,
+                            )
+                            logger.info(
+                                f"Deleted Certificate TLS Secret {secret_name} in namespace {target_namespace or default_namespace}"
+                            )
+                        except ApiException as sec_err:
+                            if sec_err.status != 404:
+                                raise
                 if kind == "AppProject":
                     # Clear finalizers if AppProject remains stuck in Terminating
                     try:

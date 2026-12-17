@@ -106,6 +106,10 @@ def test_platform_service_decommission(client: TestClient, test_project):
                 mock_dynamic_client.resources.get.assert_called_with(
                     api_version="v1", kind="Service"
                 )
+                from kubernetes import client as k8s_client
+
                 mock_resource.delete.assert_called_once_with(
-                    name="test-svc-decomm", namespace="default"
+                    name="test-svc-decomm",
+                    namespace="default",
+                    body=k8s_client.V1DeleteOptions(propagation_policy="Foreground"),
                 )

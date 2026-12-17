@@ -1030,6 +1030,83 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
         state.last_heartbeat = ts_now()
         await self.session.flush()
 
+    @staticmethod
+    def _cleanup_orphaned_argocd_resources(
+        k8s_client: client.ApiClient,
+        model: T,
+        spec: ServiceOverviewSpec,
+        default_namespace: str,
+        remaining: list[str],
+        seen: set[str],
+    ) -> None:
+        """Detect and Foreground-delete orphaned Kubernetes resources after ArgoCD Application removal."""
+        apps_v1 = client.AppsV1Api(k8s_client)
+        batch_v1 = client.BatchV1Api(k8s_client)
+        core_v1 = client.CoreV1Api(k8s_client)
+        policy_v1 = client.PolicyV1Api(k8s_client)
+
+        selectors = list(
+            dict.fromkeys(
+                [
+                    f"app.kubernetes.io/instance={model.name}",
+                    f"argocd.argoproj.io/instance={model.name}",
+                    *(spec.pod_label_selectors or []),
+                    *(spec.service_label_selectors or []),
+                ]
+            )
+        )
+        delete_opts = client.V1DeleteOptions(propagation_policy="Foreground")
+
+        resource_checks = [
+            ("Deployment", apps_v1.list_namespaced_deployment, apps_v1.delete_namespaced_deployment),
+            ("StatefulSet", apps_v1.list_namespaced_stateful_set, apps_v1.delete_namespaced_stateful_set),
+            ("ReplicaSet", apps_v1.list_namespaced_replica_set, apps_v1.delete_namespaced_replica_set),
+            ("DaemonSet", apps_v1.list_namespaced_daemon_set, apps_v1.delete_namespaced_daemon_set),
+            ("Job", batch_v1.list_namespaced_job, batch_v1.delete_namespaced_job),
+            ("Service", core_v1.list_namespaced_service, core_v1.delete_namespaced_service),
+            ("ConfigMap", core_v1.list_namespaced_config_map, core_v1.delete_namespaced_config_map),
+            ("ServiceAccount", core_v1.list_namespaced_service_account, core_v1.delete_namespaced_service_account),
+            (
+                "PodDisruptionBudget",
+                policy_v1.list_namespaced_pod_disruption_budget,
+                policy_v1.delete_namespaced_pod_disruption_budget,
+            ),
+        ]
+
+        for kind, list_fn, delete_fn in resource_checks:
+            for selector in selectors:
+                try:
+                    resp = list_fn(namespace=default_namespace, label_selector=selector)
+                except kubernetes.client.exceptions.ApiException as e:
+                    if e.status in (403, 404):
+                        continue
+                    raise
+                for item in getattr(resp, "items", None) or []:
+                    meta = getattr(item, "metadata", None)
+                    res_name = getattr(meta, "name", None)
+                    if not res_name:
+                        continue
+                    key = f"{kind}/{res_name}"
+                    is_new = key not in seen
+                    if is_new:
+                        seen.add(key)
+                        remaining.append(key)
+                    if is_new and getattr(meta, "deletion_timestamp", None) is None:
+                        try:
+                            delete_fn(
+                                name=res_name,
+                                namespace=default_namespace,
+                                body=delete_opts,
+                            )
+                            logger.info(
+                                f"Deleted orphaned {kind} {res_name} in namespace {default_namespace}"
+                            )
+                        except kubernetes.client.exceptions.ApiException as del_err:
+                            if del_err.status != 404:
+                                logger.warning(
+                                    f"Failed to delete orphaned {kind} {res_name}: {del_err}"
+                                )
+
     async def _check_decommission_remaining(
         self,
         model: T,
@@ -1047,6 +1124,10 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
             core_v1 = client.CoreV1Api(k8s_client)
             remaining: list[str] = []
             seen: set[str] = set()
+            has_argocd_app = False
+            argocd_app_still_exists = False
+            cert_secrets: list[tuple[str, str]] = []
+            delete_opts = client.V1DeleteOptions(propagation_policy="Foreground")
 
             docs = list(yaml.safe_load_all(manifest))
             for doc in docs:
@@ -1059,14 +1140,30 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
                 namespace = metadata.get("namespace")
                 if not kind or not name:
                     continue
+                is_argocd_app = kind == "Application" and str(api_version).startswith(
+                    "argoproj.io/"
+                )
+                if is_argocd_app:
+                    has_argocd_app = True
+
+                target_namespace = namespace
                 try:
                     resource = dynamic_client.resources.get(
                         api_version=api_version, kind=kind
                     )
-                    target_namespace = namespace
                     if resource.namespaced and not target_namespace:
                         target_namespace = default_namespace
+                    if kind == "Certificate" and str(api_version).startswith(
+                        "cert-manager.io/"
+                    ):
+                        secret_name = (doc.get("spec") or {}).get("secretName")
+                        if secret_name:
+                            cert_secrets.append(
+                                (secret_name, target_namespace or default_namespace)
+                            )
                     resource.get(name=name, namespace=target_namespace)
+                    if is_argocd_app:
+                        argocd_app_still_exists = True
                     key = f"{kind}/{name}"
                     if key not in seen:
                         seen.add(key)
@@ -1075,20 +1172,92 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
                     if e.status != 404:
                         raise
 
-            for selector in pod_selectors:
+            for secret_name, secret_ns in cert_secrets:
+                try:
+                    secret_res = dynamic_client.resources.get(
+                        api_version="v1", kind="Secret"
+                    )
+                    existing_secret = secret_res.get(
+                        name=secret_name, namespace=secret_ns
+                    )
+                    key = f"Secret/{secret_name}"
+                    if key not in seen:
+                        seen.add(key)
+                        remaining.append(key)
+                    if (
+                        getattr(
+                            getattr(existing_secret, "metadata", None),
+                            "deletion_timestamp",
+                            None,
+                        )
+                        is None
+                    ):
+                        try:
+                            secret_res.delete(
+                                name=secret_name, namespace=secret_ns, body=delete_opts
+                            )
+                        except kubernetes.client.exceptions.ApiException as del_err:
+                            if del_err.status != 404:
+                                raise
+                except kubernetes.client.exceptions.ApiException as e:
+                    if e.status != 404:
+                        raise
+
+            effective_pod_selectors = list(
+                dict.fromkeys(
+                    [
+                        *pod_selectors,
+                        *(
+                            [f"argocd.argoproj.io/instance={model.name}"]
+                            if has_argocd_app
+                            else []
+                        ),
+                    ]
+                )
+            )
+            for selector in effective_pod_selectors:
                 try:
                     pods = core_v1.list_namespaced_pod(
                         namespace=default_namespace, label_selector=selector
                     )
                     for pod in pods.items or []:
-                        pod_name = pod.metadata.name
+                        pod_meta = getattr(pod, "metadata", None)
+                        pod_name = getattr(pod_meta, "name", None)
+                        if not pod_name:
+                            continue
                         key = f"Pod/{pod_name}"
-                        if key not in seen:
+                        is_new = key not in seen
+                        if is_new:
                             seen.add(key)
                             remaining.append(key)
+                        if (
+                            is_new
+                            and has_argocd_app
+                            and not argocd_app_still_exists
+                            and getattr(pod_meta, "deletion_timestamp", None) is None
+                        ):
+                            try:
+                                core_v1.delete_namespaced_pod(
+                                    name=pod_name,
+                                    namespace=default_namespace,
+                                    body=delete_opts,
+                                )
+                                logger.info(
+                                    f"Deleted orphaned Pod {pod_name} in namespace {default_namespace}"
+                                )
+                            except kubernetes.client.exceptions.ApiException as del_err:
+                                if del_err.status != 404:
+                                    logger.warning(
+                                        f"Failed to delete orphaned Pod {pod_name}: {del_err}"
+                                    )
                 except kubernetes.client.exceptions.ApiException as e:
                     if e.status != 404:
                         raise
+
+            if has_argocd_app and not argocd_app_still_exists:
+                self._cleanup_orphaned_argocd_resources(
+                    k8s_client, model, spec, default_namespace, remaining, seen
+                )
 
             return remaining
 
@@ -1395,7 +1564,10 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
                         except kubernetes.client.exceptions.ApiException:
                             pass
 
-                    resource.delete(name=name, namespace=target_namespace)
+                    delete_opts = client.V1DeleteOptions(propagation_policy="Foreground")
+                    resource.delete(
+                        name=name, namespace=target_namespace, body=delete_opts
+                    )
                     logger.info(
                         f"Deleted {kind} {name}"
                         + (
@@ -1404,6 +1576,26 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
                             else ""
                         )
                     )
+                    if kind == "Certificate" and str(api_version).startswith(
+                        "cert-manager.io/"
+                    ):
+                        secret_name = (doc.get("spec") or {}).get("secretName")
+                        if secret_name:
+                            try:
+                                secret_res = dynamic_client.resources.get(
+                                    api_version="v1", kind="Secret"
+                                )
+                                secret_res.delete(
+                                    name=secret_name,
+                                    namespace=target_namespace or default_namespace,
+                                    body=delete_opts,
+                                )
+                                logger.info(
+                                    f"Deleted Certificate TLS Secret {secret_name} in namespace {target_namespace or default_namespace}"
+                                )
+                            except kubernetes.client.exceptions.ApiException as sec_err:
+                                if sec_err.status != 404:
+                                    raise
                 except kubernetes.client.exceptions.ApiException as e:
                     if e.status == 404:
                         logger.info(
