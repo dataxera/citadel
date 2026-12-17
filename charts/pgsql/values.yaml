@@ -8,6 +8,7 @@ mode: standalone
 cluster:
   name: "pgsql"
   instances: 3
+  hibernated: false
   imageName: "ghcr.io/dataxera/citadel/pgsql:18-rev.1"
   certificates:
     serverTLSSecret: "pgsql-tls"
@@ -52,10 +53,8 @@ backups:
   retentionPolicy: "30d"
   wal:
     compression: gzip
-    encryption: ""
   data:
     compression: gzip
-    encryption: ""
   secret:
     create: false
     name: ""

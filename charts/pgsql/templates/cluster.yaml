@@ -7,6 +7,10 @@ kind: Cluster
 metadata:
   name: {{ $name }}
   namespace: {{ .Release.Namespace }}
+  {{- if .Values.cluster.hibernated }}
+  annotations:
+    cnpg.io/hibernation: "on"
+  {{- end }}
 spec:
   instances: {{ .Values.cluster.instances }}
   imageName: {{ .Values.cluster.imageName | quote }}

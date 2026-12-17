@@ -12,7 +12,7 @@ metadata:
 spec:
   cluster:
     name: {{ $clusterName }}
-  instances: {{ .instances | default 1 }}
+  instances: {{ if $.Values.cluster.hibernated }}0{{ else }}{{ .instances | default 1 }}{{ end }}
   type: {{ .type | default "rw" }}
   pgbouncer:
     poolMode: {{ .poolMode | default "transaction" }}
