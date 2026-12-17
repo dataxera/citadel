@@ -36,6 +36,7 @@ spec:
         status="online",
         message="Sync: Synced, Health: Healthy",
         last_heartbeat=None,
+        extra_data={},
     )
 
     svc = SupersetPlatformService(MagicMock(headers={}), session)
@@ -74,6 +75,14 @@ spec:
 
     assert state.status == "outdated"
     assert "Config outdated" in state.message
+    drift_details = state.extra_data.get("drift_details")
+    assert isinstance(drift_details, list) and len(drift_details) == 1
+    assert drift_details[0]["app_name"] == "my-svc"
+    changed_paths = {c["path"]: c for c in drift_details[0]["changes"]}
+    assert changed_paths["targetRevision"]["live"] == "1.0.0"
+    assert changed_paths["targetRevision"]["expected"] == "2.0.0"
+    assert changed_paths["values.replicaCount"]["live"] == 1
+    assert changed_paths["values.replicaCount"]["expected"] == 2
 
 
 @pytest.mark.asyncio
@@ -103,6 +112,7 @@ spec:
         status="online",
         message="Sync: Synced, Health: Healthy",
         last_heartbeat=None,
+        extra_data={"drift_details": [{"app_name": "my-svc", "changes": [{"path": "targetRevision"}]}]},
     )
 
     svc = SupersetPlatformService(MagicMock(headers={}), session)
@@ -134,3 +144,4 @@ spec:
 
     assert state.status == "online"
     assert state.message == "Sync: Synced, Health: Healthy"
+    assert "drift_details" not in state.extra_data

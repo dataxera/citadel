@@ -13,7 +13,11 @@ import kubernetes
 from kubernetes import client, config, utils, dynamic
 import logging
 from citadel.config import settings
-from citadel.fw.argocd_drift import extract_argo_app_sources, has_argo_source_drift
+from citadel.fw.argocd_drift import (
+    diff_argo_source,
+    extract_argo_app_sources,
+    has_argo_source_drift,
+)
 from citadel.fw.util import format_k8s_resource, sanitize_label_value
 from citadel.fw.model import Base, ts_now
 from citadel.fw.exc import FieldValidationError, ModelValidationError, NotFoundError
@@ -59,6 +63,7 @@ from citadel.tasks.poll_coordinator import (
     schedule_k8s_cluster_poll,
 )
 from sqlalchemy import Column, DateTime, Enum as SQLEnum, String
+from sqlalchemy.orm.attributes import flag_modified
 from sqlalchemy_utils import JSONType
 from sqlmodel import Field, SQLModel, select, delete
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -956,9 +961,10 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
                 return
             kubeconfig = await self.kubeconfig(model)
 
-            def _has_drift() -> bool:
+            def _collect_drift() -> list[dict[str, Any]]:
                 k8s_client = self._build_k8s_client(kubeconfig)
                 custom_api = client.CustomObjectsApi(k8s_client)
+                drift_items: list[dict[str, Any]] = []
                 for app_name, expected_source in expected_sources.items():
                     try:
                         live_app = custom_api.get_namespaced_custom_object(
@@ -970,16 +976,41 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
                         )
                     except Exception:
                         continue
-                    if has_argo_source_drift(expected_source, live_app):
-                        return True
-                return False
+                    changes = diff_argo_source(expected_source, live_app)
+                    if changes:
+                        drift_items.append({
+                            "app_name": app_name,
+                            "changes": changes,
+                        })
+                    elif has_argo_source_drift(expected_source, live_app):
+                        drift_items.append({
+                            "app_name": app_name,
+                            "changes": [],
+                        })
+                return drift_items
 
-            if await asyncio.to_thread(_has_drift):
+            drift_items = await asyncio.to_thread(_collect_drift)
+            if drift_items:
                 state.status = "outdated"
                 if state.message and not state.message.startswith("Config outdated"):
                     state.message = f"Config outdated ({state.message})"
                 elif not state.message:
                     state.message = "Config outdated"
+                extra = dict(getattr(state, "extra_data", None) or {})
+                extra["drift_details"] = drift_items
+                state.extra_data = extra
+                if hasattr(state, "__table__"):
+                    flag_modified(state, "extra_data")
+                await self.session.flush()
+            elif (
+                isinstance(getattr(state, "extra_data", None), dict)
+                and "drift_details" in state.extra_data
+            ):
+                extra = dict(state.extra_data)
+                extra.pop("drift_details", None)
+                state.extra_data = extra
+                if hasattr(state, "__table__"):
+                    flag_modified(state, "extra_data")
                 await self.session.flush()
         except Exception as e:
             logger.debug(f"Could not check ArgoCD drift for {model.name}: {e}")
@@ -2456,6 +2487,11 @@ class DefaultPlatformState(BaseState):
             return {}
         else:
             state_dict = state
+
+        if isinstance(state_dict, dict):
+            extra_data = state_dict.get("extra_data")
+            if isinstance(extra_data, dict) and "drift_details" in extra_data:
+                state_dict["drift_details"] = extra_data["drift_details"]
 
         if isinstance(state_dict, dict) and state_dict.get("active"):
             get_argocd_url = getattr(self.svc, "get_argocd_url", None)

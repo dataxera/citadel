@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { useOutletContext } from 'react-router-dom';
-import { Terminal, Zap, Loader2, Activity, Clock, Copy, Check, AlertTriangle, RefreshCw, ExternalLink } from 'lucide-react';
+import { Terminal, Zap, Loader2, Activity, Clock, Copy, Check, AlertTriangle, RefreshCw, ExternalLink, GitCompare } from 'lucide-react';
 import { cn } from '../utils/cn';
 import { useNotification } from '../providers/NotificationProvider';
 import { useResourcePermissions } from '../hooks/usePermissions';
 import Drawer from './Drawer';
+import DriftDetailsModal from './DriftDetailsModal';
 import Modal from './Modal';
 import {
     ServiceViewTabs,
@@ -65,6 +66,7 @@ const PlatformServiceView = ({
         : (selectedPlatform.project_id != null ? `Project #${selectedPlatform.project_id}` : null);
 
     const [isStatusModalOpen, setIsStatusModalOpen] = useState(false);
+    const [isDriftModalOpen, setIsDriftModalOpen] = useState(false);
     const [copied, setCopied] = useState(false);
     const [fetchedActions, setFetchedActions] = useState([]);
     const [internalExecutingAction, setInternalExecutingAction] = useState(null);
@@ -88,6 +90,10 @@ const PlatformServiceView = ({
     const availableActions = availableActionsProp ?? fetchedActions;
     const isExecutingAction = isExecutingActionProp !== undefined ? isExecutingActionProp : internalExecutingAction;
     const isOutdated = platformState?.status === 'outdated';
+    const driftDetails = platformState?.drift_details || platformState?.extra_data?.drift_details || [];
+    const driftPaths = driftDetails.flatMap((item) =>
+        (item.changes || []).map((c) => c.path)
+    );
     const canSync = Boolean(
         canExecute &&
         onToggleActive &&
@@ -274,20 +280,39 @@ const PlatformServiceView = ({
                             <p className="text-sm text-amber-700 dark:text-amber-200/80 mt-0.5">
                                 The live deployment on Kubernetes has drifted from the expected configuration or stack version. Sync to apply the latest configuration.
                             </p>
+                            {driftPaths.length > 0 && (
+                                <p className="text-xs font-mono text-amber-800/90 dark:text-amber-300/90 mt-1.5">
+                                    Changed: {driftPaths.slice(0, 4).join(', ')}
+                                    {driftPaths.length > 4 ? ` (+${driftPaths.length - 4} more)` : ''}
+                                </p>
+                            )}
                         </div>
                     </div>
-                    {canSync && (
-                        <button
-                            id="alert-platform-service-sync-btn"
-                            type="button"
-                            onClick={handleSyncConfig}
-                            disabled={isSyncing}
-                            className="bg-amber-500 hover:bg-amber-600 text-white font-bold px-5 py-2.5 rounded-xl text-xs flex items-center gap-2 shrink-0 shadow-md shadow-amber-500/20 transition-all disabled:opacity-60"
-                        >
-                            <RefreshCw size={14} className={isSyncing ? 'animate-spin' : ''} />
-                            <span>{isSyncing ? 'Syncing...' : 'Sync Config'}</span>
-                        </button>
-                    )}
+                    <div className="flex items-center gap-2 shrink-0">
+                        {driftDetails.length > 0 && (
+                            <button
+                                id="platform-service-drift-details-btn"
+                                type="button"
+                                onClick={() => setIsDriftModalOpen(true)}
+                                className="bg-amber-500/15 hover:bg-amber-500/25 text-amber-900 dark:text-amber-200 border border-amber-500/40 font-semibold px-4 py-2.5 rounded-xl text-xs flex items-center gap-2 shrink-0 transition-all"
+                            >
+                                <GitCompare size={14} />
+                                <span>View Changes</span>
+                            </button>
+                        )}
+                        {canSync && (
+                            <button
+                                id="alert-platform-service-sync-btn"
+                                type="button"
+                                onClick={handleSyncConfig}
+                                disabled={isSyncing}
+                                className="bg-amber-500 hover:bg-amber-600 text-white font-bold px-5 py-2.5 rounded-xl text-xs flex items-center gap-2 shrink-0 shadow-md shadow-amber-500/20 transition-all disabled:opacity-60"
+                            >
+                                <RefreshCw size={14} className={isSyncing ? 'animate-spin' : ''} />
+                                <span>{isSyncing ? 'Syncing...' : 'Sync Config'}</span>
+                            </button>
+                        )}
+                    </div>
                 </div>
             )}
 
@@ -449,6 +474,16 @@ const PlatformServiceView = ({
                     </div>
                 </Modal>
             )}
+
+            <DriftDetailsModal
+                isOpen={isDriftModalOpen}
+                onClose={() => setIsDriftModalOpen(false)}
+                driftDetails={driftDetails}
+                title={`Configuration Drift Audit — ${instanceName}`}
+                canSync={canSync}
+                isSyncing={isSyncing}
+                onSync={handleSyncConfig}
+            />
         </div >
     );
 };

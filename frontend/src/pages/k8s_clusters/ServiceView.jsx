@@ -3,10 +3,11 @@ import { useOutletContext } from 'react-router-dom';
 import {
     Activity, Monitor, Server, RefreshCw, CheckCircle2, AlertCircle, AlertTriangle, Loader2, Clock, Copy, Check,
     Network, SlidersHorizontal, Cpu, Layers, Table2, GitBranch, ExternalLink, Eye, EyeOff, HardDrive, ChevronDown,
-    ShieldCheck, Database, BarChart3, Workflow
+    ShieldCheck, Database, BarChart3, Workflow, GitCompare
 } from 'lucide-react';
 import { useNotification } from '../../providers/NotificationProvider';
 import Modal from '../../components/Modal';
+import DriftDetailsModal from '../../components/DriftDetailsModal';
 import { cn } from '../../utils/cn';
 import { useVisibilityPolling } from '../../hooks/useStatePolling';
 import { useResourcePermissions } from '../../hooks/usePermissions';
@@ -22,6 +23,7 @@ import ConfigurationTab from '../../components/service_tabs/ConfigurationTab';
 import AdministrativeTab from '../../components/service_tabs/AdministrativeTab';
 import PanelCard from '../../components/PanelCard';
 import MultiStepTaskWidget from '../../components/MultiStepTaskWidget';
+import BackgroundTaskHistoryCard from '../../components/BackgroundTaskHistoryCard';
 
 const IntegrationStatusBadge = ({ status }) => <StatusBadge status={status} />;
 
@@ -137,6 +139,7 @@ const ServiceView = ({
     });
     const canConfigureNodes = canUpdate || canExecute;
     const [clusterState, setClusterState] = useState(null);
+    const [driftModalState, setDriftModalState] = useState(null);
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [installingActions, setInstallingActions] = useState({});
     const [selectedSyncTaskRef, setSelectedSyncTaskRef] = useState(null);
@@ -555,6 +558,17 @@ const ServiceView = ({
                                 />
                             )}
 
+                            <BackgroundTaskHistoryCard
+                                id="k8s-cluster-sync-history-card"
+                                taskType="k8s_cluster_sync"
+                                resourceType="k8s_cluster"
+                                resourceId={selectedClusterId}
+                                title="Cluster Sync History"
+                                subtitle="Historical core integration synchronization runs"
+                                emptyText="No cluster sync runs recorded yet."
+                                refreshKey={syncState?.updated_at || syncState?.status}
+                            />
+
                             {/* Integration Cards Grid */}
                             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                                 {CORE_INTEGRATIONS_CONFIG.map((item) => {
@@ -605,9 +619,42 @@ const ServiceView = ({
                                                 <IntegrationStatusBadge status={status} />
                                             </div>
                                             {!isArgoCard && (
-                                                <p className="text-xs text-slate-500 dark:text-slate-400 truncate" title={message}>
-                                                    {message}
-                                                </p>
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <p className="text-xs text-slate-500 dark:text-slate-400 truncate" title={message}>
+                                                        {message}
+                                                    </p>
+                                                    {Array.isArray(info?.drift_details) && info.drift_details.length > 0 && (
+                                                        <button
+                                                            id={`core-integration-${item.key}-drift-btn`}
+                                                            type="button"
+                                                            onClick={() => setDriftModalState({
+                                                                title: `Configuration Drift Audit — ${item.name}`,
+                                                                driftDetails: info.drift_details,
+                                                            })}
+                                                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400 hover:underline shrink-0"
+                                                        >
+                                                            <GitCompare size={12} />
+                                                            <span>View Changes</span>
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            )}
+
+                                            {isArgoCard && isInstalled && Array.isArray(info?.drift_details) && info.drift_details.length > 0 && (
+                                                <div className="flex justify-end">
+                                                    <button
+                                                        id="core-integration-argocd-drift-btn"
+                                                        type="button"
+                                                        onClick={() => setDriftModalState({
+                                                            title: 'Configuration Drift Audit — ArgoCD',
+                                                            driftDetails: info.drift_details,
+                                                        })}
+                                                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400 hover:underline"
+                                                    >
+                                                        <GitCompare size={12} />
+                                                        <span>View Changes</span>
+                                                    </button>
+                                                </div>
                                             )}
 
                                             {isArgoCard && isInstalled && (
@@ -731,6 +778,15 @@ const ServiceView = ({
                                     );
                                 })}
                                                 </div>
+                                                <DriftDetailsModal
+                                                    isOpen={Boolean(driftModalState)}
+                                                    onClose={() => setDriftModalState(null)}
+                                                    driftDetails={driftModalState?.driftDetails || []}
+                                                    title={driftModalState?.title || 'Configuration Drift Audit'}
+                                                    canSync={Boolean(canExecute && needsIntegrationSync)}
+                                                    isSyncing={isSyncInProgress}
+                                                    onSync={() => handleInstallAction('sync_core_integrations')}
+                                                />
                                             </div>
                                         </PanelCard>
                                     );

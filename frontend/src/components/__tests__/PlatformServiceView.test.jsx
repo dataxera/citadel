@@ -184,6 +184,50 @@ describe('PlatformServiceView sync UI', () => {
 
         expect(document.getElementById('platform-service-sync-btn')).not.toBeInTheDocument();
     });
+
+    it('renders View Changes button and DriftDetailsModal when drift_details are present', () => {
+        renderView({
+            platformState: {
+                active: true,
+                status: 'outdated',
+                message: 'Config outdated',
+                drift_details: [
+                    {
+                        app_name: 'pg-main',
+                        changes: [
+                            {
+                                path: 'targetRevision',
+                                change_type: 'modified',
+                                live: '1.0.0',
+                                expected: '2.0.0',
+                            },
+                            {
+                                path: 'values.auth.password',
+                                change_type: 'modified',
+                                live: '__REDACTED__',
+                                expected: '__REDACTED__',
+                            },
+                        ],
+                    },
+                ],
+            },
+            onToggleActive: vi.fn(),
+        });
+
+        expect(screen.getByText(/Changed: targetRevision, values\.auth\.password/)).toBeInTheDocument();
+
+        const viewChangesBtn = document.getElementById('platform-service-drift-details-btn');
+        expect(viewChangesBtn).toBeInTheDocument();
+        fireEvent.click(viewChangesBtn);
+
+        const modal = document.getElementById('drift-details-modal');
+        expect(modal).toBeInTheDocument();
+        expect(screen.getByText('pg-main')).toBeInTheDocument();
+        expect(screen.getByText('targetRevision')).toBeInTheDocument();
+        expect(screen.getByText('1.0.0')).toBeInTheDocument();
+        expect(screen.getByText('2.0.0')).toBeInTheDocument();
+        expect(screen.getAllByText('••••••••').length).toBe(2);
+    });
 });
 
 describe('PlatformServiceView ArgoCD action', () => {

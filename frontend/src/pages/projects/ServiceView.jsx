@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-    Briefcase, Database, Server, Activity, ArrowLeft, Monitor, Users, UserPlus, Edit, Trash2, Shield, RefreshCw, Download, Search, Key, CheckCircle2, AlertCircle, AlertTriangle, Eye, RefreshCcw, Network, Copy, Check, Loader2, Clock, ChevronDown
+    Briefcase, Database, Server, Activity, ArrowLeft, Monitor, Users, UserPlus, Edit, Trash2, Shield, RefreshCw, Download, Search, Key, CheckCircle2, AlertCircle, AlertTriangle, Eye, RefreshCcw, Network, Copy, Check, Loader2, Clock, ChevronDown, GitCompare
 } from 'lucide-react';
 import { useProjectLocalUsers } from '../../hooks/useResources';
 import Modal from '../../components/Modal';
+import DriftDetailsModal from '../../components/DriftDetailsModal';
 import DynamicForm from '../../components/DynamicForm';
 import ResourceConfirmModal from '../../components/ResourceConfirmModal';
 import { useNotification } from '../../providers/NotificationProvider';
@@ -21,6 +22,7 @@ import ConfigurationTab from '../../components/service_tabs/ConfigurationTab';
 import AdministrativeTab from '../../components/service_tabs/AdministrativeTab';
 import PanelCard from '../../components/PanelCard';
 import MultiStepTaskWidget from '../../components/MultiStepTaskWidget';
+import BackgroundTaskHistoryCard from '../../components/BackgroundTaskHistoryCard';
 
 const IntegrationStatusBadge = ({ status }) => <StatusBadge status={status} />;
 
@@ -38,6 +40,7 @@ const ServiceView = ({
     const navigate = useNavigate();
     const darkMode = context?.darkMode ?? true;
     const [projectState, setProjectState] = useState(null);
+    const [driftModalState, setDriftModalState] = useState(null);
     const [certData, setCertData] = useState(null);
     const [selectedCert, setSelectedCert] = useState(null);
     const [isCertModalOpen, setIsCertModalOpen] = useState(false);
@@ -494,6 +497,17 @@ const ServiceView = ({
                             />
                         )}
 
+                        <BackgroundTaskHistoryCard
+                            id="project-sync-history-card"
+                            taskType="project_sync"
+                            resourceType="project"
+                            resourceId={selectedProjectId}
+                            title="Project Sync History"
+                            subtitle="Historical project integration synchronization runs"
+                            emptyText="No project sync runs recorded yet."
+                            refreshKey={syncState?.updated_at || syncState?.status}
+                        />
+
                         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
                             {PROJECT_INTEGRATIONS_CONFIG.map((item) => {
                                 const info = projectState?.integrations_status?.[item.key];
@@ -534,13 +548,38 @@ const ServiceView = ({
                                             </div>
                                             <IntegrationStatusBadge status={status} />
                                         </div>
-                                        <p className="text-xs text-slate-500 dark:text-slate-400 truncate" title={message}>
-                                            {message}
-                                        </p>
+                                        <div className="flex items-center justify-between gap-2">
+                                            <p className="text-xs text-slate-500 dark:text-slate-400 truncate" title={message}>
+                                                {message}
+                                            </p>
+                                            {Array.isArray(info?.drift_details) && info.drift_details.length > 0 && (
+                                                <button
+                                                    id={`project-integration-${item.key}-drift-btn`}
+                                                    type="button"
+                                                    onClick={() => setDriftModalState({
+                                                        title: `Configuration Drift Audit — ${item.name}`,
+                                                        driftDetails: info.drift_details,
+                                                    })}
+                                                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400 hover:underline shrink-0"
+                                                >
+                                                    <GitCompare size={12} />
+                                                    <span>View Changes</span>
+                                                </button>
+                                            )}
+                                        </div>
                                     </div>
                                 );
                             })}
                         </div>
+                        <DriftDetailsModal
+                            isOpen={Boolean(driftModalState)}
+                            onClose={() => setDriftModalState(null)}
+                            driftDetails={driftModalState?.driftDetails || []}
+                            title={driftModalState?.title || 'Configuration Drift Audit'}
+                            canSync={Boolean(canExecuteProject && needsProjectSync)}
+                            isSyncing={isSyncInProgress}
+                            onSync={handleSyncIntegrations}
+                        />
                         </div>
                     </PanelCard>
                 );

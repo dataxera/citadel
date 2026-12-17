@@ -15,7 +15,11 @@ from sqlalchemy.orm.attributes import flag_modified
 from sqlmodel import select
 
 from citadel.crypto import encrypt_password
-from citadel.fw.argocd_drift import extract_helm_chart_version, has_argo_source_drift
+from citadel.fw.argocd_drift import (
+    diff_argo_source,
+    extract_helm_chart_version,
+    has_argo_source_drift,
+)
 from citadel.fw.k8s_metrics import (
     find_prometheus_service as _find_prometheus_service,
     query_prometheus_volume_stats,
@@ -799,8 +803,10 @@ class K8sClusterService(Service[K8sCluster]):
                             .get("health", {})
                             .get("status", "Unknown")
                         )
-                        drifted = has_argo_source_drift(
-                            expected_argo_sources.get(argo_app_name), app_obj
+                        expected_src = expected_argo_sources.get(argo_app_name)
+                        drift_changes = diff_argo_source(expected_src, app_obj)
+                        drifted = bool(drift_changes) or has_argo_source_drift(
+                            expected_src, app_obj
                         )
                         if health_st == "Healthy" and drifted:
                             st = "outdated"
@@ -818,15 +824,20 @@ class K8sClusterService(Service[K8sCluster]):
                         else:
                             st = "error"
                             msg = f"Sync: {sync_st}, Health: {health_st}"
-                        return (
-                            {
-                                "status": st,
-                                "version": version,
-                                "message": msg,
-                                "drifted": drifted,
-                            },
-                            True,
-                        )
+                        result_payload: dict[str, Any] = {
+                            "status": st,
+                            "version": version,
+                            "message": msg,
+                            "drifted": drifted,
+                        }
+                        if drifted and drift_changes:
+                            result_payload["drift_details"] = [
+                                {
+                                    "app_name": argo_app_name,
+                                    "changes": drift_changes,
+                                }
+                            ]
+                        return result_payload, True
                     if installed:
                         st, msg = _pod_readiness(pods_items)
                         return (
@@ -1175,20 +1186,40 @@ class K8sClusterService(Service[K8sCluster]):
                         getattr(secrets, "items", None), "argocd"
                     )
                     argo_drifted = False
+                    argo_drift_changes: list[dict[str, Any]] = []
                     if (
                         expected_argo_main_tag
                         and argocd_version
                         and argocd_version != expected_argo_main_tag
                     ):
                         argo_drifted = True
+                        argo_drift_changes.append({
+                            "path": "image.tag",
+                            "change_type": "modified",
+                            "live": argocd_version,
+                            "expected": expected_argo_main_tag,
+                        })
                     elif (
                         expected_argo_chart_version
                         and argocd_chart_version
                         and argocd_chart_version != expected_argo_chart_version
                     ):
                         argo_drifted = True
+                        argo_drift_changes.append({
+                            "path": "chartVersion",
+                            "change_type": "modified",
+                            "live": argocd_chart_version,
+                            "expected": expected_argo_chart_version,
+                        })
 
                     argocd_st["drifted"] = argo_drifted
+                    if argo_drift_changes:
+                        argocd_st["drift_details"] = [
+                            {
+                                "app_name": "argocd",
+                                "changes": argo_drift_changes,
+                            }
+                        ]
                     if argo_drifted and argocd_st.get("status") == "online":
                         installed_ver = argocd_version or argocd_chart_version
                         expected_ver = expected_argo_main_tag or expected_argo_chart_version

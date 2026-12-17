@@ -19,7 +19,11 @@ from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from citadel.crypto import EncryptionError, decrypt_password, encrypt_password
-from citadel.fw.argocd_drift import extract_argo_app_sources, has_argo_source_drift
+from citadel.fw.argocd_drift import (
+    diff_argo_source,
+    extract_argo_app_sources,
+    has_argo_source_drift,
+)
 from citadel.service.container_registry.model import ContainerRegistry
 from citadel.service.k8s_cluster.model import (
     K8sCluster,
@@ -315,13 +319,27 @@ def check_project_integrations(
             or (app_obj or {}).get("spec", {}).get("source", {}).get("targetRevision")
         )
         version_payload = {"version": str(version)} if version else {}
-        drifted = has_argo_source_drift(expected_integrations_source, app_obj)
+        drift_changes = diff_argo_source(expected_integrations_source, app_obj)
+        drifted = bool(drift_changes) or has_argo_source_drift(expected_integrations_source, app_obj)
+        drift_payload = (
+            {
+                "drift_details": [
+                    {
+                        "app_name": f"{project_name}-citadel-project-integrations",
+                        "changes": drift_changes,
+                    }
+                ]
+            }
+            if drifted and drift_changes
+            else {}
+        )
         if health_status == "Healthy" and drifted:
             integrations["citadel_project_integrations"] = {
                 "status": "outdated",
                 "message": f"Config outdated (Sync: {sync_status}, Health: {health_status})",
                 "drifted": True,
                 **version_payload,
+                **drift_payload,
             }
         elif health_status == "Healthy":
             integrations["citadel_project_integrations"] = {
@@ -336,6 +354,7 @@ def check_project_integrations(
                 "message": f"Sync: {sync_status}, Health: {health_status}",
                 "drifted": drifted,
                 **version_payload,
+                **drift_payload,
             }
         else:
             integrations["citadel_project_integrations"] = {
@@ -343,6 +362,7 @@ def check_project_integrations(
                 "message": f"Sync: {sync_status}, Health: {health_status}",
                 "drifted": drifted,
                 **version_payload,
+                **drift_payload,
             }
     except Exception as exc:
         if _is_not_found_error(exc):
