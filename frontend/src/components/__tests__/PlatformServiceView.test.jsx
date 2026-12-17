@@ -22,10 +22,11 @@ vi.mock('../../providers/NotificationProvider', () => ({
 vi.mock('../service_tabs', () => ({
     DEFAULT_SERVICE_TAB: 'overview',
     ServiceViewTabs: () => <div data-testid="service-view-tabs" />,
-    ServiceDetailHeader: ({ title, status, extraActions }) => (
+    ServiceDetailHeader: ({ title, status, metaContent, extraActions }) => (
         <div data-testid="service-detail-header">
             <span>{title}</span>
             <span data-testid="header-status">{status}</span>
+            {metaContent && <div data-testid="header-meta-content">{metaContent}</div>}
             <div data-testid="header-extra-actions">{extraActions}</div>
         </div>
     ),
@@ -331,5 +332,79 @@ describe('PlatformServiceView ArgoCD action', () => {
             </MemoryRouter>
         );
         expect(document.getElementById('platform-service-actions-btn')).not.toBeInTheDocument();
+    });
+
+    it('renders Open in ArgoCD link in Service Status Details modal when argocd_url is present and service is active', () => {
+        renderView({
+            platformState: {
+                active: true,
+                status: 'online',
+                message: 'Phase: Cluster in healthy state, Instances: 1/1',
+                argocd_url: 'https://argocd.example.com/applications/argocd/pg-main',
+            },
+        });
+
+        const statusBtn = document.getElementById('platform-service-status-details-btn');
+        expect(statusBtn).toBeInTheDocument();
+        fireEvent.click(statusBtn);
+
+        expect(screen.getByText('Service Status Details')).toBeInTheDocument();
+        const modalArgoLink = document.getElementById('platform-service-status-argocd-link');
+        expect(modalArgoLink).toBeInTheDocument();
+        expect(modalArgoLink).toHaveAttribute(
+            'href',
+            'https://argocd.example.com/applications/argocd/pg-main'
+        );
+        expect(modalArgoLink).toHaveAttribute('target', '_blank');
+        expect(modalArgoLink).toHaveAttribute('rel', 'noopener noreferrer');
+    });
+
+    it('hides Open in ArgoCD link in Service Status Details modal when argocd_url is missing or service is inactive/decommissioning', () => {
+        const { rerender } = render(
+            <MemoryRouter>
+                <PlatformServiceView
+                    {...baseProps}
+                    platformState={{
+                        active: true,
+                        status: 'online',
+                        message: 'Healthy',
+                    }}
+                />
+            </MemoryRouter>
+        );
+
+        fireEvent.click(document.getElementById('platform-service-status-details-btn'));
+        expect(screen.getByText('Service Status Details')).toBeInTheDocument();
+        expect(document.getElementById('platform-service-status-argocd-link')).not.toBeInTheDocument();
+
+        rerender(
+            <MemoryRouter>
+                <PlatformServiceView
+                    {...baseProps}
+                    platformState={{
+                        active: false,
+                        status: 'offline',
+                        message: 'Stopped',
+                        argocd_url: 'https://argocd.example.com/applications/argocd/pg-main',
+                    }}
+                />
+            </MemoryRouter>
+        );
+        expect(document.getElementById('platform-service-status-argocd-link')).not.toBeInTheDocument();
+
+        rerender(
+            <MemoryRouter>
+                <PlatformServiceView
+                    {...baseProps}
+                    platformState={{
+                        active: true,
+                        status: 'decommissioning',
+                        message: 'Removing',
+                        argocd_url: 'https://argocd.example.com/applications/argocd/pg-main',
+                    }}
+                />
+            </MemoryRouter>
+        );
+        expect(document.getElementById('platform-service-status-argocd-link')).not.toBeInTheDocument();
     });
 });
