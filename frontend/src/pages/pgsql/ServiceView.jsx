@@ -283,7 +283,7 @@ const ServiceView = ({
                                 id="pgsql-promote-btn"
                                 type="button"
                                 onClick={() => setPromoteModalOpen(true)}
-                                className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                                className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors"
                             >
                                 <ArrowUpRight className="w-3.5 h-3.5" />
                                 Promote to Primary
@@ -541,7 +541,7 @@ const ServiceView = ({
                         type="button"
                         onClick={handlePromoteSubmit}
                         disabled={isPromoting}
-                        className="px-4 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold"
+                        className="px-4 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold"
                     >
                         {isPromoting ? 'Promoting...' : 'Confirm Promote'}
                     </button>

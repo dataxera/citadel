@@ -188,7 +188,7 @@ const DisasterRecoveryTab = ({
                                 type="button"
                                 onClick={onOpenPromoteModal}
                                 disabled={drState?.status === 'in_progress'}
-                                className="px-3.5 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                                className="px-3.5 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
                             >
                                 <ArrowUpRight className="w-4 h-4" />
                                 Promote to Primary
