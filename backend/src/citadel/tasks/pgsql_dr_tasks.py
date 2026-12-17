@@ -14,9 +14,18 @@ from starlette.requests import Request
 
 from citadel.celery_app import app
 from citadel.fw.model import get_engine, ts_now
-from citadel.platform_service.pgsql.model import PgSqlPlatform, PgSqlPlatformState
-from citadel.platform_service.pgsql.service import PgSqlPlatformService
+from citadel.platform_service.pgsql.model import (
+    PgSqlPlatform,
+    PgSqlPlatformState,
+)
+from citadel.platform_service.pgsql.service import (
+    PgSqlPlatformService,
+    _exec_pg_sql,
+    _inspect_cnpg_cluster,
+    build_promote_dr_state,
+)
 from citadel.tasks.base import run_async
+from citadel.tasks.tracker import sync_task_run
 from citadel.tasks.resiliency import (
     acquire_task_lock,
     is_task_locked,
@@ -41,43 +50,20 @@ def _make_background_request() -> Request:
     return Request({"type": "http", "headers": []})
 
 
-def _build_promote_dr_state() -> dict[str, Any]:
-    """Build initial dr_state payload for a multi-step DR promotion workflow."""
-    now = _now_iso()
-    return {
-        "operation": "promote",
-        "status": "in_progress",
-        "started_at": now,
-        "updated_at": now,
-        "completed_at": None,
-        "error": None,
-        "steps": [
-            {
-                "key": "promote_cluster",
-                "label": "Update cluster spec & deploy standalone primary",
-                "status": "pending",
-                "message": "Waiting to start",
-                "updated_at": now,
-                "attempts": 0,
-            },
-            {
-                "key": "wait_cluster_promoted",
-                "label": "Wait for CNPG cluster promotion & healthy primary",
-                "status": "pending",
-                "message": "Waiting for previous step",
-                "updated_at": now,
-                "attempts": 0,
-            },
-            {
-                "key": "verify_rw_pooler",
-                "label": "Verify read-write PgBouncer pooler readiness",
-                "status": "pending",
-                "message": "Waiting for previous step",
-                "updated_at": now,
-                "attempts": 0,
-            },
-        ],
-    }
+def _build_promote_dr_state(
+    *,
+    source_id: int | None = None,
+    replication_mode: str = "object_store",
+    replica_source_port: int = 5432,
+    run_id: int | None = None,
+) -> dict[str, Any]:
+    """Build initial dr_state payload for a multi-step DR failover/promotion workflow."""
+    return build_promote_dr_state(
+        source_id=source_id,
+        replication_mode=replication_mode,
+        replica_source_port=replica_source_port,
+        run_id=run_id,
+    )
 
 
 async def _load_state_for_update(
@@ -102,54 +88,237 @@ def _persist_dr_state(state: PgSqlPlatformState, dr_state: dict[str, Any]) -> No
     flag_modified(state, "extra_data")
 
 
+async def _sync_failover_run(
+    session: AsyncSession, dr_state: dict[str, Any]
+) -> None:
+    """Synchronize dr_state fields into the unified BackgroundTaskRun record."""
+    await sync_task_run(
+        session,
+        dr_state.get("run_id"),
+        status=dr_state.get("status"),
+        steps=dr_state.get("steps"),
+        context=dr_state.get("context"),
+        error=dr_state.get("error"),
+        completed_at=dr_state.get("completed_at"),
+    )
+
+
+async def _step_fence_source_readonly(
+    svc: PgSqlPlatformService, model: PgSqlPlatform, dr_state: dict[str, Any]
+) -> None:
+    """Check if source cluster is up and fence it to read-only if reachable."""
+    ctx = dr_state.setdefault("context", {})
+    source_id = ctx.get("source_id") or model.replica_source_id
+    if not source_id:
+        ctx["source_was_up"] = False
+        return
+
+    try:
+        source_model = await svc.get(source_id)
+    except Exception:
+        ctx["source_was_up"] = False
+        return
+
+    source_state = await svc.platform_state(source_model)
+    if not source_state or not source_state.active or source_model.is_stopped:
+        ctx["source_was_up"] = False
+        return
+
+    try:
+        source_kubeconfig = await svc.kubeconfig(source_model)
+        source_ns = await svc._resolve_namespace(source_model)
+    except Exception as exc:
+        logger.info(f"Source cluster {source_model.name} unreachable during fence: {exc}")
+        ctx["source_was_up"] = False
+        return
+
+    def _check_up() -> str | None:
+        k8s_client = svc._build_k8s_client(source_kubeconfig)
+        custom_api = client.CustomObjectsApi(k8s_client)
+        core_v1 = client.CoreV1Api(k8s_client)
+
+        info = _inspect_cnpg_cluster(custom_api, source_ns, source_model.name)
+        src_pod = info.get("current_primary")
+        ready = int(info.get("ready_instances") or 0)
+        if not src_pod or ready < 1:
+            return None
+
+        ping = _exec_pg_sql(core_v1, source_ns, src_pod, "SELECT 1;")
+        if not ping:
+            return None
+        return src_pod
+
+    try:
+        src_pod = await asyncio.to_thread(_check_up)
+    except Exception as exc:
+        logger.info(f"Source cluster {source_model.name} unreachable during fence: {exc}")
+        src_pod = None
+
+    if not src_pod:
+        ctx["source_was_up"] = False
+        return
+
+    extra = deepcopy(source_state.extra_data or {})
+    extra["fenced_readonly"] = True
+    source_state.extra_data = extra
+    flag_modified(source_state, "extra_data")
+    await svc.session.commit()
+    await svc.deploy(source_model)
+
+    def _check_readonly_and_terminate() -> str:
+        k8s_client = svc._build_k8s_client(source_kubeconfig)
+        core_v1 = client.CoreV1Api(k8s_client)
+        ro_val = _exec_pg_sql(
+            core_v1, source_ns, src_pod, "SHOW default_transaction_read_only;"
+        )
+        if ro_val.strip().lower() == "on":
+            _exec_pg_sql(
+                core_v1,
+                source_ns,
+                src_pod,
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND backend_type = 'client backend';",
+            )
+        return ro_val
+
+    deadline = asyncio.get_running_loop().time() + 60
+    last_val = ""
+    while True:
+        last_val = await asyncio.to_thread(_check_readonly_and_terminate)
+        if last_val.strip().lower() == "on":
+            break
+        if asyncio.get_running_loop().time() >= deadline:
+            raise RuntimeError(
+                f"Failed to fence source cluster '{source_model.name}' to read-only (got '{last_val}')"
+            )
+        await asyncio.sleep(2)
+
+    ctx["source_was_up"] = True
+
+
+async def _wait_cnpg_cluster_stopped(
+    svc: PgSqlPlatformService,
+    model: PgSqlPlatform,
+    *,
+    timeout_seconds: int = DEFAULT_WAIT_TIMEOUT_SECONDS,
+    poll_interval: int = DEFAULT_POLL_INTERVAL_SECONDS,
+    on_progress: Any = None,
+) -> None:
+    """Wait until a hibernated CNPG Cluster has 0 ready instances."""
+    kubeconfig = await svc.kubeconfig(model)
+    namespace = await svc._resolve_namespace(model)
+    deadline = asyncio.get_running_loop().time() + timeout_seconds
+    last_detail: str | None = None
+
+    def _check() -> tuple[bool, str]:
+        k8s_client = svc._build_k8s_client(kubeconfig)
+        custom_api = client.CustomObjectsApi(k8s_client)
+        info = _inspect_cnpg_cluster(custom_api, namespace, model.name)
+        if not info:
+            return True, "Cluster not present"
+        phase = info.get("phase") or "unknown"
+        ready = int(info.get("ready_instances") or 0)
+        if ready == 0 or phase == "Cluster in hibernation":
+            return True, f"Stopped ({phase}, ready={ready})"
+        return False, f"Stopping source cluster ({phase}, ready={ready})"
+
+    while True:
+        stopped, detail = await asyncio.to_thread(_check)
+        if detail != last_detail:
+            last_detail = detail
+            if on_progress:
+                await on_progress(detail)
+        if stopped:
+            return
+        if asyncio.get_running_loop().time() >= deadline:
+            raise TimeoutError(
+                f"Timed out waiting for source cluster '{model.name}' to stop ({detail})"
+            )
+        await asyncio.sleep(poll_interval)
+
+
+async def _step_wait_zero_lag_and_stop_source(
+    svc: PgSqlPlatformService,
+    model: PgSqlPlatform,
+    dr_state: dict[str, Any],
+    on_progress: Any = None,
+) -> None:
+    """If source is up, wait for 0 replication lag and stop (hibernate) source cluster."""
+    ctx = dr_state.setdefault("context", {})
+    source_id = ctx.get("source_id") or model.replica_source_id
+    if not source_id:
+        return
+
+    try:
+        source_model = await svc.get(source_id)
+    except Exception:
+        return
+
+    source_was_up = bool(ctx.get("source_was_up"))
+    if not source_was_up:
+        if not source_model.is_stopped:
+            try:
+                await svc.stop_cluster(source_model)
+            except Exception as exc:
+                logger.info(
+                    f"Source cluster {source_model.name} is down; marking is_stopped=True in DB ({exc})"
+                )
+                source_model.is_stopped = True
+                await svc.session.flush()
+        return
+
+    if not source_model.is_stopped:
+        deadline = asyncio.get_running_loop().time() + DEFAULT_WAIT_TIMEOUT_SECONDS
+        last_msg: str | None = None
+        while True:
+            rep_status = await svc.get_replication_status(model)
+            sync_state = rep_status.get("sync_state")
+            lag_bytes = rep_status.get("lag_bytes")
+            msg = f"Sync: {sync_state}, lag: {lag_bytes if lag_bytes is not None else 'unknown'} B"
+            if msg != last_msg:
+                last_msg = msg
+                if on_progress:
+                    await on_progress(msg)
+            if sync_state == "synchronized" and lag_bytes == 0:
+                break
+            if asyncio.get_running_loop().time() >= deadline:
+                raise TimeoutError(
+                    f"Timed out waiting for 0 replication lag before stopping '{source_model.name}' ({msg})"
+                )
+            await asyncio.sleep(DEFAULT_POLL_INTERVAL_SECONDS)
+
+        if on_progress:
+            await on_progress(f"Stopping source cluster '{source_model.name}'...")
+
+    await svc.stop_cluster(source_model)
+    await svc.session.commit()
+    await _wait_cnpg_cluster_stopped(svc, source_model, on_progress=on_progress)
+
+
 async def _step_promote_cluster(
-    svc: PgSqlPlatformService, model: PgSqlPlatform
+    svc: PgSqlPlatformService, model: PgSqlPlatform, dr_state: dict[str, Any]
 ) -> None:
     """Switch model from DR replica to standalone primary and deploy via ArgoCD."""
+    ctx = dr_state.get("context") or {}
+    source_id = ctx.get("source_id") or model.replica_source_id
+
     if model.is_replica:
-        model.promoted_from_id = model.replica_source_id
+        if source_id and not model.backup_destination:
+            try:
+                source_model = await svc.get(source_id)
+                if source_model.backup_destination:
+                    model.backup_destination = source_model.backup_destination
+                    model.s3_storage_id = source_model.s3_storage_id
+                    model.backup_retention_policy = source_model.backup_retention_policy
+                    model.backup_encryption = source_model.backup_encryption
+            except Exception as exc:
+                logger.debug(f"Could not inherit backup config from source {source_id}: {exc}")
+
+        model.promoted_from_id = source_id
         model.is_replica = False
         model.replica_source_id = None
         model.replica_source_host = None
-        await svc.session.flush()
+        await svc.session.commit()
     await svc.deploy(model)
-
-    # Also patch the live CNPG Cluster CR directly so promotion begins immediately
-    # without waiting for ArgoCD's periodic sync, and request an ArgoCD refresh.
-    kubeconfig = await svc.kubeconfig(model)
-    namespace = await svc._resolve_namespace(model)
-
-    def _patch_live_cluster() -> None:
-        k8s_client = svc._build_k8s_client(kubeconfig)
-        custom_api = client.CustomObjectsApi(k8s_client)
-        try:
-            custom_api.patch_namespaced_custom_object(
-                group="postgresql.cnpg.io",
-                version="v1",
-                namespace=namespace,
-                plural="clusters",
-                name=model.name,
-                body={"spec": {"replica": {"enabled": False}}},
-            )
-        except client.exceptions.ApiException as exc:
-            logger.debug(
-                f"Could not patch Cluster/{model.name} replica.enabled=false: {exc.reason}"
-            )
-        try:
-            custom_api.patch_namespaced_custom_object(
-                group="argoproj.io",
-                version="v1alpha1",
-                namespace="argocd",
-                plural="applications",
-                name=model.name,
-                body={"metadata": {"annotations": {"argocd.argoproj.io/refresh": "normal"}}},
-            )
-        except client.exceptions.ApiException as exc:
-            logger.debug(
-                f"Could not refresh ArgoCD Application/{model.name}: {exc.reason}"
-            )
-
-    await asyncio.to_thread(_patch_live_cluster)
 
 
 async def _wait_cnpg_cluster_healthy(
@@ -157,11 +326,12 @@ async def _wait_cnpg_cluster_healthy(
     model: PgSqlPlatform,
     *,
     require_not_replica: bool = False,
+    require_is_replica: bool = False,
     timeout_seconds: int = DEFAULT_WAIT_TIMEOUT_SECONDS,
     poll_interval: int = DEFAULT_POLL_INTERVAL_SECONDS,
     on_progress: Any = None,
 ) -> None:
-    """Poll Kubernetes CNPG Cluster CR until healthy (and optionally non-replica)."""
+    """Poll Kubernetes CNPG Cluster CR until healthy (and optionally non-replica/replica)."""
     kubeconfig = await svc.kubeconfig(model)
     namespace = await svc._resolve_namespace(model)
     deadline = asyncio.get_running_loop().time() + timeout_seconds
@@ -185,19 +355,9 @@ async def _wait_cnpg_cluster_healthy(
 
         spec = cluster.get("spec") or {}
         if require_not_replica and (spec.get("replica") or {}).get("enabled"):
-            if not model.is_replica:
-                try:
-                    custom_api.patch_namespaced_custom_object(
-                        group="postgresql.cnpg.io",
-                        version="v1",
-                        namespace=namespace,
-                        plural="clusters",
-                        name=model.name,
-                        body={"spec": {"replica": {"enabled": False}}},
-                    )
-                except client.exceptions.ApiException:
-                    pass
             return False, "Cluster spec.replica.enabled is still true (waiting for ArgoCD sync)"
+        if require_is_replica and not (spec.get("replica") or {}).get("enabled"):
+            return False, "Cluster spec.replica.enabled is not true yet (waiting for ArgoCD sync)"
 
         status = cluster.get("status") or {}
         phase = status.get("phase", "unknown")
@@ -265,6 +425,137 @@ async def _step_verify_rw_pooler(
         await asyncio.sleep(DEFAULT_POLL_INTERVAL_SECONDS)
 
 
+async def _step_reconfigure_source_as_replica(
+    svc: PgSqlPlatformService,
+    model: PgSqlPlatform,
+    dr_state: dict[str, Any],
+    on_progress: Any = None,
+) -> None:
+    """Reconfigure the old source cluster as a DR replica of the promoted primary and start it."""
+    ctx = dr_state.get("context") or {}
+    source_id = ctx.get("source_id") or model.promoted_from_id
+    if not source_id:
+        return
+
+    try:
+        source_model = await svc.get(source_id)
+    except Exception:
+        return
+
+    already_reconfigured = (
+        source_model.is_replica
+        and source_model.replica_source_id == model.id
+        and not source_model.is_stopped
+    )
+    if already_reconfigured:
+        source_kubeconfig = await svc.kubeconfig(source_model)
+        source_ns = await svc._resolve_namespace(source_model)
+
+        def _is_k8s_replica_configured() -> bool:
+            k8s_client = svc._build_k8s_client(source_kubeconfig)
+            custom_api = client.CustomObjectsApi(k8s_client)
+            try:
+                cluster = custom_api.get_namespaced_custom_object(
+                    group="postgresql.cnpg.io",
+                    version="v1",
+                    namespace=source_ns,
+                    plural="clusters",
+                    name=source_model.name,
+                )
+                return bool(((cluster.get("spec") or {}).get("replica") or {}).get("enabled"))
+            except client.exceptions.ApiException:
+                return False
+
+        already_reconfigured = await asyncio.to_thread(_is_k8s_replica_configured)
+
+    if not already_reconfigured:
+        source_kubeconfig = await svc.kubeconfig(source_model)
+        source_ns = await svc._resolve_namespace(source_model)
+
+        replica_host: str | None = None
+        try:
+            source_project = await svc.project(source_model)
+            target_project = await svc.project(model)
+            if (
+                source_project
+                and target_project
+                and source_project.k8s_cluster_id != target_project.k8s_cluster_id
+            ):
+                target_state = await svc.platform_state(model)
+                lb_ips = (
+                    (target_state.extra_data or {}).get("load_balancer_ips")
+                    if target_state
+                    else None
+                )
+                if lb_ips:
+                    replica_host = lb_ips[0]
+        except Exception as exc:
+            logger.debug(f"Could not resolve cross-cluster LB host: {exc}")
+
+        source_model.is_replica = True
+        source_model.replica_source_id = model.id
+        source_model.replication_mode = ctx.get("replication_mode") or "object_store"
+        source_model.replica_source_port = int(ctx.get("replica_source_port") or 5432)
+        source_model.replica_source_host = replica_host
+        source_model.enable_backup = False
+        source_model.is_stopped = False
+        source_state = await svc.platform_state(source_model)
+        if source_state and isinstance(source_state.extra_data, dict) and source_state.extra_data.get("fenced_readonly"):
+            extra = deepcopy(source_state.extra_data)
+            extra.pop("fenced_readonly", None)
+            source_state.extra_data = extra
+            flag_modified(source_state, "extra_data")
+        await svc.session.commit()
+
+        if on_progress:
+            await on_progress(
+                f"Updating ArgoCD Application for '{source_model.name}' to replica mode..."
+            )
+        # Deploy ArgoCD Application FIRST so selfHeal recreates the Cluster in replica mode
+        await svc.deploy(source_model)
+
+        if on_progress:
+            await on_progress(
+                f"Cleaning up old primary CR/PVCs on '{source_model.name}'..."
+            )
+
+        def _cleanup_old_cluster_and_pvcs() -> None:
+            k8s_client = svc._build_k8s_client(source_kubeconfig)
+            custom_api = client.CustomObjectsApi(k8s_client)
+            core_v1 = client.CoreV1Api(k8s_client)
+            try:
+                custom_api.delete_namespaced_custom_object(
+                    group="postgresql.cnpg.io",
+                    version="v1",
+                    namespace=source_ns,
+                    plural="clusters",
+                    name=source_model.name,
+                )
+            except client.exceptions.ApiException as exc:
+                if exc.status != 404:
+                    raise
+
+            pvcs = core_v1.list_namespaced_persistent_volume_claim(
+                namespace=source_ns,
+                label_selector=f"cnpg.io/cluster={source_model.name}",
+            )
+            for pvc in pvcs.items:
+                if pvc.metadata and pvc.metadata.name:
+                    try:
+                        core_v1.delete_namespaced_persistent_volume_claim(
+                            name=pvc.metadata.name, namespace=source_ns
+                        )
+                    except client.exceptions.ApiException as exc:
+                        if exc.status != 404:
+                            raise
+
+        await asyncio.to_thread(_cleanup_old_cluster_and_pvcs)
+
+    await _wait_cnpg_cluster_healthy(
+        svc, source_model, require_is_replica=True, on_progress=on_progress
+    )
+
+
 async def _run_dr_workflow(platform_id: int) -> None:
     """Execute pending/running steps sequentially for a PostgreSQL DR workflow."""
     async with AsyncSession(get_engine(), expire_on_commit=False) as session:
@@ -292,6 +583,7 @@ async def _run_dr_workflow(platform_id: int) -> None:
             current_step["message"] = "Executing..."
             current_step["updated_at"] = _now_iso()
             _persist_dr_state(state, dr_state)
+            await _sync_failover_run(session, dr_state)
             await session.commit()
 
             model = await svc.get(platform_id)
@@ -312,16 +604,29 @@ async def _run_dr_workflow(platform_id: int) -> None:
                             s["updated_at"] = _now_iso()
                             break
                     _persist_dr_state(prog_state, prog_dr)
+                    await _sync_failover_run(prog_session, prog_dr)
                     await prog_session.commit()
 
             try:
                 if operation == "promote":
-                    if step_key == "promote_cluster":
-                        await _step_promote_cluster(svc, model)
+                    if step_key == "fence_source_readonly":
+                        await _step_fence_source_readonly(svc, model, dr_state)
+                    elif step_key == "wait_zero_lag_and_stop_source":
+                        await _step_wait_zero_lag_and_stop_source(
+                            svc, model, dr_state, on_progress=_update_progress
+                        )
+                    elif step_key == "promote_cluster":
+                        await _step_promote_cluster(svc, model, dr_state)
                     elif step_key == "wait_cluster_promoted":
-                        await _step_wait_cluster_promoted(svc, model, on_progress=_update_progress)
+                        await _step_wait_cluster_promoted(
+                            svc, model, on_progress=_update_progress
+                        )
                     elif step_key == "verify_rw_pooler":
                         await _step_verify_rw_pooler(svc, model)
+                    elif step_key == "reconfigure_source_as_replica":
+                        await _step_reconfigure_source_as_replica(
+                            svc, model, dr_state, on_progress=_update_progress
+                        )
                     else:
                         raise ValueError(f"Unknown promote step: {step_key}")
                 else:
@@ -330,7 +635,9 @@ async def _run_dr_workflow(platform_id: int) -> None:
                 state = await _load_state_for_update(session, platform_id)
                 if not state:
                     return
+                latest_ctx = deepcopy(dr_state.get("context") or {})
                 dr_state = deepcopy((state.extra_data or {}).get("dr_state") or {})
+                dr_state["context"] = latest_ctx
                 for s in dr_state.get("steps") or []:
                     if s.get("key") == step_key:
                         s["status"] = "completed"
@@ -338,6 +645,7 @@ async def _run_dr_workflow(platform_id: int) -> None:
                         s["updated_at"] = _now_iso()
                         break
                 _persist_dr_state(state, dr_state)
+                await _sync_failover_run(session, dr_state)
                 await session.commit()
 
             except Exception as exc:
@@ -346,7 +654,9 @@ async def _run_dr_workflow(platform_id: int) -> None:
                 )
                 state = await _load_state_for_update(session, platform_id)
                 if state:
+                    latest_ctx = deepcopy(dr_state.get("context") or {})
                     dr_state = deepcopy((state.extra_data or {}).get("dr_state") or {})
+                    dr_state["context"] = latest_ctx
                     for s in dr_state.get("steps") or []:
                         if s.get("key") == step_key:
                             s["status"] = "failed"
@@ -356,17 +666,21 @@ async def _run_dr_workflow(platform_id: int) -> None:
                     dr_state["status"] = "error"
                     dr_state["error"] = str(exc)
                     _persist_dr_state(state, dr_state)
+                    await _sync_failover_run(session, dr_state)
                     await session.commit()
                 return
 
         # All steps completed
         state = await _load_state_for_update(session, platform_id)
         if state:
+            latest_ctx = deepcopy(dr_state.get("context") or {})
             dr_state = deepcopy((state.extra_data or {}).get("dr_state") or {})
+            dr_state["context"] = latest_ctx
             dr_state["status"] = "completed"
             dr_state["completed_at"] = _now_iso()
             dr_state["error"] = None
             _persist_dr_state(state, dr_state)
+            await _sync_failover_run(session, dr_state)
             await session.commit()
 
 
@@ -412,6 +726,7 @@ async def _recover_stuck_pgsql_dr_tasks(stale_seconds: int = 60) -> None:
                 dr_state["completed_at"] = _now_iso()
                 dr_state["error"] = None
                 _persist_dr_state(state, dr_state)
+                await _sync_failover_run(session, dr_state)
                 continue
 
             lock_key = f"{DR_LOCK_PREFIX}:{state.platform_id}"
@@ -432,6 +747,7 @@ async def _recover_stuck_pgsql_dr_tasks(stale_seconds: int = 60) -> None:
 
             dr_state["updated_at"] = _now_iso()
             _persist_dr_state(state, dr_state)
+            await _sync_failover_run(session, dr_state)
             to_dispatch.append(state.platform_id)
 
         await session.commit()

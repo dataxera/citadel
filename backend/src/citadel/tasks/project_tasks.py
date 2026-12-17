@@ -25,6 +25,7 @@ from .resiliency import (
     release_task_lock,
     run_with_lock_heartbeat,
 )
+from .tracker import sync_task_run
 
 MAX_SYNC_LOG_CHARS = 100_000
 
@@ -219,6 +220,13 @@ async def _update_project_sync_task_state(
 
     project.sync_state = sync_state
     flag_modified(project, "sync_state")
+    await sync_task_run(
+        session,
+        sync_state.get("run_id"),
+        status=sync_state.get("status"),
+        tasks_dict=sync_state.get("tasks"),
+        completed_at=sync_state.get("completed_at"),
+    )
     await session.commit()
     return all_done
 
@@ -507,6 +515,13 @@ async def _recover_stuck_project_sync_tasks(
             if _reconcile_project_sync_state_totals(updated):
                 project.sync_state = updated
                 flag_modified(project, "sync_state")
+                await sync_task_run(
+                    session,
+                    updated.get("run_id"),
+                    status=updated.get("status"),
+                    tasks_dict=updated.get("tasks"),
+                    completed_at=updated.get("completed_at"),
+                )
                 await session.commit()
                 logger.info(f"Reconciled completed sync_state for project {pid}")
                 continue

@@ -64,6 +64,7 @@ class PgSqlPlatform(PlatformBase, PlatformPlacementMixin, table=True):
     replica_source_host: Optional[str] = Field(default=None)
     replica_source_port: int = Field(default=5432)
     promoted_from_id: Optional[int] = Field(default=None)
+    is_stopped: bool = Field(default=False)
 
     @field_validator("backup_encryption")
     @classmethod

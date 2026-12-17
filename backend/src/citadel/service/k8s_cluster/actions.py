@@ -24,6 +24,7 @@ from citadel.fw.argocd_drift import (
     has_argo_source_drift,
 )
 from citadel.fw.model import ts_now
+from citadel.tasks.tracker import create_task_run, sync_task_run
 from .service import K8sClusterService
 from .model import K8sCluster, K8sClusterStatus, K8sClusterType
 
@@ -1215,7 +1216,23 @@ class SyncCoreIntegrationsAction(InstallArgoCDAction):
         if not status_model:
             status_model = K8sClusterStatus(k8s_cluster_id=self.model.id)
             self.session.add(status_model)
-        status_model.sync_state = build_initial_sync_state()
+        initial_sync_state = build_initial_sync_state()
+        triggered_by = None
+        if self.svc and hasattr(self.svc.request, "state") and hasattr(self.svc.request.state, "user"):
+            user = self.svc.request.state.user
+            triggered_by = getattr(user, "email", None) or getattr(user, "username", None)
+        run = await create_task_run(
+            self.session,
+            task_type="k8s_cluster_sync",
+            resource_type="k8s_cluster",
+            resource_id=self.model.id,
+            resource_name=self.model.name,
+            operation="sync_core_integrations",
+            tasks_dict=initial_sync_state.get("tasks"),
+            triggered_by=triggered_by,
+        )
+        initial_sync_state["run_id"] = run.id
+        status_model.sync_state = initial_sync_state
         flag_modified(status_model, "sync_state")
         await self.session.flush()
 
@@ -1302,6 +1319,13 @@ class ResumeSyncCoreIntegrationsAction(BaseAction):
                     task_info["updated_at"] = now_iso
             status_model.sync_state = updated
             flag_modified(status_model, "sync_state")
+            await sync_task_run(
+                self.session,
+                updated.get("run_id"),
+                status="in_progress",
+                tasks_dict=updated.get("tasks"),
+                error=None,
+            )
             await self.session.flush()
 
         recover_stuck_sync_tasks.delay(stale_seconds=0, k8s_cluster_id=self.model.id)

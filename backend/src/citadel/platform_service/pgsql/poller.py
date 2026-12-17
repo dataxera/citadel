@@ -61,17 +61,26 @@ class PgSQLPoller:
                     name=f"{self.model.name}",
                 )
                 status_data = cluster.get("status", {})
+                annotations = (cluster.get("metadata") or {}).get("annotations") or {}
                 phase = status_data.get("phase", "unknown")
                 instances = status_data.get("instances", 0)
                 ready_instances = status_data.get("readyInstances", 0)
 
-                status = "online" if phase == "Cluster in healthy state" else "pending"
-                if status == "online" and ready_instances < self.model.instances:
-                    status = "pending"
-                if phase == "Degraded":
-                    status = "error"
+                if (
+                    self.model.is_stopped
+                    or annotations.get("cnpg.io/hibernation") == "on"
+                    or phase == "Cluster in hibernation"
+                ):
+                    status = "stopped"
+                    message = "Stopped (hibernated)"
+                else:
+                    status = "online" if phase == "Cluster in healthy state" else "pending"
+                    if status == "online" and ready_instances < self.model.instances:
+                        status = "pending"
+                    if phase == "Degraded":
+                        status = "error"
 
-                message = f"Phase: {phase}, Instances: {ready_instances}/{instances}"
+                    message = f"Phase: {phase}, Instances: {ready_instances}/{instances}"
             except client.exceptions.ApiException as e:
                 if e.status == 404:
                     if not active:

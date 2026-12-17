@@ -22,6 +22,7 @@ from sqlmodel import select
 from citadel.fw.action import BaseAction
 from citadel.fw.argocd_drift import extract_argo_app_sources, has_argo_source_drift
 from citadel.fw.model import ts_now
+from citadel.tasks.tracker import create_task_run, sync_task_run
 from citadel.service.project.service import ProjectService
 from citadel.service.k8s_cluster import K8sCluster, K8sClusterStatus, K8sClusterType
 from citadel.service.stack.model import Stack
@@ -229,7 +230,25 @@ class SyncProjectIntegrationsAction(BaseAction):
     async def __call__(self, **kwargs):
         from citadel.tasks.project_tasks import sync_project_integrations_task
 
-        self.model.sync_state = build_initial_project_sync_state()
+        initial_sync_state = build_initial_project_sync_state()
+        triggered_by = None
+        if self.svc and hasattr(self.svc.request, "state") and hasattr(self.svc.request.state, "user"):
+            user = self.svc.request.state.user
+            triggered_by = getattr(user, "email", None) or getattr(user, "username", None)
+        run = await create_task_run(
+            self.session,
+            task_type="project_sync",
+            resource_type="project",
+            resource_id=self.model.id,
+            related_resource_type="k8s_cluster" if self.model.k8s_cluster_id else None,
+            related_resource_id=self.model.k8s_cluster_id,
+            resource_name=self.model.name,
+            operation="sync_project_integrations",
+            tasks_dict=initial_sync_state.get("tasks"),
+            triggered_by=triggered_by,
+        )
+        initial_sync_state["run_id"] = run.id
+        self.model.sync_state = initial_sync_state
         flag_modified(self.model, "sync_state")
         await self.session.flush()
 
@@ -447,6 +466,13 @@ class ResumeSyncProjectIntegrationsAction(BaseAction):
                     task_info["updated_at"] = now_iso
             self.model.sync_state = updated
             flag_modified(self.model, "sync_state")
+            await sync_task_run(
+                self.session,
+                updated.get("run_id"),
+                status="in_progress",
+                tasks_dict=updated.get("tasks"),
+                error=None,
+            )
             await self.session.flush()
 
         recover_stuck_project_sync_tasks.delay(stale_seconds=0, project_id=self.model.id)

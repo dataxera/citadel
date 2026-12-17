@@ -77,12 +77,20 @@ const ServiceView = ({
         }
     }, [selectedPlatformId, platformState?.active, platformState?.status, fetchActions]);
 
+    const drStatus = platformState?.extra_data?.dr_state?.status;
+    useEffect(() => {
+        if (drStatus === 'completed' || drStatus === 'error') {
+            fetchPlatforms();
+        }
+    }, [drStatus, fetchPlatforms]);
+
     const handleRefresh = async () => {
         if (!selectedPlatformId) return;
         setIsRefreshing(true);
         try {
             const updated = await refreshPlatformState(selectedPlatformId);
             setPlatformState(updated);
+            await fetchPlatforms();
         } finally {
             setIsRefreshing(false);
         }
@@ -383,6 +391,7 @@ const ServiceView = ({
                             pgsql={pgsql}
                             onOpenCreateReplica={handleOpenCreateReplica}
                             onOpenPromoteModal={() => setPromoteModalOpen(true)}
+                            onRefreshState={handleRefresh}
                         />
                     ),
                 },
@@ -516,7 +525,7 @@ const ServiceView = ({
         >
             <div className="space-y-4">
                 <p className="text-sm text-slate-700 dark:text-slate-300">
-                    Promoting <span className="font-semibold text-slate-900 dark:text-white">{selectedPlatform?.name}</span> will convert it into an independent, read-write primary cluster and switch its PgBouncer pooler to <code className="text-amber-600 dark:text-amber-300">rw</code>.
+                    Promoting <span className="font-semibold text-slate-900 dark:text-white">{selectedPlatform?.name}</span> will automatically fence the source primary to read-only (if online), wait for 0 replication lag, stop the source cluster without decommissioning, promote this replica to a read-write primary with its PgBouncer pooler switched to <code className="text-amber-600 dark:text-amber-300">rw</code>, and reconfigure the source cluster as a DR replica.
                 </p>
                 <div className="flex justify-end gap-2">
                     <button

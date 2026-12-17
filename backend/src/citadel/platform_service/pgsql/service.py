@@ -26,6 +26,7 @@ from citadel.celery_app import app as celery_app
 from citadel.service.s3_storage import S3StorageService
 from citadel.crypto import encrypt_password, decrypt_password
 from citadel.fw.model import ts_now
+from citadel.tasks.tracker import create_task_run, sync_task_run
 
 from .state import PgSqlState
 
@@ -33,6 +34,83 @@ logger = logging.getLogger(__name__)
 
 
 from .model import PgSqlPlatform, PgSqlPlatformState
+
+
+def build_promote_dr_state(
+    *,
+    source_id: int | None = None,
+    replication_mode: str = "object_store",
+    replica_source_port: int = 5432,
+    run_id: int | None = None,
+    initial_message: str = "Waiting to start",
+) -> dict[str, Any]:
+    """Build initial dr_state payload for a multi-step DR failover/promotion workflow."""
+    now = ts_now().isoformat()
+    return {
+        "run_id": run_id,
+        "operation": "promote",
+        "status": "in_progress",
+        "started_at": now,
+        "updated_at": now,
+        "completed_at": None,
+        "error": None,
+        "context": {
+            "source_id": source_id,
+            "replication_mode": replication_mode,
+            "replica_source_port": replica_source_port,
+            "source_was_up": None,
+        },
+        "steps": [
+            {
+                "key": "fence_source_readonly",
+                "label": "Fence source cluster to read-only (if online)",
+                "status": "pending",
+                "message": initial_message,
+                "updated_at": now,
+                "attempts": 0,
+            },
+            {
+                "key": "wait_zero_lag_and_stop_source",
+                "label": "Wait for 0 replication lag & stop source cluster",
+                "status": "pending",
+                "message": "Waiting for previous step",
+                "updated_at": now,
+                "attempts": 0,
+            },
+            {
+                "key": "promote_cluster",
+                "label": "Update cluster spec & deploy standalone primary",
+                "status": "pending",
+                "message": "Waiting for previous step",
+                "updated_at": now,
+                "attempts": 0,
+            },
+            {
+                "key": "wait_cluster_promoted",
+                "label": "Wait for CNPG cluster promotion & healthy primary",
+                "status": "pending",
+                "message": "Waiting for previous step",
+                "updated_at": now,
+                "attempts": 0,
+            },
+            {
+                "key": "verify_rw_pooler",
+                "label": "Verify read-write PgBouncer pooler readiness",
+                "status": "pending",
+                "message": "Waiting for previous step",
+                "updated_at": now,
+                "attempts": 0,
+            },
+            {
+                "key": "reconfigure_source_as_replica",
+                "label": "Reconfigure source cluster as DR replica & start",
+                "status": "pending",
+                "message": "Waiting for previous step",
+                "updated_at": now,
+                "attempts": 0,
+            },
+        ],
+    }
 
 
 class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
@@ -58,6 +136,7 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
             "restore_backup_id",
             "restore_target_time",
             "promoted_from_id",
+            "is_stopped",
         ]
 
     @classmethod
@@ -290,6 +369,17 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
         # Resolve namespace
         vars["namespace"] = await self._resolve_namespace(model)
 
+        is_fenced = False
+        if model.id is not None:
+            try:
+                state = await self.platform_state(model)
+                extra = getattr(state, "extra_data", None) if state else None
+                if isinstance(extra, dict):
+                    is_fenced = bool(extra.get("fenced_readonly"))
+            except TypeError:
+                pass
+        vars["is_fenced"] = is_fenced
+
         chart_repo, chart_name, chart_version = await self.resolve_chart(
             model, "pgsql", "main", "ghcr.io/dataxera/citadel/charts", "pgsql", "0.1.0"
         )
@@ -490,6 +580,32 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
             return {"status": "success", "restarted": restarted}
 
         return await asyncio.to_thread(_restart)
+
+    async def _set_cluster_hibernation(
+        self, model: PgSqlPlatform, *, stopped: bool
+    ) -> dict[str, Any]:
+        """Toggle CNPG hibernation and ArgoCD sync for a PostgreSQL cluster."""
+        state = await self.platform_state(model)
+        if not state or not state.active:
+            raise ValueError(f"Cluster '{model.name}' must be active.")
+
+        model.is_stopped = stopped
+        await self.session.commit()
+        await self.deploy(model)
+
+        return {
+            "status": "stopped" if stopped else "started",
+            "cluster": model.name,
+            "is_stopped": model.is_stopped,
+        }
+
+    async def stop_cluster(self, model: PgSqlPlatform) -> dict[str, Any]:
+        """Stop (hibernate) a PostgreSQL cluster without decommissioning it."""
+        return await self._set_cluster_hibernation(model, stopped=True)
+
+    async def start_cluster(self, model: PgSqlPlatform) -> dict[str, Any]:
+        """Start (unhibernate) a stopped PostgreSQL cluster."""
+        return await self._set_cluster_hibernation(model, stopped=False)
 
     async def overview_spec(self, model: PgSqlPlatform) -> ServiceOverviewSpec:
         """Return CNPG and PgBouncer Kubernetes selectors for PostgreSQL overview."""
@@ -873,12 +989,12 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
         model.is_replica = False
         model.replica_source_id = None
         model.replica_source_host = None
-        await self.session.flush()
+        await self.session.commit()
         await self.deploy(model)
         return model
 
     async def start_promote(self, model: PgSqlPlatform) -> dict[str, Any]:
-        """Enqueue a multi-step background DR promotion workflow."""
+        """Enqueue a multi-step background DR failover/promotion workflow."""
         if not model.is_replica:
             raise ValueError(f"Cluster '{model.name}' is not a DR replica.")
         state = await self.platform_state(model)
@@ -889,41 +1005,34 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
         if existing.get("status") == "in_progress":
             raise ValueError("A DR workflow is already in progress for this cluster.")
 
-        now = ts_now().isoformat()
-        dr_state = {
-            "operation": "promote",
-            "status": "in_progress",
-            "started_at": now,
-            "updated_at": now,
-            "completed_at": None,
-            "error": None,
-            "steps": [
-                {
-                    "key": "promote_cluster",
-                    "label": "Update cluster spec & deploy standalone primary",
-                    "status": "pending",
-                    "message": "Queued",
-                    "updated_at": now,
-                    "attempts": 0,
-                },
-                {
-                    "key": "wait_cluster_promoted",
-                    "label": "Wait for CNPG cluster promotion & healthy primary",
-                    "status": "pending",
-                    "message": "Waiting for previous step",
-                    "updated_at": now,
-                    "attempts": 0,
-                },
-                {
-                    "key": "verify_rw_pooler",
-                    "label": "Verify read-write PgBouncer pooler readiness",
-                    "status": "pending",
-                    "message": "Waiting for previous step",
-                    "updated_at": now,
-                    "attempts": 0,
-                },
-            ],
-        }
+        triggered_by = None
+        if hasattr(self.request, "state") and hasattr(self.request.state, "user"):
+            user = self.request.state.user
+            triggered_by = getattr(user, "email", None) or getattr(
+                user, "username", None
+            )
+
+        dr_state = build_promote_dr_state(
+            source_id=model.replica_source_id,
+            replication_mode=model.replication_mode,
+            replica_source_port=model.replica_source_port,
+            initial_message="Queued",
+        )
+        run = await create_task_run(
+            self.session,
+            task_type="pgsql_failover",
+            resource_type="pgsql",
+            resource_id=model.id,
+            related_resource_type="pgsql" if model.replica_source_id else None,
+            related_resource_id=model.replica_source_id,
+            resource_name=model.name,
+            operation="promote",
+            steps=dr_state["steps"],
+            context=dr_state["context"],
+            triggered_by=triggered_by,
+        )
+        dr_state["run_id"] = run.id
+
         platform_id = model.id
         extra = deepcopy(state.extra_data or {})
         extra["dr_state"] = dr_state
@@ -955,6 +1064,15 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
         dr_state["status"] = "in_progress"
         dr_state["error"] = None
         dr_state["updated_at"] = now
+
+        await sync_task_run(
+            self.session,
+            dr_state.get("run_id"),
+            status="in_progress",
+            steps=dr_state.get("steps"),
+            context=dr_state.get("context"),
+            error=None,
+        )
 
         platform_id = model.id
         extra = deepcopy(state.extra_data or {})

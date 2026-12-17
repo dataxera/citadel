@@ -80,6 +80,7 @@ spec:
         cluster:
           name: {{ name }}
           instances: {{ instances }}
+          hibernated: {{ 'true' if is_stopped else 'false' }}
           imageName: {{ image_name }}
           certificates:
             serverTLSSecret: {{ name }}-tls
@@ -94,6 +95,9 @@ spec:
               work_mem: "{{ pg_work_mem }}"
               maintenance_work_mem: "{{ pg_maintenance_work_mem }}"
               max_connections: "{{ pg_max_connections }}"
+              {% if is_fenced %}
+              default_transaction_read_only: "on"
+              {% endif %}
           resources:
             requests:
               cpu: "{{ cpu_request | k8s_resource }}"
@@ -151,10 +155,10 @@ spec:
           retentionPolicy: "{{ backup_retention_policy }}"
           wal:
             compression: gzip
-            encryption: "{{ backup_encryption or '' }}"
+            encryption: {{ '"' ~ backup_encryption ~ '"' if backup_encryption else 'null' }}
           data:
             compression: gzip
-            encryption: "{{ backup_encryption or '' }}"
+            encryption: {{ '"' ~ backup_encryption ~ '"' if backup_encryption else 'null' }}
           {% if s3_access_key and s3_secret_key %}
           secret:
             create: false

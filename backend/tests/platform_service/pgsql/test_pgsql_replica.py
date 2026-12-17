@@ -17,6 +17,7 @@ def _make_service():
     request = MagicMock(spec=Request)
     session = MagicMock(spec=Session)
     session.flush = AsyncMock()
+    session.commit = AsyncMock()
     svc = PgSqlPlatformService(request, session)
     svc.kubeconfig = AsyncMock(return_value="fake-kubeconfig")
     svc._resolve_namespace = AsyncMock(return_value="proj-ns")
@@ -589,3 +590,133 @@ def test_pgsql_replication_status_endpoint(client: TestClient):
         assert resp_err.status_code == 422
     finally:
         client.app.dependency_overrides.pop(PgSqlPlatformService.get_service, None)
+
+
+@pytest.mark.asyncio
+async def test_stop_and_start_cluster_actions_and_poller():
+    """Verify stop_cluster / start_cluster actions, template rendering, and poller status."""
+    from pathlib import Path
+    from jinja2 import Environment, FileSystemLoader
+    from citadel.platform_service.pgsql.actions import (
+        PgSqlStartClusterAction,
+        PgSqlStopClusterAction,
+    )
+    from citadel.platform_service.pgsql.poller import PgSQLPoller
+
+    svc = _make_service()
+    model = PgSqlPlatform(
+        id=10,
+        name="pg-main",
+        title="PG Main",
+        project_id=1,
+        instances=3,
+        is_stopped=False,
+    )
+    state = PgSqlPlatformState(id=1, platform_id=10, active=True, status="online")
+    svc.platform_state = AsyncMock(return_value=state)
+    svc.deploy = AsyncMock()
+    svc.kubeconfig = AsyncMock(return_value=None)
+    svc._resolve_namespace = AsyncMock(return_value="ns-prod")
+    svc._build_k8s_client = MagicMock(return_value=MagicMock())
+    svc.refresh_state_before_poll_write = AsyncMock(return_value=(state, True))
+
+    stop_action = PgSqlStopClusterAction(model, svc)
+    start_action = PgSqlStartClusterAction(model, svc)
+    assert await stop_action.available() is True
+    assert await start_action.available() is False
+
+    custom_api = MagicMock()
+    with patch("citadel.platform_service.pgsql.service.client.CustomObjectsApi", return_value=custom_api):
+        res_stop = await stop_action()
+    assert res_stop["status"] == "stopped"
+    assert model.is_stopped is True
+    svc.deploy.assert_awaited_once_with(model)
+    assert await stop_action.available() is False
+    assert await start_action.available() is True
+
+    # Template renders hibernated: true when is_stopped is True
+    template_dir = Path(__file__).resolve().parents[3] / "src/citadel/platform_service/pgsql/templates"
+    env = Environment(loader=FileSystemLoader(str(template_dir)))
+    env.filters["k8s_resource"] = lambda v, u="": f"{v}{u}"
+    rendered = env.get_template("10-cluster.yml.j2").render(
+        name="pg-main",
+        project_name="proj",
+        namespace="ns-prod",
+        chart_repo="ghcr.io/dataxera/citadel/charts",
+        chart_version="0.1.0",
+        chart_name="pgsql",
+        image_name="postgres:18",
+        pgbouncer_image="pgbouncer:1.25",
+        instances=3,
+        storage_size="5Gi",
+        cpu_request=0.5,
+        cpu_limit=1.0,
+        mem_request=2.0,
+        mem_limit=2.0,
+        pg_shared_buffers="512MB",
+        pg_effective_cache_size="1536MB",
+        pg_work_mem="8MB",
+        pg_maintenance_work_mem="128MB",
+        pg_max_connections=100,
+        pgbouncer_pool_mode="transaction",
+        pgbouncer_pool_size=50,
+        is_replica=False,
+        is_stopped=True,
+    )
+    assert "hibernated: true" in rendered
+
+    # Poller reports stopped when is_stopped is True
+    poller = PgSQLPoller(svc, model)
+    with patch("citadel.platform_service.pgsql.poller.config.load_incluster_config"), patch(
+        "citadel.platform_service.pgsql.poller.client.ApiClient", return_value=MagicMock()
+    ), patch("citadel.platform_service.pgsql.poller.client.CustomObjectsApi", return_value=custom_api), patch(
+        "citadel.platform_service.pgsql.poller.client.CoreV1Api", return_value=MagicMock()
+    ):
+        custom_api.get_namespaced_custom_object.return_value = {
+            "metadata": {"annotations": {"cnpg.io/hibernation": "on"}},
+            "status": {"phase": "Cluster in hibernation", "instances": 3, "readyInstances": 0},
+        }
+        await poller.poll()
+    assert state.status == "stopped"
+
+    # Start cluster
+    svc.deploy.reset_mock()
+    with patch("citadel.platform_service.pgsql.service.client.CustomObjectsApi", return_value=custom_api):
+        res_start = await start_action()
+    assert res_start["status"] == "started"
+    assert model.is_stopped is False
+    svc.deploy.assert_awaited_once_with(model)
+
+
+def test_background_task_runs_endpoint(client: TestClient):
+    """Verify GET /api/v1/background-task-runs route returns filtered historical runs."""
+    paths = {route.path for route in client.app.routes}
+    assert "/api/v1/background-task-runs" in paths
+
+    with patch(
+        "citadel.tasks.tracker.list_task_runs",
+        new=AsyncMock(
+            return_value=[
+                {
+                    "id": 1,
+                    "task_type": "pgsql_failover",
+                    "resource_type": "pgsql",
+                    "resource_id": 42,
+                    "related_resource_type": "pgsql",
+                    "related_resource_id": 10,
+                    "operation": "promote",
+                    "status": "completed",
+                    "steps": [],
+                }
+            ]
+        ),
+    ) as mock_list:
+        resp = client.get(
+            "/api/v1/background-task-runs?task_type=pgsql_failover&resource_type=pgsql&resource_id=42"
+        )
+    assert resp.status_code == 200
+    data = resp.json()["data"]
+    assert len(data) == 1
+    assert data[0]["id"] == 1
+    assert data[0]["task_type"] == "pgsql_failover"
+    mock_list.assert_awaited_once()

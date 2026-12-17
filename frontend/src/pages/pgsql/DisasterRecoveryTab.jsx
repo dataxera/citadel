@@ -15,6 +15,7 @@ import {
     RefreshCw,
     XCircle,
 } from 'lucide-react';
+import BackgroundTaskHistoryCard from '../../components/BackgroundTaskHistoryCard';
 import { useNotification } from '../../providers/NotificationProvider';
 import { useVisibilityPolling } from '../../hooks/useStatePolling';
 import { cn } from '../../utils/cn';
@@ -79,27 +80,49 @@ const DisasterRecoveryTab = ({
     pgsql,
     onOpenCreateReplica,
     onOpenPromoteModal,
+    onRefreshState,
 }) => {
-    const { showError } = useNotification();
-    const { getReplicationStatus } = pgsql;
+    const { showError, showSuccess } = useNotification();
+    const { getReplicationStatus, resumeDrWorkflow } = pgsql;
 
     const isReplica = Boolean(selectedPlatform?.is_replica);
     const isPromoted = Boolean(selectedPlatform?.promoted_from_id) && !isReplica;
     const isActive = Boolean(platformState?.active);
+    const drState = platformState?.extra_data?.dr_state || null;
 
     const [repStatus, setRepStatus] = useState(null);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
+    const [resuming, setResuming] = useState(false);
+
+    const handleResumeDr = async () => {
+        if (!platformId || !resumeDrWorkflow) return;
+        setResuming(true);
+        try {
+            await resumeDrWorkflow(platformId);
+            showSuccess('DR failover workflow resumed');
+            if (onRefreshState) await onRefreshState();
+        } catch (err) {
+            showError(`Failed to resume DR workflow: ${err.response?.data?.detail || err.message}`);
+        } finally {
+            setResuming(false);
+        }
+    };
 
     const fetchReplicationStatus = useCallback(
         async (silent = false) => {
-            if (!platformId || !isReplica || !isActive) return;
+            if (!platformId || !isReplica || !isActive || drState?.status === 'in_progress') return;
             if (!silent) setLoading(true);
             try {
                 const data = await getReplicationStatus(platformId);
                 setRepStatus(data || null);
                 setError(null);
             } catch (err) {
+                if (err.response?.status === 422) {
+                    setRepStatus(null);
+                    setError(null);
+                    return;
+                }
                 const msg = err.response?.data?.detail || err.message;
                 setError(msg);
                 if (!silent) {
@@ -109,21 +132,21 @@ const DisasterRecoveryTab = ({
                 if (!silent) setLoading(false);
             }
         },
-        [platformId, isReplica, isActive, getReplicationStatus, showError]
+        [platformId, isReplica, isActive, drState?.status, getReplicationStatus, showError]
     );
 
     useEffect(() => {
-        if (platformId && isReplica && isActive) {
+        if (platformId && isReplica && isActive && drState?.status !== 'in_progress') {
             fetchReplicationStatus(false);
         } else {
             setRepStatus(null);
             setError(null);
         }
-    }, [platformId, isReplica, isActive, fetchReplicationStatus]);
+    }, [platformId, isReplica, isActive, drState?.status, fetchReplicationStatus]);
 
     useVisibilityPolling(
         () => fetchReplicationStatus(true),
-        Boolean(platformId && isReplica && isActive),
+        Boolean(platformId && isReplica && isActive && drState?.status !== 'in_progress'),
         10000
     );
 
@@ -164,7 +187,8 @@ const DisasterRecoveryTab = ({
                                 id="pgsql-dr-promote-btn"
                                 type="button"
                                 onClick={onOpenPromoteModal}
-                                className="px-3.5 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                                disabled={drState?.status === 'in_progress'}
+                                className="px-3.5 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
                             >
                                 <ArrowUpRight className="w-4 h-4" />
                                 Promote to Primary
@@ -337,6 +361,20 @@ const DisasterRecoveryTab = ({
                     ) : null}
                 </div>
             )}
+
+            <BackgroundTaskHistoryCard
+                id="pgsql-dr-history-card"
+                taskType="pgsql_failover"
+                resourceType="pgsql"
+                resourceId={platformId}
+                title="Failover Run History"
+                subtitle="Historical DR failover executions and step-by-step state"
+                emptyText="No failover runs recorded for this cluster yet."
+                refreshKey={drState?.updated_at || drState?.status}
+                onResume={handleResumeDr}
+                resuming={resuming}
+                allowResumeInProgress={true}
+            />
         </div>
     );
 };

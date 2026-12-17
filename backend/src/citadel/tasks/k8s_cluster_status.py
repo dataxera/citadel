@@ -22,6 +22,7 @@ from .resiliency import (
     release_task_lock,
     run_with_lock_heartbeat,
 )
+from .tracker import sync_task_run
 
 
 @app.task(acks_late=False, reject_on_worker_lost=False, max_retries=0, ignore_result=True)
@@ -431,6 +432,13 @@ async def _update_sync_task_state(
 
     status_model.sync_state = sync_state
     flag_modified(status_model, "sync_state")
+    await sync_task_run(
+        session,
+        sync_state.get("run_id"),
+        status=sync_state.get("status"),
+        tasks_dict=sync_state.get("tasks"),
+        completed_at=sync_state.get("completed_at"),
+    )
     await session.commit()
     return all_done
 
@@ -784,6 +792,13 @@ async def _recover_stuck_sync_tasks(
             if _reconcile_sync_state_totals(updated):
                 status_model.sync_state = updated
                 flag_modified(status_model, "sync_state")
+                await sync_task_run(
+                    session,
+                    updated.get("run_id"),
+                    status=updated.get("status"),
+                    tasks_dict=updated.get("tasks"),
+                    completed_at=updated.get("completed_at"),
+                )
                 await session.commit()
                 logger.info(f"Reconciled completed sync_state for cluster {cid}")
                 poll_k8s_cluster_status.delay(cid)
