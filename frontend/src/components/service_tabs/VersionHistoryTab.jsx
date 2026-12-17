@@ -396,7 +396,7 @@ const VersionHistoryTab = ({
                                 type="button"
                                 disabled={isRollingBack}
                                 onClick={handleConfirmRollback}
-                                className="px-4 py-2 rounded-lg text-sm font-bold bg-amber-500 hover:bg-amber-600 text-white flex items-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
+                                className="px-4 py-2 rounded-lg text-sm font-bold bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-700 dark:text-amber-400 flex items-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
                             >
                                 {isRollingBack ? (
                                     <>

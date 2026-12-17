@@ -176,6 +176,7 @@ const PlatformServiceView = ({
                         </span>
                         {platformState?.message && (
                             <button
+                                id="platform-service-status-details-btn"
                                 type="button"
                                 onClick={() => setIsStatusModalOpen(true)}
                                 className="flex items-center gap-1.5 text-sm text-slate-400 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700/80 px-2.5 py-0.5 rounded transition-colors cursor-pointer max-w-xs sm:max-w-sm md:max-w-md min-w-0 text-left border border-transparent hover:border-slate-300 dark:hover:border-slate-700"
@@ -203,7 +204,7 @@ const PlatformServiceView = ({
                                     className={cn(
                                         "px-4 py-2 text-sm flex items-center gap-2 disabled:opacity-60",
                                         isOutdated
-                                            ? "bg-amber-500 hover:bg-amber-600 text-white font-bold rounded-xl shadow-lg shadow-amber-500/25 transition-all"
+                                            ? "bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-700 dark:text-amber-400 font-bold rounded-xl transition-all"
                                             : "dxc-btn-secondary"
                                     )}
                                 >
@@ -306,7 +307,7 @@ const PlatformServiceView = ({
                                 type="button"
                                 onClick={handleSyncConfig}
                                 disabled={isSyncing}
-                                className="bg-amber-500 hover:bg-amber-600 text-white font-bold px-5 py-2.5 rounded-xl text-xs flex items-center gap-2 shrink-0 shadow-md shadow-amber-500/20 transition-all disabled:opacity-60"
+                                className="bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-700 dark:text-amber-400 font-bold px-5 py-2.5 rounded-xl text-xs flex items-center gap-2 shrink-0 transition-all disabled:opacity-60"
                             >
                                 <RefreshCw size={14} className={isSyncing ? 'animate-spin' : ''} />
                                 <span>{isSyncing ? 'Syncing...' : 'Sync Config'}</span>
@@ -463,6 +464,18 @@ const PlatformServiceView = ({
                         </div>
 
                         <div className="flex justify-end gap-3 pt-2">
+                            {canOpenArgoCd && (
+                                <a
+                                    id="platform-service-status-argocd-link"
+                                    href={argocdUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="dxc-btn-primary px-4 py-2 text-sm inline-flex items-center gap-2"
+                                >
+                                    <span>Open in ArgoCD</span>
+                                    <ExternalLink size={14} />
+                                </a>
+                            )}
                             <button
                                 type="button"
                                 onClick={() => setIsStatusModalOpen(false)}

@@ -908,7 +908,7 @@ const ServiceView = ({
                         <button
                             onClick={handleSyncIntegrations}
                             disabled={isSyncInProgress || !selectedProject.k8s_cluster_id}
-                            className="px-4 py-2 text-sm flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed bg-amber-500 hover:bg-amber-600 text-white font-bold rounded-xl shadow-lg shadow-amber-500/25 transition-all"
+                            className="px-4 py-2 text-sm flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-700 dark:text-amber-400 font-bold rounded-xl transition-all"
                             id="project-sync-integrations-btn"
                         >
                             <RefreshCw size={16} className={isSyncInProgress ? "animate-spin" : ""} />
@@ -940,7 +940,7 @@ const ServiceView = ({
                         id="alert-sync-project-integrations-btn"
                         onClick={handleSyncIntegrations}
                         disabled={isSyncInProgress || !selectedProject.k8s_cluster_id}
-                        className="bg-amber-500 hover:bg-amber-600 text-white font-bold px-5 py-2.5 rounded-xl text-xs flex items-center gap-2 shrink-0 shadow-md shadow-amber-500/20 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                        className="bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-700 dark:text-amber-400 font-bold px-5 py-2.5 rounded-xl text-xs flex items-center gap-2 shrink-0 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                         <RefreshCw size={14} className={isSyncInProgress ? "animate-spin" : ""} />
                         {isSyncInProgress ? 'Syncing...' : 'Sync Integrations'}

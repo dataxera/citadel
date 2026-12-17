@@ -160,7 +160,7 @@ const DriftDetailsModal = ({
                                 await onSync();
                             }}
                             disabled={isSyncing}
-                            className="bg-amber-500 hover:bg-amber-600 text-white font-bold px-4 py-2 rounded-xl text-xs flex items-center gap-2 transition-all disabled:opacity-60"
+                            className="bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-700 dark:text-amber-400 font-bold px-4 py-2 rounded-xl text-xs flex items-center gap-2 transition-all disabled:opacity-60"
                         >
                             <RefreshCw size={14} className={isSyncing ? 'animate-spin' : ''} />
                             <span>{isSyncing ? 'Syncing...' : 'Sync Config'}</span>

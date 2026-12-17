@@ -75,7 +75,7 @@ const WizardSyncSection = ({
                         id={`${idPrefix}-sync-btn`}
                         type="button"
                         onClick={onSync}
-                        className="shrink-0 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold px-4 py-2 rounded-xl flex items-center gap-1.5 transition-colors"
+                        className="shrink-0 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-700 dark:text-amber-400 text-xs font-bold px-4 py-2 rounded-xl flex items-center gap-1.5 transition-colors"
                     >
                         <RefreshCw size={14} />
                         {syncButtonLabel}
