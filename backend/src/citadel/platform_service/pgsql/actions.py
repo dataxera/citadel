@@ -18,7 +18,9 @@ class PgSqlBackupAction(BaseAction):
     """Action to trigger a CNPG backup."""
 
     async def available(self) -> bool:
-        """Only available for active platforms."""
+        """Only available for active non-replica platforms."""
+        if self.model.is_replica:
+            return False
         state = await self.svc.platform_state(self.model)
         return state is not None and state.active
 
@@ -69,3 +71,20 @@ class PgSqlBackupAction(BaseAction):
                 raise RuntimeError(f"Failed to trigger backup: {e.reason}")
 
         return await asyncio.to_thread(_create_backup)
+
+
+@PgSqlPlatformService.register_action("promote")
+class PgSqlPromoteAction(BaseAction):
+    """Action to promote a DR replica cluster to a standalone read-write primary."""
+
+    async def available(self) -> bool:
+        """Only available for active DR replica platforms."""
+        if not self.model.is_replica:
+            return False
+        state = await self.svc.platform_state(self.model)
+        return state is not None and state.active
+
+    async def __call__(self, **kwargs):
+        """Enqueue multi-step background DR promotion to standalone primary."""
+        dr_state = await self.svc.start_promote(self.model)
+        return {"status": "accepted", "cluster": self.model.name, "dr_state": dr_state}

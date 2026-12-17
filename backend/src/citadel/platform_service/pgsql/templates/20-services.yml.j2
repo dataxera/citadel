@@ -23,5 +23,5 @@ spec:
     protocol: TCP
     name: pgbouncer
   selector:
-    cnpg.io/poolerName: {{ name }}-pooler-rw
+    cnpg.io/poolerName: {{ name }}-pooler-{{ 'ro' if (is_replica and instances > 1) else 'rw' }}
 {% endif %}

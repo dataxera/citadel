@@ -1,24 +1,28 @@
 # SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 # SPDX-License-Identifier: AGPLv3+
 
+import os
 from .base import BaseReleaser
 
 # Configuration
 VERSION_FILE = "images/pgsql/VERSION.txt"
+CHART_FILE = "charts/pgsql/Chart.yaml"
+CHART_VERSION_FILE = "charts/pgsql/VERSION.txt"
 IMAGE_NAME = "pgsql"
 RELEASED_VERSION_FILE = "images/pgsql/RELEASED_VERSION.txt"
 
 
 class PgSqlReleaser(BaseReleaser):
-    """Releaser for the custom PostgreSQL container image."""
+    """Releaser for the custom PostgreSQL container image and Helm chart."""
 
     def __init__(self, *args, **kwargs):
         """Initialize the PostgreSQL releaser state."""
         super().__init__(*args, **kwargs)
         self.new_image_released = self.release_image
+        self.release_chart_version = self.chart_version
 
     def prep(self, version=None):
-        """Prepare release: update versions and build the Docker image."""
+        """Prepare release: update versions, build the Docker image, and package the Helm chart."""
         self.ensure_clean_working_tree()
         release_new_image = self.should_release_image(
             "Release new image version? [y/N]: "
@@ -39,7 +43,20 @@ class PgSqlReleaser(BaseReleaser):
             version = self.get_version(RELEASED_VERSION_FILE)
             print(f"Using current app version {version} (no new image release).")
 
-        print(f"Preparing PgSQL release {version} ...")
+        current_chart_version = self.get_chart_version(CHART_FILE)
+        recommended_chart_version = current_chart_version.replace("-alpha", "")
+        new_chart_version = self.prompt(
+            f"Enter chart version to release [{recommended_chart_version}]: ",
+            default=recommended_chart_version,
+            override=self.chart_version,
+        )
+
+        self.release_chart_version = new_chart_version
+        print(
+            f"Preparing PgSQL release {version} (Chart: {new_chart_version}) ..."
+        )
+        self.update_chart(CHART_FILE, version=new_chart_version, app_version=version)
+        self.set_version(CHART_VERSION_FILE, new_chart_version)
 
         if release_new_image:
             image_tag = f"{self.registry}/{IMAGE_NAME}:{version}"
@@ -61,11 +78,22 @@ class PgSqlReleaser(BaseReleaser):
         else:
             print("Skipping image build as requested.")
 
+        if os.path.isdir("charts/pgsql"):
+            print("Updating Helm dependencies ...")
+            self.run_command(["helm", "dependency", "update", "charts/pgsql"])
+
+            print("Packaging Helm chart ...")
+            self.run_command(["helm", "package", "charts/pgsql"])
+        else:
+            print(
+                "Warning: charts/pgsql directory not found, skipping helm packaging."
+            )
+
         print(f"Successfully prepared release {version}")
         return version
 
     def push(self, version=None):
-        """Push release: push Docker images to the container registry."""
+        """Push release: push Docker images and Helm package to the registries."""
         if not version:
             version = self.image_version or self.get_version(VERSION_FILE)
 
@@ -84,23 +112,34 @@ class PgSqlReleaser(BaseReleaser):
         else:
             print("Skipping image push as no new image was released.")
 
+        chart_version = self.get_chart_version(CHART_FILE)
+        chart_package = f"pgsql-{chart_version}.tgz"
+        if os.path.exists(chart_package):
+            print(f"Pushing Helm package {chart_package} to {self.chart_registry} ...")
+            self.run_command(["helm", "push", chart_package, self.chart_registry])
+        else:
+            print(f"Warning: Helm package {chart_package} not found, skipping push.")
+
         print(f"Release {version} pushed successfully!")
 
     def post(self, version=None):
         """Post-release: git commit/tag/push current state, then bump version for next cycle."""
         self.ensure_clean_working_tree(
-            allowed_files=[VERSION_FILE, RELEASED_VERSION_FILE]
+            allowed_files=[VERSION_FILE, CHART_FILE, CHART_VERSION_FILE, RELEASED_VERSION_FILE]
         )
         if not version:
             version = self.image_version or self.get_version(VERSION_FILE)
 
+        current_chart_version = self.release_chart_version or self.get_chart_version(
+            CHART_FILE
+        )
         if self.new_image_released:
             self.set_version(RELEASED_VERSION_FILE, version)
 
         self.git_ops(
-            version_files=[VERSION_FILE, RELEASED_VERSION_FILE],
-            tag=f"{IMAGE_NAME}-v{version}",
-            message=f"release {IMAGE_NAME} {version}",
+            version_files=[VERSION_FILE, CHART_FILE, CHART_VERSION_FILE, RELEASED_VERSION_FILE],
+            tag=f"{IMAGE_NAME}-v{current_chart_version}",
+            message=f"release {IMAGE_NAME} {current_chart_version} (app: {version})",
         )
 
         if self.skip_next_dev:
@@ -113,7 +152,7 @@ class PgSqlReleaser(BaseReleaser):
                 "Was a new image version released? [y/N]: ", default=False
             )
 
-        updated_files = []
+        updated_files = [CHART_FILE, CHART_VERSION_FILE]
         if new_image_released:
             recommended_next_image = self.bump_version_patch(version)
             if "-alpha" not in recommended_next_image:
@@ -128,21 +167,37 @@ class PgSqlReleaser(BaseReleaser):
 
             print(f"Starting next app development cycle {next_app_version} ...")
             self.set_version(VERSION_FILE, next_app_version)
+            self.update_chart(CHART_FILE, app_version=next_app_version)
             updated_files.append(VERSION_FILE)
         else:
             print("Skipping image version bump as no new image was released.")
 
-        if updated_files:
-            confirm = self.confirm(
-                "Commit start of next development cycle? [y/N]: ",
-                default=False,
-                is_git=True,
+        current_chart_version = self.get_chart_version(CHART_FILE)
+        recommended_next_chart = self.bump_version_patch(current_chart_version)
+        if "-alpha" not in recommended_next_chart:
+            recommended_next_chart = f"{recommended_next_chart}-alpha"
+
+        print(f"Current chart version released: {current_chart_version}")
+        next_chart_version = self.prompt(
+            f"Enter next chart development version [{recommended_next_chart}]: ",
+            default=recommended_next_chart,
+            override=self.next_chart_version,
+        )
+        print(f"Starting next chart development cycle {next_chart_version} ...")
+        self.update_chart(CHART_FILE, version=next_chart_version)
+        self.set_version(CHART_VERSION_FILE, next_chart_version)
+
+        confirm = self.confirm(
+            "Commit start of next development cycle? [y/N]: ",
+            default=False,
+            is_git=True,
+        )
+        if confirm:
+            self.git_commit(
+                files=updated_files,
+                message=f"bump version to chart={next_chart_version}"
+                + (f", app={next_app_version}" if new_image_released else ""),
             )
-            if confirm:
-                self.git_commit(
-                    files=updated_files,
-                    message=f"bump version to app={next_app_version}",
-                )
 
     def full(self, version=None):
         """Run full release cycle (prep, push, post)."""

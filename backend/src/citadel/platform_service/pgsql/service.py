@@ -11,6 +11,7 @@ from sqlmodel import Field
 from typing import Any, Optional, Literal
 from pydantic import field_validator, ValidationError, model_validator
 from citadel.fw.exc import FieldValidationError
+from copy import deepcopy
 from datetime import datetime, timezone
 import base64
 import logging
@@ -18,7 +19,9 @@ import os
 import asyncio
 import tempfile
 from kubernetes import client, config
+from sqlalchemy.orm.attributes import flag_modified
 import yaml
+from citadel.celery_app import app as celery_app
 from citadel.service.s3_storage import S3StorageService
 from citadel.crypto import encrypt_password, decrypt_password
 from citadel.fw.model import ts_now
@@ -45,7 +48,7 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
 
     @classmethod
     def internal_fields(cls) -> list[str]:
-        """Hide recovery bootstrap fields from standard create and edit forms."""
+        """Hide recovery bootstrap and internal DR fields from standard create and edit forms."""
         return [
             *super().internal_fields(),
             "restore_source_cluster",
@@ -53,6 +56,7 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
             "restore_s3_storage_id",
             "restore_backup_id",
             "restore_target_time",
+            "promoted_from_id",
         ]
 
     @classmethod
@@ -95,6 +99,12 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
                 "label": "Networking & Pooling",
                 "description": "PgBouncer connection pooling and external LoadBalancer exposure.",
                 "order": 4,
+            },
+            {
+                "id": "replication",
+                "label": "DR Replication",
+                "description": "Configure this cluster as a Disaster Recovery (DR) replica of an existing PostgreSQL primary.",
+                "order": 5,
             },
         ]
 
@@ -232,6 +242,42 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
                 "label": "Enable Load Balancer",
                 "fieldset": "networking",
             },
+            "is_replica": {
+                "order": 30,
+                "type": "boolean",
+                "label": "Deploy as DR Replica",
+                "fieldset": "replication",
+            },
+            "replica_source_id": {
+                "order": 31,
+                "label": "Source Primary Cluster",
+                "type": "relationship",
+                "endpoint": "/api/v1/platform/pgsql",
+                "field": "id",
+                "fieldset": "replication",
+            },
+            "replication_mode": {
+                "order": 32,
+                "label": "Replication Mode",
+                "type": "select",
+                "options": [
+                    {"label": "Object Store (S3 / Barman WAL)", "value": "object_store"},
+                    {"label": "Direct Streaming (pg_basebackup / Cilium)", "value": "streaming"},
+                    {"label": "Hybrid (Streaming + S3 WAL Fallback)", "value": "hybrid"},
+                ],
+                "fieldset": "replication",
+            },
+            "replica_source_host": {
+                "order": 33,
+                "label": "Source Host Override (Optional)",
+                "placeholder": "Auto-resolved (<primary>-rw.<ns>.svc.cluster.local)",
+                "fieldset": "replication",
+            },
+            "replica_source_port": {
+                "order": 34,
+                "label": "Source Port",
+                "fieldset": "replication",
+            },
         }
 
     async def template_vars(self, model: PgSqlPlatform) -> dict:
@@ -244,7 +290,7 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
         vars["namespace"] = await self._resolve_namespace(model)
 
         chart_repo, chart_name, chart_version = await self.resolve_chart(
-            model, "pgsql", "main", "https://cloudnative-pg.github.io/charts", "cluster", "0.5.0"
+            model, "pgsql", "main", "ghcr.io/dataxera/citadel/charts", "pgsql", "0.1.0"
         )
         vars["chart_repo"] = chart_repo
         vars["chart_name"] = chart_name
@@ -299,7 +345,102 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
                     )
                 except Exception:
                     vars["restore_s3_secret_key"] = restore_s3.secret_key
+
+        if model.is_replica and model.replica_source_id:
+            source_model = await self.get(model.replica_source_id)
+            vars["replica_source_cluster"] = source_model.name
+            source_ns = await self._resolve_namespace(source_model)
+            vars["replica_source_host"] = (
+                model.replica_source_host
+                or f"{source_model.name}-rw.{source_ns}.svc.cluster.local"
+            )
+            vars["replica_source_port"] = model.replica_source_port or 5432
+
+            if model.replication_mode in ("object_store", "hybrid"):
+                if not source_model.backup_destination:
+                    raise ValueError(
+                        f"Source primary '{source_model.name}' must have a backup destination configured for {model.replication_mode} replication."
+                    )
+                vars["replica_backup_destination"] = source_model.backup_destination
+                if source_model.s3_storage_id:
+                    s3_svc = S3StorageService(self.request, self.session)
+                    rep_s3 = await s3_svc.get(source_model.s3_storage_id)
+                    vars["replica_s3_region"] = rep_s3.region
+                    vars["replica_s3_access_key"] = rep_s3.access_key
+                    vars["replica_s3_endpoint_url"] = rep_s3.endpoint_url
+                    if rep_s3.secret_key:
+                        try:
+                            vars["replica_s3_secret_key"] = decrypt_password(
+                                rep_s3.secret_key
+                            )
+                        except Exception:
+                            vars["replica_s3_secret_key"] = rep_s3.secret_key
+
+            if model.replication_mode in ("streaming", "hybrid"):
+                tls_bundle = await self._fetch_primary_replication_tls(source_model)
+                vars["replica_tls_ca_crt"] = tls_bundle.get("ca.crt")
+                vars["replica_tls_crt"] = tls_bundle.get("tls.crt")
+                vars["replica_tls_key"] = tls_bundle.get("tls.key")
+
         return vars
+
+    async def _fetch_primary_replication_tls(
+        self, source_model: PgSqlPlatform
+    ) -> dict[str, str]:
+        """Fetch CA and streaming_replica client TLS secrets from the primary cluster."""
+        source_kubeconfig = await self.kubeconfig(source_model)
+        source_ns = await self._resolve_namespace(source_model)
+
+        def _fetch() -> dict[str, str]:
+            k8s_client = self._build_k8s_client(source_kubeconfig)
+            core_v1 = client.CoreV1Api(k8s_client)
+            result: dict[str, str] = {}
+            ca_certs: list[str] = []
+
+            # Server TLS CA is in <name>-tls (cert-manager); CNPG internal CA is in <name>-ca
+            for secret_name in (f"{source_model.name}-tls", f"{source_model.name}-ca"):
+                try:
+                    ca_secret = core_v1.read_namespaced_secret(
+                        name=secret_name, namespace=source_ns
+                    )
+                    if ca_secret.data and "ca.crt" in ca_secret.data:
+                        pem = base64.b64decode(ca_secret.data["ca.crt"]).decode("utf-8").strip()
+                        if pem and pem not in ca_certs:
+                            ca_certs.append(pem)
+                except Exception as exc:
+                    logger.debug(
+                        f"Could not read CA secret {secret_name} in {source_ns}: {exc}"
+                    )
+
+            if ca_certs:
+                result["ca.crt"] = "\n".join(ca_certs) + "\n"
+
+            try:
+                rep_secret = core_v1.read_namespaced_secret(
+                    name=f"{source_model.name}-replication", namespace=source_ns
+                )
+                if rep_secret.data:
+                    if "tls.crt" in rep_secret.data:
+                        result["tls.crt"] = base64.b64decode(
+                            rep_secret.data["tls.crt"]
+                        ).decode("utf-8")
+                    if "tls.key" in rep_secret.data:
+                        result["tls.key"] = base64.b64decode(
+                            rep_secret.data["tls.key"]
+                        ).decode("utf-8")
+            except Exception as exc:
+                logger.warning(
+                    f"Could not read replication TLS secret {source_model.name}-replication in {source_ns}: {exc}"
+                )
+            return result
+
+        try:
+            return await asyncio.to_thread(_fetch)
+        except Exception as exc:
+            logger.warning(
+                f"Failed to fetch primary replication TLS secrets for {source_model.name}: {exc}"
+            )
+            return {}
 
     async def restart_service(self, model: PgSqlPlatform) -> dict:
         """Trigger a rolling restart of the CNPG Cluster and pooler Deployments."""
@@ -351,11 +492,12 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
 
     async def overview_spec(self, model: PgSqlPlatform) -> ServiceOverviewSpec:
         """Return CNPG and PgBouncer Kubernetes selectors for PostgreSQL overview."""
+        pooler_name = f"{model.name}-pooler-{'ro' if (model.is_replica and model.instances > 1) else 'rw'}"
         service_names = [
             f"{model.name}-rw",
             f"{model.name}-ro",
             f"{model.name}-r",
-            f"{model.name}-pooler-rw",
+            pooler_name,
         ]
         if model.enable_loadbalancer:
             service_names.append(f"{model.name}-pgbouncer-lb")
@@ -363,12 +505,12 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
         return ServiceOverviewSpec(
             pod_label_selectors=[
                 f"cnpg.io/cluster={model.name}",
-                f"cnpg.io/poolerName={model.name}-pooler-rw",
+                f"cnpg.io/poolerName={pooler_name}",
             ],
             service_names=service_names,
             pvc_label_selectors=[f"cnpg.io/cluster={model.name}"],
             discover_from_argocd=True,
-            alert_match_names=[model.name, f"{model.name}-pooler-rw"],
+            alert_match_names=[model.name, pooler_name],
         )
 
     @staticmethod
@@ -503,6 +645,10 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
         self, model: PgSqlPlatform, backup_name: str | None = None
     ) -> dict[str, Any]:
         """Create an on-demand CNPG Backup CR using barmanObjectStore."""
+        if model.is_replica:
+            raise ValueError(
+                "Cannot trigger backups on a DR replica cluster before promotion."
+            )
         kubeconfig = await self.kubeconfig(model)
         namespace = await self._resolve_namespace(model)
 
@@ -652,6 +798,175 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
         if deploy:
             await self.deploy(created)
         return created
+
+    async def create_replica(
+        self,
+        source_model: PgSqlPlatform,
+        *,
+        target_name: str,
+        target_title: str | None = None,
+        target_project_id: int | None = None,
+        replication_mode: str = "object_store",
+        replica_source_host: str | None = None,
+        replica_source_port: int = 5432,
+        instances: int | None = None,
+        storage_size: str | None = None,
+        deploy: bool = True,
+    ) -> PgSqlPlatform:
+        """Provision a new PgSqlPlatform DR replica tracking an existing primary cluster."""
+        if source_model.is_replica:
+            raise ValueError(
+                "Cannot create a DR replica from another DR replica; select a primary cluster."
+            )
+        if replication_mode in ("object_store", "hybrid") and not source_model.backup_destination:
+            raise ValueError(
+                f"Source cluster '{source_model.name}' does not have an S3 backup destination configured for {replication_mode} replication."
+            )
+
+        clean_target_name = target_name.strip()
+        if not clean_target_name:
+            raise ValueError("Target cluster name is required.")
+        if len(clean_target_name) > 32:
+            raise ValueError("Target cluster name cannot be longer than 32 characters.")
+
+        replica_cluster = PgSqlPlatform(
+            project_id=target_project_id or source_model.project_id,
+            name=clean_target_name,
+            title=target_title or f"{source_model.title or source_model.name} (DR Replica)",
+            description=f"DR replica of {source_model.name} ({replication_mode})",
+            instances=instances or source_model.instances,
+            storage_size=storage_size or source_model.storage_size,
+            cpu_request=source_model.cpu_request,
+            cpu_limit=source_model.cpu_limit,
+            mem_request=source_model.mem_request,
+            mem_limit=source_model.mem_limit,
+            pg_shared_buffers=source_model.pg_shared_buffers,
+            pg_effective_cache_size=source_model.pg_effective_cache_size,
+            pg_work_mem=source_model.pg_work_mem,
+            pg_maintenance_work_mem=source_model.pg_maintenance_work_mem,
+            pg_max_connections=source_model.pg_max_connections,
+            pgbouncer_pool_mode=source_model.pgbouncer_pool_mode,
+            pgbouncer_pool_size=source_model.pgbouncer_pool_size,
+            enable_loadbalancer=source_model.enable_loadbalancer,
+            cluster_role=source_model.cluster_role,
+            deployment_method=source_model.deployment_method,
+            enable_backup=False,
+            is_replica=True,
+            replica_source_id=source_model.id,
+            replication_mode=replication_mode,
+            replica_source_host=replica_source_host,
+            replica_source_port=replica_source_port,
+        )
+
+        created = await self.create(replica_cluster)
+        if deploy:
+            await self.deploy(created)
+        return created
+
+    async def promote(self, model: PgSqlPlatform) -> PgSqlPlatform:
+        """Promote a DR replica cluster into a standalone read-write primary cluster."""
+        if not model.is_replica:
+            raise ValueError(f"Cluster '{model.name}' is not a DR replica.")
+
+        model.promoted_from_id = model.replica_source_id
+        model.is_replica = False
+        model.replica_source_id = None
+        model.replica_source_host = None
+        await self.session.flush()
+        await self.deploy(model)
+        return model
+
+    async def start_promote(self, model: PgSqlPlatform) -> dict[str, Any]:
+        """Enqueue a multi-step background DR promotion workflow."""
+        if not model.is_replica:
+            raise ValueError(f"Cluster '{model.name}' is not a DR replica.")
+        state = await self.platform_state(model)
+        if not state or not state.active:
+            raise ValueError(f"Cluster '{model.name}' must be active before promoting.")
+
+        existing = (state.extra_data or {}).get("dr_state") or {}
+        if existing.get("status") == "in_progress":
+            raise ValueError("A DR workflow is already in progress for this cluster.")
+
+        now = ts_now().isoformat()
+        dr_state = {
+            "operation": "promote",
+            "status": "in_progress",
+            "started_at": now,
+            "updated_at": now,
+            "completed_at": None,
+            "error": None,
+            "steps": [
+                {
+                    "key": "promote_cluster",
+                    "label": "Update cluster spec & deploy standalone primary",
+                    "status": "pending",
+                    "message": "Queued",
+                    "updated_at": now,
+                    "attempts": 0,
+                },
+                {
+                    "key": "wait_cluster_promoted",
+                    "label": "Wait for CNPG cluster promotion & healthy primary",
+                    "status": "pending",
+                    "message": "Waiting for previous step",
+                    "updated_at": now,
+                    "attempts": 0,
+                },
+                {
+                    "key": "verify_rw_pooler",
+                    "label": "Verify read-write PgBouncer pooler readiness",
+                    "status": "pending",
+                    "message": "Waiting for previous step",
+                    "updated_at": now,
+                    "attempts": 0,
+                },
+            ],
+        }
+        platform_id = model.id
+        extra = deepcopy(state.extra_data or {})
+        extra["dr_state"] = dr_state
+        state.extra_data = extra
+        flag_modified(state, "extra_data")
+        await self.session.commit()
+        await self.session.refresh(model)
+        celery_app.send_task(
+            "citadel.tasks.pgsql_dr_tasks.execute_pgsql_dr_task",
+            args=[platform_id],
+        )
+        return dr_state
+
+    async def resume_dr(self, model: PgSqlPlatform) -> dict[str, Any]:
+        """Resume an interrupted or failed DR promote workflow."""
+        state = await self.platform_state(model)
+        if not state:
+            raise ValueError(f"No state found for cluster '{model.name}'.")
+        dr_state = deepcopy((state.extra_data or {}).get("dr_state") or {})
+        if not dr_state or dr_state.get("status") not in ("in_progress", "error"):
+            raise ValueError("No interrupted or failed DR workflow to resume.")
+
+        now = ts_now().isoformat()
+        for step in dr_state.get("steps") or []:
+            if step.get("status") == "failed":
+                step["status"] = "pending"
+                step["message"] = "Queued for retry"
+                step["updated_at"] = now
+        dr_state["status"] = "in_progress"
+        dr_state["error"] = None
+        dr_state["updated_at"] = now
+
+        platform_id = model.id
+        extra = deepcopy(state.extra_data or {})
+        extra["dr_state"] = dr_state
+        state.extra_data = extra
+        flag_modified(state, "extra_data")
+        await self.session.commit()
+        await self.session.refresh(model)
+        celery_app.send_task(
+            "citadel.tasks.pgsql_dr_tasks.execute_pgsql_dr_task",
+            args=[platform_id],
+        )
+        return dr_state
 
 
 

@@ -171,7 +171,12 @@ class PgSQLPoller:
                     if password_raw:
                         db_credentials["db_pass"] = encrypt_password(password_raw)
             except Exception as e:
-                logger.error(f"Failed to fetch secret {self.model.name}-app: {e}")
+                if self.model.is_replica or self.model.promoted_from_id:
+                    logger.debug(
+                        f"Secret {self.model.name}-app not present on replica/promoted cluster: {e}"
+                    )
+                else:
+                    logger.error(f"Failed to fetch secret {self.model.name}-app: {e}")
 
             # Try to fetch CA cert from -ca secret if still missing
             if not db_credentials.get("db_ca_crt"):
@@ -233,7 +238,15 @@ class PgSQLPoller:
         if extra_data is None:
             extra_data = {}
         extra_data["namespace"] = namespace
-        extra_data["pgbouncer_host"] = f"{self.model.name}-pooler-rw.{namespace}.svc.cluster.local"
+        pooler_suffix = "ro" if (self.model.is_replica and self.model.instances > 1) else "rw"
+        extra_data["pgbouncer_host"] = (
+            f"{self.model.name}-pooler-{pooler_suffix}.{namespace}.svc.cluster.local"
+        )
+        extra_data["is_replica"] = self.model.is_replica
+        extra_data["replication_mode"] = self.model.replication_mode
+        extra_data["replica_source_id"] = self.model.replica_source_id
+        if isinstance(state.extra_data, dict) and "dr_state" in state.extra_data:
+            extra_data["dr_state"] = state.extra_data["dr_state"]
         state.extra_data = extra_data
         state.node_ports = node_ports
         state.cluster_nodes = cluster_nodes
@@ -247,5 +260,24 @@ class PgSQLPoller:
                 state.db_name = db_credentials.get("db_name")
             if db_credentials.get("db_ca_crt") is not None:
                 state.db_ca_crt = db_credentials.get("db_ca_crt")
+
+        # Replica / promoted clusters inherit roles and DBs from their source primary
+        # rather than running initdb, so <name>-app secret does not exist in K8s.
+        source_id = self.model.replica_source_id or self.model.promoted_from_id
+        if source_id and (not state.db_user or not state.db_pass or not state.db_name):
+            try:
+                source_model = await self.service.get(source_id)
+                source_state = await self.service.platform_state(source_model)
+                if source_state:
+                    if not state.db_user and source_state.db_user:
+                        state.db_user = source_state.db_user
+                    if not state.db_pass and source_state.db_pass:
+                        state.db_pass = source_state.db_pass
+                    if not state.db_name and source_state.db_name:
+                        state.db_name = source_state.db_name
+            except Exception as exc:
+                logger.debug(
+                    f"Could not inherit credentials from source cluster {source_id}: {exc}"
+                )
 
         state.last_heartbeat = ts_now()

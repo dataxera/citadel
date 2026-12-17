@@ -21,7 +21,7 @@ import ServiceViewTabs from '../../components/service_tabs/ServiceViewTabs';
 import ConfigurationTab from '../../components/service_tabs/ConfigurationTab';
 import AdministrativeTab from '../../components/service_tabs/AdministrativeTab';
 import PanelCard from '../../components/PanelCard';
-import SyncProgressAccordion from '../../components/SyncProgressAccordion';
+import MultiStepTaskWidget from '../../components/MultiStepTaskWidget';
 
 const IntegrationStatusBadge = ({ status }) => <StatusBadge status={status} />;
 
@@ -541,7 +541,7 @@ const ServiceView = ({
 
                             {/* Persistent Sync Progress Bar (Collapsible Accordion) */}
                             {hasSyncState && (
-                                <SyncProgressAccordion
+                                <MultiStepTaskWidget
                                     id="core-integrations-sync-progress"
                                     toggleId="core-integrations-sync-accordion-toggle"
                                     status={syncState.status}

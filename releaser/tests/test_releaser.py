@@ -402,3 +402,30 @@ class TestImageVersionAndNextImageVersion:
         )
         assert res_disabled.exit_code != 0
         assert "--image-version requires --release-image" in res_disabled.output
+
+    def test_pgsql_full_with_chart_and_image(self):
+        runner = CliRunner()
+        with patch("dxc_releaser.base.subprocess.run", return_value=_completed(0, stdout="")):
+            result = runner.invoke(
+                cli,
+                [
+                    "--dry-run",
+                    "-y",
+                    "pgsql",
+                    "full",
+                    "--release-image",
+                    "--image-version",
+                    "18-rev.2",
+                    "--chart-version",
+                    "0.1.0",
+                    "--next-image-version",
+                    "18-rev.3-alpha",
+                    "--next-chart-version",
+                    "0.1.1-alpha",
+                ],
+            )
+            assert result.exit_code == 0, result.output
+            assert "Preparing PgSQL release 18-rev.2 (Chart: 0.1.0)" in result.output
+            assert "Packaging Helm chart ..." in result.output
+            assert "Pushing PgSQL container images for version 18-rev.2" in result.output
+            assert "Starting next chart development cycle 0.1.1-alpha" in result.output

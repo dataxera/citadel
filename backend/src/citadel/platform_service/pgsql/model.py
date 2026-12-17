@@ -55,6 +55,16 @@ class PgSqlPlatform(PlatformBase, PlatformPlacementMixin, table=True):
     restore_backup_id: Optional[str] = Field(default=None)
     restore_target_time: Optional[str] = Field(default=None)
 
+    # Disaster Recovery (DR) replica configuration
+    is_replica: bool = Field(default=False)
+    replica_source_id: Optional[int] = Field(
+        default=None, foreign_key="dxc_pgsql_platform.id"
+    )
+    replication_mode: str = Field(default="object_store")
+    replica_source_host: Optional[str] = Field(default=None)
+    replica_source_port: int = Field(default=5432)
+    promoted_from_id: Optional[int] = Field(default=None)
+
     @field_validator("backup_encryption")
     @classmethod
     def validate_backup_encryption(cls, v: str) -> str:
@@ -64,6 +74,25 @@ class PgSqlPlatform(PlatformBase, PlatformPlacementMixin, table=True):
             raise ValueError(
                 "backup_encryption must be one of: '' (none), AES256, aws:kms"
             )
+        return v
+
+    @field_validator("replication_mode")
+    @classmethod
+    def validate_replication_mode(cls, v: str) -> str:
+        """Validates that replication_mode is one of object_store, streaming, or hybrid."""
+        allowed = {"object_store", "streaming", "hybrid"}
+        if v not in allowed:
+            raise ValueError(
+                f"replication_mode must be one of: {', '.join(sorted(allowed))}"
+            )
+        return v
+
+    @field_validator("replica_source_port")
+    @classmethod
+    def validate_replica_source_port(cls, v: int) -> int:
+        """Validates that replica_source_port is a valid TCP port."""
+        if v < 1 or v > 65535:
+            raise ValueError("replica_source_port must be between 1 and 65535")
         return v
 
     @field_validator("pgbouncer_pool_mode")
@@ -153,6 +182,17 @@ class PgSqlPlatform(PlatformBase, PlatformPlacementMixin, table=True):
             raise ValueError("pg_shared_buffers must be a valid positive memory size (e.g. 512MB)")
         if shared_gib > self.mem_limit * 0.5:
             raise ValueError("pg_shared_buffers cannot exceed 50% of mem_limit")
+        if self.is_replica:
+            if not self.replica_source_id:
+                raise ValueError(
+                    "replica_source_id is required when is_replica is enabled"
+                )
+            if self.id is not None and self.replica_source_id == self.id:
+                raise ValueError("A PostgreSQL cluster cannot replicate from itself")
+            if self.enable_backup:
+                raise ValueError(
+                    "Scheduled backups must be disabled while the cluster is a DR replica"
+                )
         return self
 
 

@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 # SPDX-License-Identifier: AGPLv3+
 
-{{- $clusterName := .Values.cluster.name | default .Values.fullnameOverride | default .Release.Name -}}
+{{- $clusterName := .Values.cluster.name | default .Values.fullnameOverride | default .Release.Name }}
 {{- range .Values.poolers }}
 ---
 apiVersion: postgresql.cnpg.io/v1

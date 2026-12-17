@@ -9,9 +9,9 @@ configuration:
       package_type: helm
       charts:
         main:
-          repo: https://cloudnative-pg.github.io/charts
-          chart: cluster
-          version: "0.5.0"
+          repo: ghcr.io/dataxera/citadel/charts
+          chart: pgsql
+          version: "0.1.1"
       images:
         main:
           repository: ghcr.io/dataxera/citadel/pgsql

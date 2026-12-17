@@ -252,6 +252,23 @@ export const usePgSql = () => {
         return response.data?.data;
     }, [fetchPlatforms]);
 
+    const createReplica = useCallback(async (id, payload) => {
+        const response = await apiClient.post(`/platform/pgsql/${id}/_create-replica`, payload);
+        await fetchPlatforms();
+        return response.data?.data;
+    }, [fetchPlatforms]);
+
+    const promoteCluster = useCallback(async (id) => {
+        const response = await apiClient.post(`/platform/pgsql/${id}/_promote`);
+        await fetchPlatforms();
+        return response.data?.data;
+    }, [fetchPlatforms]);
+
+    const resumeDrWorkflow = useCallback(async (id) => {
+        const response = await apiClient.post(`/platform/pgsql/${id}/_dr-resume`);
+        return response.data;
+    }, []);
+
     useEffect(() => {
         fetchPlatforms();
     }, [fetchPlatforms]);
@@ -273,6 +290,9 @@ export const usePgSql = () => {
         triggerBackup,
         deleteBackup,
         restoreFromBackup,
+        createReplica,
+        promoteCluster,
+        resumeDrWorkflow,
     };
 };
 

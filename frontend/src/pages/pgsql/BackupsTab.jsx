@@ -245,6 +245,20 @@ const BackupsTab = ({
         );
     }
 
+    if (selectedPlatform?.is_replica) {
+        return (
+            <div className="dxc-pgsql-backups-replica-disabled rounded-xl border border-amber-500/30 bg-amber-500/10 p-8 text-center">
+                <Archive className="mx-auto h-10 w-10 text-amber-400" />
+                <h3 className="mt-3 text-base font-semibold text-slate-900 dark:text-white">
+                    Backups Disabled on DR Replica
+                </h3>
+                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                    Scheduled and on-demand backups are disabled while this cluster is operating as a Disaster Recovery replica. Promote the cluster to a standalone primary to enable backups.
+                </p>
+            </div>
+        );
+    }
+
     return (
         <div className="dxc-pgsql-backups-tab space-y-6">
             {/* Scheduled Backup Status Card */}

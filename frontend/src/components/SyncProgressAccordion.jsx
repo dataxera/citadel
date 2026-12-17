@@ -29,9 +29,11 @@ const SyncProgressAccordion = ({
     onResume,
     resuming = false,
     resumeId,
+    allowResumeInProgress = false,
 }) => {
     const [manualExpanded, setManualExpanded] = useState(null);
     const isError = status === 'error' || status === 'failed';
+    const canResume = Boolean(onResume) && (isError || (allowResumeInProgress && status === 'in_progress'));
     const isExpanded = manualExpanded !== null ? manualExpanded : status !== 'completed';
     const progressPercent =
         progressPercentProp !== undefined
@@ -75,7 +77,7 @@ const SyncProgressAccordion = ({
                 </div>
 
                 <div className="flex items-center gap-3 shrink-0">
-                    {isError && onResume && (
+                    {canResume && (
                         <button
                             type="button"
                             id={resumeId}

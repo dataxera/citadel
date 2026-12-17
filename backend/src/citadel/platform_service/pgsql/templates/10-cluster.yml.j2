@@ -22,7 +22,34 @@ spec:
     helm:
       values: |
         fullnameOverride: {{ name }}
-        {% if restore_source_cluster and restore_backup_destination %}
+        {% if is_replica %}
+        mode: replica
+        replica:
+          replicationMode: {{ replication_mode | default('object_store') }}
+          clusterName: {{ replica_source_cluster }}
+          {% if replica_source_host %}
+          sourceHost: "{{ replica_source_host }}"
+          sourcePort: "{{ replica_source_port | default(5432) }}"
+          {% endif %}
+          {% if replica_tls_ca_crt and replica_tls_crt and replica_tls_key %}
+          tlsSecretName: {{ name }}-replica-tls-secret
+          {% endif %}
+          {% if replica_backup_destination %}
+          destinationPath: {{ replica_backup_destination }}
+          {% if replica_s3_endpoint_url %}
+          endpointURL: {{ replica_s3_endpoint_url }}
+          {% endif %}
+          {% if replica_s3_access_key and replica_s3_secret_key %}
+          s3Credentials:
+            accessKeyId:
+              name: {{ name }}-replica-s3-secret
+              key: ACCESS_KEY_ID
+            secretAccessKey:
+              name: {{ name }}-replica-s3-secret
+              key: SECRET_ACCESS_KEY
+          {% endif %}
+          {% endif %}
+        {% elif restore_source_cluster and restore_backup_destination %}
         mode: recovery
         recovery:
           method: object_store
@@ -90,8 +117,13 @@ spec:
             {% endif %}
           {% endif %}
         poolers:
+          {% if is_replica and instances > 1 %}
+          - name: ro
+            type: ro
+          {% else %}
           - name: rw
             type: rw
+          {% endif %}
             poolMode: {{ pgbouncer_pool_mode }}
             instances: 1
             template:
@@ -107,7 +139,7 @@ spec:
             parameters:
               max_client_conn: "1000"
               default_pool_size: "{{ pgbouncer_pool_size }}"
-        {% if backup_destination %}
+        {% if backup_destination and not is_replica %}
         backups:
           enabled: true
           method: barmanObjectStore

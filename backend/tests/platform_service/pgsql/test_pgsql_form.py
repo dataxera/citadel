@@ -21,6 +21,7 @@ def test_pgsql_form_fieldsets(client: TestClient):
             "storage",
             "backup",
             "networking",
+            "replication",
         ]
 
         by_id = {fs["id"]: fs for fs in fieldsets}

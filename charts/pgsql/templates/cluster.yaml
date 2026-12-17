@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 # SPDX-License-Identifier: AGPLv3+
 
-{{- $name := .Values.cluster.name | default .Values.fullnameOverride | default .Release.Name -}}
+{{- $name := .Values.cluster.name | default .Values.fullnameOverride | default .Release.Name }}
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
@@ -99,6 +99,9 @@ spec:
           {{- toYaml .Values.replica.s3Credentials | nindent 10 }}
         {{- end }}
       {{- end }}
+  {{- else }}
+  replica:
+    enabled: false
   {{- end }}
   {{- if and .Values.backups.enabled (ne .Values.mode "replica") }}
   backup:

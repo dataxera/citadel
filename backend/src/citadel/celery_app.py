@@ -16,6 +16,7 @@ app = Celery(
         "citadel.tasks.platform_version",
         "citadel.tasks.system_update",
         "citadel.tasks.data_platform_tasks",
+        "citadel.tasks.pgsql_dr_tasks",
     ],
 )
 
@@ -40,6 +41,10 @@ def build_beat_schedule(app_settings) -> dict:
         },
         "recover-stuck-data-platform-deploy-tasks": {
             "task": "citadel.tasks.data_platform_tasks.recover_stuck_data_platform_deploy_tasks",
+            "schedule": 60.0,
+        },
+        "recover-stuck-pgsql-dr-tasks": {
+            "task": "citadel.tasks.pgsql_dr_tasks.recover_stuck_pgsql_dr_tasks",
             "schedule": 60.0,
         },
         "check-for-citadel-updates": {
@@ -113,6 +118,10 @@ def recover_stuck_tasks_on_worker_ready(**kwargs):
         )
         app.send_task(
             "citadel.tasks.data_platform_tasks.recover_stuck_data_platform_deploy_tasks",
+            kwargs={"stale_seconds": 0},
+        )
+        app.send_task(
+            "citadel.tasks.pgsql_dr_tasks.recover_stuck_pgsql_dr_tasks",
             kwargs={"stale_seconds": 0},
         )
     except Exception:
