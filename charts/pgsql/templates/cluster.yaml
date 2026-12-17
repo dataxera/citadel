@@ -103,9 +103,6 @@ spec:
           {{- toYaml .Values.replica.s3Credentials | nindent 10 }}
         {{- end }}
       {{- end }}
-  {{- else }}
-  replica:
-    enabled: false
   {{- end }}
   {{- if and .Values.backups.enabled (ne .Values.mode "replica") }}
   backup:
