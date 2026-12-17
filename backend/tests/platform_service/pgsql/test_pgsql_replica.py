@@ -560,6 +560,33 @@ async def test_get_replication_status_synchronized_and_lagging():
     assert res_unlinked["sync_state"] == "unknown"
     assert res_unlinked["source"]["reachable"] is False
 
+    # Streaming received_tli takes precedence over stale pg_control_checkpoint timeline_id
+    def _fake_exec_tli(core_v1, ns, pod, sql):
+        if "pg_is_in_recovery" in sql:
+            return "t|0/390000D8|0/390000D8|2026-12-17T14:50:00Z|0"
+        if "pg_control_checkpoint" in sql:
+            return "6"
+        if "pg_stat_wal_receiver" in sql:
+            return "streaming|pgsql-primary-rw|5432|0/390000D8|0/390000D8|0/390000D8|2026-12-17T14:50:00Z|7"
+        if "pg_current_wal_lsn" in sql:
+            return "0/390000D8|1|000000070000000000000039|2026-12-17T14:50:00Z|0"
+        return ""
+
+    custom_api.get_namespaced_custom_object.side_effect = [
+        {"status": {"phase": "Cluster in healthy state", "readyInstances": 1, "instances": 1, "currentPrimary": "pg-dr-1"}},
+        {"status": {"phase": "Cluster in healthy state", "readyInstances": 1, "instances": 1, "currentPrimary": "pg-primary-1", "timelineID": 7}},
+    ]
+    svc.get = AsyncMock(return_value=primary)
+    with (
+        patch("citadel.platform_service.pgsql.service.client.CustomObjectsApi", return_value=custom_api),
+        patch("citadel.platform_service.pgsql.service.client.CoreV1Api", return_value=MagicMock()),
+        patch("citadel.platform_service.pgsql.service._exec_pg_sql", side_effect=_fake_exec_tli),
+    ):
+        res_tli = await svc.get_replication_status(replica)
+
+    assert res_tli["sync_state"] == "synchronized"
+    assert res_tli["replica"]["timeline_id"] == 7
+
 
 def test_pgsql_replication_status_endpoint(client: TestClient):
     """Verify GET /_replication-status route returns 200 for replica and 422 for non-replica."""

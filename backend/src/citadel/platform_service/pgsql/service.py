@@ -1168,13 +1168,19 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
                         "SELECT COALESCE(status, ''), COALESCE(sender_host, ''), "
                         "COALESCE(sender_port::text, ''), COALESCE(written_lsn::text, ''), "
                         "COALESCE(flushed_lsn::text, ''), COALESCE(latest_end_lsn::text, ''), "
-                        "COALESCE(last_msg_receipt_time::text, '') "
+                        "COALESCE(last_msg_receipt_time::text, ''), "
+                        "COALESCE(received_tli::text, '') "
                         "FROM pg_stat_wal_receiver LIMIT 1;"
                     ),
                 )
                 if wr_out:
                     wr_parts = wr_out.splitlines()[0].split("|")
                     if len(wr_parts) >= 7:
+                        received_tli = (
+                            int(wr_parts[7].strip())
+                            if len(wr_parts) >= 8 and wr_parts[7].strip().isdigit()
+                            else None
+                        )
                         wal_receiver = {
                             "status": wr_parts[0].strip() or None,
                             "sender_host": wr_parts[1].strip() or None,
@@ -1183,7 +1189,10 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
                             "flushed_lsn": wr_parts[4].strip() or None,
                             "latest_end_lsn": wr_parts[5].strip() or None,
                             "last_msg_receipt_time": wr_parts[6].strip() or None,
+                            "received_tli": received_tli,
                         }
+                        if wal_receiver.get("status") == "streaming" and received_tli is not None:
+                            replica_info["timeline_id"] = received_tli
 
             source_payload: dict[str, Any] = {
                 "id": model.replica_source_id,
