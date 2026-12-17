@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Database, ShieldAlert, ArrowUpRight, CopyPlus } from 'lucide-react';
+import { Database, ShieldAlert, ArrowUpRight } from 'lucide-react';
 import { useNotification } from '../../providers/NotificationProvider';
 import PlatformServiceView from '../../components/PlatformServiceView';
 import Modal from '../../components/Modal';
@@ -8,6 +8,7 @@ import { InternalNetworkAccessBlock, ExternalNetworkAccessBlock, CredentialBlock
 import { useVisibilityPolling } from '../../hooks/useStatePolling';
 import { useProjects } from '../../hooks/useResources';
 import BackupsTab from './BackupsTab';
+import DisasterRecoveryTab from './DisasterRecoveryTab';
 
 const ServiceView = ({
     darkMode,
@@ -332,58 +333,6 @@ const ServiceView = ({
         );
     };
 
-    const renderDisasterRecoveryTab = () => {
-        const isReplica = Boolean(selectedPlatform?.is_replica);
-        const isPromoted = Boolean(selectedPlatform?.promoted_from_id) && !isReplica;
-        const isActive = Boolean(platformState?.active);
-
-        return (
-            <div id="pgsql-dr-tab" className="space-y-6">
-                <div className="rounded-xl border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-slate-900/40 p-5 space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-4">
-                        <div>
-                            <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                                Disaster Recovery (DR) Topology
-                            </h3>
-                            <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-                                {isReplica
-                                    ? `This cluster is a read-only DR replica replicating via ${selectedPlatform?.replication_mode || 'object_store'}.`
-                                    : isPromoted
-                                    ? 'This cluster was promoted from a DR replica to a standalone primary.'
-                                    : 'Deploy a separate DR replica in the same or another Kubernetes cluster (over S3 Object Store or Cilium ClusterMesh).'}
-                            </p>
-                        </div>
-
-                        <div className="flex items-center gap-2">
-                            {!isReplica && isActive && (
-                                <button
-                                    id="pgsql-create-replica-btn"
-                                    type="button"
-                                    onClick={handleOpenCreateReplica}
-                                    className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors"
-                                >
-                                    <CopyPlus className="w-4 h-4" />
-                                    Create DR Replica
-                                </button>
-                            )}
-                            {isReplica && isActive && (
-                                <button
-                                    id="pgsql-dr-promote-btn"
-                                    type="button"
-                                    onClick={() => setPromoteModalOpen(true)}
-                                    className="px-3.5 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold flex items-center gap-1.5 transition-colors"
-                                >
-                                    <ArrowUpRight className="w-4 h-4" />
-                                    Promote to Primary
-                                </button>
-                            )}
-                        </div>
-                    </div>
-                </div>
-            </div>
-        );
-    };
-
     return (
         <>
         <PlatformServiceView
@@ -426,7 +375,16 @@ const ServiceView = ({
                 {
                     id: 'disaster-recovery',
                     label: 'Disaster Recovery',
-                    render: () => renderDisasterRecoveryTab(),
+                    render: () => (
+                        <DisasterRecoveryTab
+                            platformId={selectedPlatformId}
+                            selectedPlatform={selectedPlatform}
+                            platformState={platformState}
+                            pgsql={pgsql}
+                            onOpenCreateReplica={handleOpenCreateReplica}
+                            onOpenPromoteModal={() => setPromoteModalOpen(true)}
+                        />
+                    ),
                 },
             ]}
             decommissionWarningText="Decommissioning this cluster will permanently delete all associated Kubernetes resources and database data. This action cannot be undone."

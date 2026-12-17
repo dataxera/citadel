@@ -237,3 +237,23 @@ async def resume_pgsql_dr_workflow(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     return {"data": await svc.post_process_model(model), "dr_state": dr_state}
+
+
+@PgSqlPlatformService.model_view(
+    "GET",
+    "/_replication-status",
+    dependencies=[require(PgSqlPlatformService.get_permission("view"))],
+)
+async def get_pgsql_replication_status(
+    id: int,
+    svc: PgSqlPlatformService = Depends(PgSqlPlatformService.get_service),
+):
+    """Get live DR replication synchronization status for a PostgreSQL replica cluster."""
+    model = await svc.get(id)
+    try:
+        data = await svc.get_replication_status(model)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {"data": data}

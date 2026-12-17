@@ -269,6 +269,11 @@ export const usePgSql = () => {
         return response.data;
     }, []);
 
+    const getReplicationStatus = useCallback(async (id) => {
+        const response = await apiClient.get(`/platform/pgsql/${id}/_replication-status`);
+        return response.data?.data;
+    }, []);
+
     useEffect(() => {
         fetchPlatforms();
     }, [fetchPlatforms]);
@@ -293,6 +298,7 @@ export const usePgSql = () => {
         createReplica,
         promoteCluster,
         resumeDrWorkflow,
+        getReplicationStatus,
     };
 };
 

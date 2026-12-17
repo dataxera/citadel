@@ -19,6 +19,7 @@ import os
 import asyncio
 import tempfile
 from kubernetes import client, config
+from kubernetes.stream import stream as k8s_stream
 from sqlalchemy.orm.attributes import flag_modified
 import yaml
 from citadel.celery_app import app as celery_app
@@ -967,6 +968,347 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
             args=[platform_id],
         )
         return dr_state
+
+    async def get_replication_status(self, model: PgSqlPlatform) -> dict[str, Any]:
+        """Inspect live CNPG CR and PostgreSQL WAL/LSN state for a DR replica cluster."""
+        if not model.is_replica:
+            raise ValueError(f"Cluster '{model.name}' is not a DR replica.")
+
+        replica_kubeconfig = await self.kubeconfig(model)
+        replica_ns = await self._resolve_namespace(model)
+
+        source_model: PgSqlPlatform | None = None
+        source_kubeconfig: str | None = None
+        source_ns: str | None = None
+        if model.replica_source_id:
+            try:
+                source_model = await self.get(model.replica_source_id)
+                source_kubeconfig = await self.kubeconfig(source_model)
+                source_ns = await self._resolve_namespace(source_model)
+            except Exception as exc:
+                logger.debug(
+                    f"Could not resolve source cluster {model.replica_source_id} for {model.name}: {exc}"
+                )
+                source_model = None
+
+        def _collect() -> dict[str, Any]:
+            replica_client = self._build_k8s_client(replica_kubeconfig)
+            replica_custom = client.CustomObjectsApi(replica_client)
+            replica_core = client.CoreV1Api(replica_client)
+
+            replica_info = _inspect_cnpg_cluster(
+                replica_custom, replica_ns, model.name
+            )
+            wal_receiver: dict[str, Any] | None = None
+            in_recovery: bool | None = None
+            receive_lsn: str | None = None
+            replay_lsn: str | None = None
+            last_replay_at: str | None = None
+            lag_seconds: float | None = None
+
+            primary_pod = replica_info.get("current_primary")
+            if primary_pod:
+                rec_out = _exec_pg_sql(
+                    replica_core,
+                    replica_ns,
+                    primary_pod,
+                    (
+                        "SELECT pg_is_in_recovery(), "
+                        "COALESCE(pg_last_wal_receive_lsn()::text, ''), "
+                        "COALESCE(pg_last_wal_replay_lsn()::text, ''), "
+                        "COALESCE(pg_last_xact_replay_timestamp()::text, ''), "
+                        "COALESCE(ROUND(EXTRACT(EPOCH FROM (now() - pg_last_xact_replay_timestamp()))::numeric, 2)::text, '');"
+                    ),
+                )
+                if rec_out:
+                    parts = rec_out.splitlines()[0].split("|")
+                    if len(parts) >= 5:
+                        in_recovery = parts[0].strip().lower() in ("t", "true", "1")
+                        receive_lsn = parts[1].strip() or None
+                        replay_lsn = parts[2].strip() or None
+                        last_replay_at = parts[3].strip() or None
+                        try:
+                            lag_seconds = float(parts[4].strip()) if parts[4].strip() else None
+                        except ValueError:
+                            lag_seconds = None
+
+                if replica_info.get("timeline_id") is None:
+                    tl_out = _exec_pg_sql(
+                        replica_core,
+                        replica_ns,
+                        primary_pod,
+                        "SELECT timeline_id FROM pg_control_checkpoint();",
+                    )
+                    if tl_out and tl_out.splitlines()[0].strip().isdigit():
+                        replica_info["timeline_id"] = int(tl_out.splitlines()[0].strip())
+
+                wr_out = _exec_pg_sql(
+                    replica_core,
+                    replica_ns,
+                    primary_pod,
+                    (
+                        "SELECT COALESCE(status, ''), COALESCE(sender_host, ''), "
+                        "COALESCE(sender_port::text, ''), COALESCE(written_lsn::text, ''), "
+                        "COALESCE(flushed_lsn::text, ''), COALESCE(latest_end_lsn::text, ''), "
+                        "COALESCE(last_msg_receipt_time::text, '') "
+                        "FROM pg_stat_wal_receiver LIMIT 1;"
+                    ),
+                )
+                if wr_out:
+                    wr_parts = wr_out.splitlines()[0].split("|")
+                    if len(wr_parts) >= 7:
+                        wal_receiver = {
+                            "status": wr_parts[0].strip() or None,
+                            "sender_host": wr_parts[1].strip() or None,
+                            "sender_port": int(wr_parts[2]) if wr_parts[2].strip().isdigit() else None,
+                            "received_lsn": wr_parts[3].strip() or None,
+                            "flushed_lsn": wr_parts[4].strip() or None,
+                            "latest_end_lsn": wr_parts[5].strip() or None,
+                            "last_msg_receipt_time": wr_parts[6].strip() or None,
+                        }
+
+            source_payload: dict[str, Any] = {
+                "id": model.replica_source_id,
+                "name": source_model.name if source_model else None,
+                "title": (source_model.title or source_model.name) if source_model else None,
+                "reachable": False,
+                "phase": None,
+                "current_primary": None,
+                "timeline_id": None,
+                "current_lsn": None,
+                "last_archived_wal": None,
+                "last_archived_time": None,
+                "archiver_failed_count": None,
+            }
+
+            if source_model and source_ns:
+                source_client = self._build_k8s_client(source_kubeconfig)
+                source_custom = client.CustomObjectsApi(source_client)
+                source_core = client.CoreV1Api(source_client)
+                src_info = _inspect_cnpg_cluster(
+                    source_custom, source_ns, source_model.name
+                )
+                source_payload["phase"] = src_info.get("phase")
+                source_payload["current_primary"] = src_info.get("current_primary")
+                source_payload["timeline_id"] = src_info.get("timeline_id")
+
+                src_pod = src_info.get("current_primary")
+                if src_pod:
+                    src_out = _exec_pg_sql(
+                        source_core,
+                        source_ns,
+                        src_pod,
+                        (
+                            "SELECT pg_current_wal_lsn()::text, "
+                            "COALESCE(a.archived_count::text, '0'), "
+                            "COALESCE(a.last_archived_wal, ''), "
+                            "COALESCE(a.last_archived_time::text, ''), "
+                            "COALESCE(a.failed_count::text, '0') "
+                            "FROM pg_stat_archiver a;"
+                        ),
+                    )
+                    if src_out:
+                        s_parts = src_out.splitlines()[0].split("|")
+                        if len(s_parts) >= 5:
+                            source_payload["reachable"] = True
+                            source_payload["current_lsn"] = s_parts[0].strip() or None
+                            source_payload["last_archived_wal"] = s_parts[2].strip() or None
+                            source_payload["last_archived_time"] = s_parts[3].strip() or None
+                            try:
+                                source_payload["archiver_failed_count"] = int(s_parts[4].strip())
+                            except ValueError:
+                                source_payload["archiver_failed_count"] = None
+
+            src_lsn_int = _parse_pg_lsn(source_payload.get("current_lsn"))
+            rep_lsn_int = _parse_pg_lsn(replay_lsn)
+            lag_bytes: int | None = None
+            if src_lsn_int is not None and rep_lsn_int is not None:
+                lag_bytes = max(0, src_lsn_int - rep_lsn_int)
+
+            sync_state, sync_message = _compute_sync_state(
+                replication_mode=model.replication_mode,
+                replica_phase=replica_info.get("phase"),
+                in_recovery=in_recovery,
+                replica_timeline=replica_info.get("timeline_id"),
+                source_reachable=source_payload["reachable"],
+                source_timeline=source_payload.get("timeline_id"),
+                lag_bytes=lag_bytes,
+                lag_seconds=lag_seconds,
+                receive_lsn=receive_lsn,
+                replay_lsn=replay_lsn,
+                wal_receiver_status=(wal_receiver or {}).get("status"),
+            )
+
+            return {
+                "is_replica": True,
+                "replication_mode": model.replication_mode,
+                "sync_state": sync_state,
+                "sync_message": sync_message,
+                "lag_bytes": lag_bytes,
+                "lag_seconds": lag_seconds,
+                "checked_at": ts_now().isoformat(),
+                "replica": {
+                    "name": model.name,
+                    "phase": replica_info.get("phase"),
+                    "ready_instances": replica_info.get("ready_instances"),
+                    "instances": replica_info.get("instances"),
+                    "current_primary": primary_pod,
+                    "timeline_id": replica_info.get("timeline_id"),
+                    "in_recovery": in_recovery,
+                    "receive_lsn": receive_lsn,
+                    "replay_lsn": replay_lsn,
+                    "last_replay_at": last_replay_at,
+                },
+                "source": source_payload,
+                "wal_receiver": wal_receiver,
+            }
+
+        return await asyncio.to_thread(_collect)
+
+
+def _parse_pg_lsn(lsn: str | None) -> int | None:
+    """Parse a PostgreSQL WAL LSN string (X/Y) into a 64-bit byte offset."""
+    if not lsn or not isinstance(lsn, str):
+        return None
+    cleaned = lsn.strip()
+    if "/" not in cleaned:
+        return None
+    hi_str, lo_str = cleaned.split("/", 1)
+    try:
+        return (int(hi_str, 16) << 32) | int(lo_str, 16)
+    except ValueError:
+        return None
+
+
+def _format_lag_bytes(num_bytes: int) -> str:
+    """Format a byte count into a human-readable string."""
+    if num_bytes < 1024:
+        return f"{num_bytes} B"
+    if num_bytes < 1024 * 1024:
+        return f"{num_bytes / 1024:.1f} KB"
+    if num_bytes < 1024 * 1024 * 1024:
+        return f"{num_bytes / (1024 * 1024):.1f} MB"
+    return f"{num_bytes / (1024 * 1024 * 1024):.2f} GB"
+
+
+def _inspect_cnpg_cluster(
+    custom_api: client.CustomObjectsApi, namespace: str, name: str
+) -> dict[str, Any]:
+    """Read summary status fields from a CNPG Cluster custom resource."""
+    try:
+        cluster = custom_api.get_namespaced_custom_object(
+            group="postgresql.cnpg.io",
+            version="v1",
+            namespace=namespace,
+            plural="clusters",
+            name=name,
+        )
+    except Exception as exc:
+        logger.debug(f"Could not inspect CNPG Cluster {namespace}/{name}: {exc}")
+        return {}
+    status = cluster.get("status") or {}
+    return {
+        "phase": status.get("phase"),
+        "ready_instances": status.get("readyInstances"),
+        "instances": status.get("instances"),
+        "current_primary": status.get("currentPrimary"),
+        "timeline_id": status.get("timelineID"),
+    }
+
+
+def _exec_pg_sql(
+    core_v1: client.CoreV1Api, namespace: str, pod_name: str, sql: str
+) -> str:
+    """Execute a read-only psql query inside a CNPG postgres container."""
+    try:
+        output = k8s_stream(
+            core_v1.connect_get_namespaced_pod_exec,
+            pod_name,
+            namespace,
+            container="postgres",
+            command=["psql", "-U", "postgres", "-d", "postgres", "-t", "-A", "-F", "|", "-c", sql],
+            stderr=False,
+            stdin=False,
+            stdout=True,
+            tty=False,
+            _request_timeout=10,
+        )
+        return (output or "").strip()
+    except Exception as exc:
+        logger.debug(f"psql exec failed on {namespace}/{pod_name}: {exc}")
+        return ""
+
+
+def _compute_sync_state(
+    *,
+    replication_mode: str,
+    replica_phase: str | None,
+    in_recovery: bool | None,
+    replica_timeline: int | None,
+    source_reachable: bool,
+    source_timeline: int | None,
+    lag_bytes: int | None,
+    lag_seconds: float | None,
+    receive_lsn: str | None,
+    replay_lsn: str | None,
+    wal_receiver_status: str | None,
+) -> tuple[str, str]:
+    """Compute overall DR synchronization state and human-readable summary."""
+    if replica_phase == "Degraded":
+        return "disconnected", "Replica cluster is in Degraded state."
+
+    if replica_phase != "Cluster in healthy state" or in_recovery is not True:
+        return (
+            "initializing",
+            f"Replica cluster is initializing ({replica_phase or 'pending'}).",
+        )
+
+    if (
+        source_reachable
+        and source_timeline is not None
+        and replica_timeline is not None
+        and source_timeline != replica_timeline
+    ):
+        return (
+            "disconnected",
+            f"Timeline mismatch: replica is on timeline {replica_timeline}, source is on timeline {source_timeline}.",
+        )
+
+    if replication_mode == "streaming" and wal_receiver_status != "streaming":
+        return (
+            "disconnected",
+            f"Streaming WAL receiver is not active (status: {wal_receiver_status or 'unavailable'}).",
+        )
+
+    if not source_reachable:
+        return (
+            "unknown",
+            "Source primary is unreachable or unlinked; unable to compare current WAL LSN.",
+        )
+
+    if lag_bytes is not None and lag_bytes > 0:
+        time_part = f" ({lag_seconds:.0f}s)" if lag_seconds is not None and lag_seconds > 0 else ""
+        return (
+            "catching_up",
+            f"Replica is {_format_lag_bytes(lag_bytes)}{time_part} behind source primary.",
+        )
+
+    if receive_lsn and replay_lsn and receive_lsn != replay_lsn:
+        return (
+            "catching_up",
+            "Replica has received newer WAL and is replaying changes.",
+        )
+
+    if replication_mode == "hybrid" and wal_receiver_status != "streaming":
+        return (
+            "synchronized",
+            "Replica is synchronized via S3 WAL fallback (0 B lag; streaming receiver idle).",
+        )
+
+    return (
+        "synchronized",
+        "Replica is fully synchronized with source primary (0 B lag).",
+    )
 
 
 

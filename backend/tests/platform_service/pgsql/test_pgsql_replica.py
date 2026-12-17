@@ -339,3 +339,253 @@ async def test_poller_inherits_credentials_for_replica():
     assert replica_state.db_pass == "enc-secret"
     assert replica_state.db_name == "app"
     assert replica_state.extra_data["pgbouncer_host"] == "pg-dr-pooler-ro.proj-ns.svc.cluster.local"
+
+
+def test_parse_pg_lsn():
+    """Parse PostgreSQL LSN strings into 64-bit byte offsets."""
+    from citadel.platform_service.pgsql.service import _parse_pg_lsn
+
+    assert _parse_pg_lsn("0/0") == 0
+    assert _parse_pg_lsn("0/3000148") == 0x3000148
+    assert _parse_pg_lsn("1/00000100") == (1 << 32) + 0x100
+    assert _parse_pg_lsn(" 2/A ") == (2 << 32) + 0xA
+    assert _parse_pg_lsn("") is None
+    assert _parse_pg_lsn(None) is None
+    assert _parse_pg_lsn("invalid") is None
+    assert _parse_pg_lsn("0/ZZZZ") is None
+
+
+def test_compute_sync_state_variants():
+    """Compute DR sync_state across synchronized, catching_up, disconnected, initializing, and unknown."""
+    from citadel.platform_service.pgsql.service import _compute_sync_state
+
+    # 1. Synchronized (streaming, 0 lag)
+    state, msg = _compute_sync_state(
+        replication_mode="streaming",
+        replica_phase="Cluster in healthy state",
+        in_recovery=True,
+        replica_timeline=1,
+        source_reachable=True,
+        source_timeline=1,
+        lag_bytes=0,
+        lag_seconds=0.0,
+        receive_lsn="0/3000148",
+        replay_lsn="0/3000148",
+        wal_receiver_status="streaming",
+    )
+    assert state == "synchronized"
+    assert "synchronized" in msg.lower()
+
+    # 2. Catching up (lag_bytes > 0)
+    state, msg = _compute_sync_state(
+        replication_mode="object_store",
+        replica_phase="Cluster in healthy state",
+        in_recovery=True,
+        replica_timeline=1,
+        source_reachable=True,
+        source_timeline=1,
+        lag_bytes=16 * 1024 * 1024,
+        lag_seconds=12.5,
+        receive_lsn="0/4000000",
+        replay_lsn="0/3000000",
+        wal_receiver_status=None,
+    )
+    assert state == "catching_up"
+    assert "behind" in msg.lower()
+
+    # 3. Disconnected (streaming mode without active WAL receiver)
+    state, _ = _compute_sync_state(
+        replication_mode="streaming",
+        replica_phase="Cluster in healthy state",
+        in_recovery=True,
+        replica_timeline=1,
+        source_reachable=True,
+        source_timeline=1,
+        lag_bytes=0,
+        lag_seconds=0.0,
+        receive_lsn="0/3000148",
+        replay_lsn="0/3000148",
+        wal_receiver_status="stopping",
+    )
+    assert state == "disconnected"
+
+    # 4. Disconnected (timeline divergence)
+    state, msg = _compute_sync_state(
+        replication_mode="object_store",
+        replica_phase="Cluster in healthy state",
+        in_recovery=True,
+        replica_timeline=2,
+        source_reachable=True,
+        source_timeline=1,
+        lag_bytes=0,
+        lag_seconds=0.0,
+        receive_lsn="0/3000148",
+        replay_lsn="0/3000148",
+        wal_receiver_status=None,
+    )
+    assert state == "disconnected"
+    assert "timeline" in msg.lower()
+
+    # 5. Initializing
+    state, _ = _compute_sync_state(
+        replication_mode="object_store",
+        replica_phase="Setting up primary",
+        in_recovery=None,
+        replica_timeline=None,
+        source_reachable=True,
+        source_timeline=1,
+        lag_bytes=None,
+        lag_seconds=None,
+        receive_lsn=None,
+        replay_lsn=None,
+        wal_receiver_status=None,
+    )
+    assert state == "initializing"
+
+    # 6. Unknown (source unreachable)
+    state, _ = _compute_sync_state(
+        replication_mode="object_store",
+        replica_phase="Cluster in healthy state",
+        in_recovery=True,
+        replica_timeline=1,
+        source_reachable=False,
+        source_timeline=None,
+        lag_bytes=None,
+        lag_seconds=3.0,
+        receive_lsn="0/3000148",
+        replay_lsn="0/3000148",
+        wal_receiver_status=None,
+    )
+    assert state == "unknown"
+
+
+@pytest.mark.asyncio
+async def test_get_replication_status_non_replica_rejected():
+    """get_replication_status raises ValueError for non-replica clusters."""
+    svc = _make_service()
+    primary = PgSqlPlatform(id=1, name="pg-primary", project_id=10, is_replica=False)
+    with pytest.raises(ValueError, match="not a DR replica"):
+        await svc.get_replication_status(primary)
+
+
+@pytest.mark.asyncio
+async def test_get_replication_status_synchronized_and_lagging():
+    """get_replication_status compares replica and source LSNs and handles unreachable source."""
+    svc = _make_service()
+    primary = PgSqlPlatform(id=1, name="pg-primary", title="Primary PG", project_id=10)
+    replica = PgSqlPlatform(
+        id=2,
+        name="pg-dr",
+        title="DR PG",
+        project_id=20,
+        is_replica=True,
+        replica_source_id=1,
+        replication_mode="streaming",
+    )
+    svc.get = AsyncMock(return_value=primary)
+    svc._build_k8s_client = MagicMock(return_value=MagicMock())
+
+    replica_cr = {
+        "status": {
+            "phase": "Cluster in healthy state",
+            "readyInstances": 3,
+            "instances": 3,
+            "currentPrimary": "pg-dr-1",
+            "timelineID": 1,
+        }
+    }
+    source_cr = {
+        "status": {
+            "phase": "Cluster in healthy state",
+            "readyInstances": 3,
+            "instances": 3,
+            "currentPrimary": "pg-primary-1",
+            "timelineID": 1,
+        }
+    }
+
+    custom_api = MagicMock()
+    custom_api.get_namespaced_custom_object = MagicMock(
+        side_effect=lambda **kw: replica_cr if kw["name"] == "pg-dr" else source_cr
+    )
+
+    def _fake_exec(_core_v1, _ns, pod_name, sql):
+        if pod_name == "pg-dr-1" and "pg_is_in_recovery" in sql:
+            return "t|0/3000148|0/3000148|2026-12-17 10:00:00+00|0.0"
+        if pod_name == "pg-dr-1" and "pg_stat_wal_receiver" in sql:
+            return "streaming|pg-primary-rw|5432|0/3000148|0/3000148|0/3000148|2026-12-17 10:00:00+00"
+        if pod_name == "pg-primary-1" and "pg_current_wal_lsn" in sql:
+            return "0/3000148|5|000000010000000000000003|2026-12-17 09:59:55+00|0"
+        return ""
+
+    with (
+        patch("citadel.platform_service.pgsql.service.client.CustomObjectsApi", return_value=custom_api),
+        patch("citadel.platform_service.pgsql.service.client.CoreV1Api", return_value=MagicMock()),
+        patch("citadel.platform_service.pgsql.service._exec_pg_sql", side_effect=_fake_exec),
+    ):
+        res = await svc.get_replication_status(replica)
+
+    assert res["sync_state"] == "synchronized"
+    assert res["lag_bytes"] == 0
+    assert res["replica"]["replay_lsn"] == "0/3000148"
+    assert res["source"]["current_lsn"] == "0/3000148"
+    assert res["wal_receiver"]["status"] == "streaming"
+
+    # Now simulate source ahead by 1 MiB (0x100000 bytes)
+    def _fake_exec_lagging(_core_v1, _ns, pod_name, sql):
+        if pod_name == "pg-primary-1" and "pg_current_wal_lsn" in sql:
+            return "0/3100148|5|000000010000000000000003|2026-12-17 09:59:55+00|0"
+        return _fake_exec(_core_v1, _ns, pod_name, sql)
+
+    with (
+        patch("citadel.platform_service.pgsql.service.client.CustomObjectsApi", return_value=custom_api),
+        patch("citadel.platform_service.pgsql.service.client.CoreV1Api", return_value=MagicMock()),
+        patch("citadel.platform_service.pgsql.service._exec_pg_sql", side_effect=_fake_exec_lagging),
+    ):
+        res_lag = await svc.get_replication_status(replica)
+
+    assert res_lag["sync_state"] == "catching_up"
+    assert res_lag["lag_bytes"] == 0x100000
+
+    # Source unreachable -> graceful unknown state
+    svc.get = AsyncMock(side_effect=RuntimeError("source deleted"))
+    with (
+        patch("citadel.platform_service.pgsql.service.client.CustomObjectsApi", return_value=custom_api),
+        patch("citadel.platform_service.pgsql.service.client.CoreV1Api", return_value=MagicMock()),
+        patch("citadel.platform_service.pgsql.service._exec_pg_sql", side_effect=_fake_exec),
+    ):
+        res_unlinked = await svc.get_replication_status(replica)
+
+    assert res_unlinked["sync_state"] == "unknown"
+    assert res_unlinked["source"]["reachable"] is False
+
+
+def test_pgsql_replication_status_endpoint(client: TestClient):
+    """Verify GET /_replication-status route returns 200 for replica and 422 for non-replica."""
+    paths = {route.path for route in client.app.routes}
+    assert "/api/v1/platform/pgsql/{id}/_replication-status" in paths
+
+    mock_svc = _make_service()
+    mock_model = PgSqlPlatform(id=42, name="pg-dr", project_id=1, is_replica=True)
+    mock_svc.get = AsyncMock(return_value=mock_model)
+    mock_svc.get_replication_status = AsyncMock(
+        return_value={
+            "is_replica": True,
+            "replication_mode": "streaming",
+            "sync_state": "synchronized",
+            "sync_message": "Synchronized",
+            "lag_bytes": 0,
+        }
+    )
+
+    client.app.dependency_overrides[PgSqlPlatformService.get_service] = lambda: mock_svc
+    try:
+        resp = client.get("/api/v1/platform/pgsql/42/_replication-status")
+        assert resp.status_code == 200
+        assert resp.json()["data"]["sync_state"] == "synchronized"
+
+        mock_svc.get_replication_status = AsyncMock(side_effect=ValueError("Cluster is not a DR replica"))
+        resp_err = client.get("/api/v1/platform/pgsql/42/_replication-status")
+        assert resp_err.status_code == 422
+    finally:
+        client.app.dependency_overrides.pop(PgSqlPlatformService.get_service, None)
