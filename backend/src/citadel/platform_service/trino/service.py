@@ -334,6 +334,10 @@ class TrinoPlatformService(PlatformService[TrinoPlatform]):
 
     async def template_vars(self, model: TrinoPlatform) -> dict:
         vars = await super().template_vars(model)
+        # Backfill JVM/memory defaults for legacy DB rows with NULL columns loaded via ORM
+        vars.update(TrinoPlatform._compute_memory_defaults(vars))
+        if vars.get("jvm_extra_opts") is None:
+            vars["jvm_extra_opts"] = ""
         for f in self.redacted_fields():
             vars.pop(f, None)
         resolved_img, resolved_tag = await self.resolve_image(

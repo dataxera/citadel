@@ -1504,6 +1504,63 @@ async def test_trino_template_vars_password_hash_is_deterministic(mock_service_d
     assert vars3["admin_trino_password_hash"] != vars1["admin_trino_password_hash"]
 
 
+@pytest.mark.asyncio
+async def test_trino_render_manifests_legacy_none_jvm_fields(mock_service_dependencies):
+    """Legacy Trino rows with NULL JVM/memory columns must render and decommission without TypeError."""
+    request, session = mock_service_dependencies
+    session.flush = AsyncMock()
+    session.refresh = AsyncMock()
+    svc = TrinoPlatformService(request, session)
+    project_mock = MagicMock(
+        name="proj",
+        title="Proj",
+        ingress_domain="example.com",
+        k8s_cluster_id=None,
+        ldap_config_id=None,
+    )
+    project_mock.name = "proj"
+    svc.project = AsyncMock(return_value=project_mock)
+    svc._resolve_namespace = AsyncMock(return_value="proj")
+    svc.resolve_image = AsyncMock(return_value=("trinodb/trino", "482"))
+    svc.resolve_chart = AsyncMock(
+        return_value=("https://trinodb.github.io/charts", "trino", "1.41.0")
+    )
+    svc.get_preferred_catalog = AsyncMock(return_value=None)
+    svc.clear_state = AsyncMock()
+    svc._clear_dependencies_on_decommission = AsyncMock()
+    svc._validate_dependencies_before_decommission = AsyncMock()
+    svc.kubeconfig = AsyncMock(return_value="fake-kubeconfig")
+    svc._decommission_from_cluster = AsyncMock()
+    svc._find_remaining_manifest_resources = AsyncMock(return_value=[])
+
+    model = TrinoPlatform(
+        id=1,
+        name="legacy-trino",
+        title="Legacy Trino",
+        project_id=1,
+    )
+    # Simulate SQLAlchemy ORM loading a pre-migration row where nullable JVM/memory columns are None
+    model.coordinator_jvm_xms_gb = None
+    model.coordinator_jvm_xmx_gb = None
+    model.worker_jvm_xms_gb = None
+    model.worker_jvm_xmx_gb = None
+    model.query_max_memory_per_node = None
+    model.memory_heap_headroom_per_node = None
+    model.jvm_extra_opts = None
+
+    manifest = await svc.render_manifests(model)
+    assert "-Xms6144m" in manifest
+    assert "-Xmx6144m" in manifest
+    assert "-Xms11264m" in manifest
+    assert "-Xmx11264m" in manifest
+    assert "query.max-memory-per-node=8GB" in manifest
+    assert "memory.heap-headroom-per-node=3GB" in manifest
+
+    await svc.decommission(model)
+    svc._decommission_from_cluster.assert_awaited_once()
+
+
+
 
 
 
