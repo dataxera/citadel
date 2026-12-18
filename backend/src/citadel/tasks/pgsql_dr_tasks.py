@@ -302,6 +302,26 @@ async def _step_promote_cluster(
     source_id = ctx.get("source_id") or model.replica_source_id
 
     if model.is_replica:
+        if source_id and model.replication_mode in ("streaming", "hybrid") and not model.replica_source_host:
+            try:
+                source_model = await svc.get(source_id)
+                source_project = await svc.project(source_model)
+                target_project = await svc.project(model)
+                if (
+                    source_project
+                    and target_project
+                    and source_project.k8s_cluster_id != target_project.k8s_cluster_id
+                ):
+                    source_ns = await svc._resolve_namespace(source_model)
+                    model_ns = await svc._resolve_namespace(model)
+                    if (source_model.name, source_ns) != (model.name, model_ns):
+                        target_kc = await svc.kubeconfig(model)
+                        await svc._delete_cilium_repl_service(
+                            target_kc, source_ns, f"{source_model.name}-repl"
+                        )
+            except Exception as exc:
+                logger.debug(f"Could not clean up old shadow Cilium service on promote: {exc}")
+
         if source_id and not model.backup_destination:
             try:
                 source_model = await svc.get(source_id)
@@ -472,31 +492,20 @@ async def _step_reconfigure_source_as_replica(
         source_kubeconfig = await svc.kubeconfig(source_model)
         source_ns = await svc._resolve_namespace(source_model)
 
-        replica_host: str | None = None
         try:
-            source_project = await svc.project(source_model)
-            target_project = await svc.project(model)
-            if (
-                source_project
-                and target_project
-                and source_project.k8s_cluster_id != target_project.k8s_cluster_id
-            ):
-                target_state = await svc.platform_state(model)
-                lb_ips = (
-                    (target_state.extra_data or {}).get("load_balancer_ips")
-                    if target_state
-                    else None
+            target_ns = await svc._resolve_namespace(model)
+            if (source_model.name, source_ns) != (model.name, target_ns):
+                await svc._delete_cilium_repl_service(
+                    source_kubeconfig, source_ns, f"{source_model.name}-repl"
                 )
-                if lb_ips:
-                    replica_host = lb_ips[0]
         except Exception as exc:
-            logger.debug(f"Could not resolve cross-cluster LB host: {exc}")
+            logger.debug(f"Could not clean up old primary Cilium service on demote: {exc}")
 
         source_model.is_replica = True
         source_model.replica_source_id = model.id
         source_model.replication_mode = ctx.get("replication_mode") or "streaming"
         source_model.replica_source_port = int(ctx.get("replica_source_port") or 5432)
-        source_model.replica_source_host = replica_host
+        source_model.replica_source_host = None
         source_model.enable_backup = False
         source_model.is_stopped = False
         source_state = await svc.platform_state(source_model)

@@ -882,3 +882,188 @@ async def test_reject_object_store_replication_without_backup():
     with pytest.raises(FieldValidationError) as exc_info:
         await svc.update(20, update_payload)
     assert exc_info.value.status_code == 422
+
+
+def test_cilium_global_service_templates_for_primary_and_cross_cluster_replica():
+    """Verify 20-services.yml.j2 and 05-certificate.yml.j2 render Cilium global/shadow services and SANs."""
+    import os
+    from citadel.platform_service.pgsql import service as pgsql_service_mod
+
+    tmpl_dir = os.path.join(os.path.dirname(pgsql_service_mod.__file__), "templates")
+    env = Environment(loader=FileSystemLoader(tmpl_dir))
+
+    # 1. Primary cluster renders <name>-repl with global=true, shared=true
+    primary_ctx = {
+        "name": "pg-prod",
+        "namespace": "prod-ns",
+        "project_name": "prod",
+        "project_title": "Prod",
+        "service_title": "PG Prod",
+        "instances": 3,
+        "enable_loadbalancer": False,
+        "is_replica": False,
+        "is_cross_cluster_cilium": False,
+    }
+    primary_svc_yaml = env.get_template("20-services.yml.j2").render(**primary_ctx)
+    assert "name: pg-prod-repl" in primary_svc_yaml
+    assert "namespace: prod-ns" in primary_svc_yaml
+    assert 'service.cilium.io/global: "true"' in primary_svc_yaml
+    assert 'service.cilium.io/shared: "true"' in primary_svc_yaml
+    assert "cnpg.io/instanceRole: primary" in primary_svc_yaml
+    assert "cilium-shadow" not in primary_svc_yaml
+
+    # Certificate SANs include <name>-repl
+    cert_yaml = env.get_template("05-certificate.yml.j2").render(**primary_ctx)
+    assert "pg-prod-repl.prod-ns.svc.cluster.local" in cert_yaml
+    assert "pg-prod-repl.prod-ns.svc" in cert_yaml
+
+    # 2. Cross-cluster streaming/hybrid replica renders shadow <source>-repl in <source_ns>
+    replica_ctx = {
+        "name": "pg-dr",
+        "namespace": "dr-ns",
+        "project_name": "dr",
+        "project_title": "DR",
+        "service_title": "PG DR",
+        "instances": 3,
+        "enable_loadbalancer": False,
+        "is_replica": True,
+        "is_cross_cluster_cilium": True,
+        "replica_source_cluster": "pg-prod",
+        "replica_source_namespace": "prod-ns",
+    }
+    replica_svc_yaml = env.get_template("20-services.yml.j2").render(**replica_ctx)
+    assert "name: pg-prod-repl" in replica_svc_yaml
+    assert "namespace: prod-ns" in replica_svc_yaml
+    assert 'service.cilium.io/global: "true"' in replica_svc_yaml
+    assert 'service.cilium.io/shared: "false"' in replica_svc_yaml
+    assert 'service.cilium.io/affinity: "remote"' in replica_svc_yaml
+    assert 'citadel.dataxera.com/cilium-shadow: "true"' in replica_svc_yaml
+    assert "name: pg-dr-repl" not in replica_svc_yaml
+
+    # 3. Same-cluster replica renders neither primary -repl nor shadow -repl
+    same_cluster_ctx = {
+        **replica_ctx,
+        "is_cross_cluster_cilium": False,
+    }
+    same_svc_yaml = env.get_template("20-services.yml.j2").render(**same_cluster_ctx)
+    assert "pg-prod-repl" not in same_svc_yaml
+    assert "pg-dr-repl" not in same_svc_yaml
+
+    # 4. Same name & same namespace across two clusters: shadow uses non-matching selector
+    collision_ctx = {
+        **replica_ctx,
+        "name": "pg-prod",
+        "namespace": "prod-ns",
+        "replica_source_cluster": "pg-prod",
+        "replica_source_namespace": "prod-ns",
+    }
+    collision_svc_yaml = env.get_template("20-services.yml.j2").render(**collision_ctx)
+    assert 'citadel.dataxera.com/cilium-shadow: "true"' in collision_svc_yaml
+    assert "cnpg.io/instanceRole: primary" not in collision_svc_yaml
+
+
+@pytest.mark.asyncio
+async def test_template_vars_cross_cluster_vs_same_cluster_cilium():
+    """Verify template_vars resolves Cilium global host across clusters and -rw host within the same cluster."""
+    svc = _make_service()
+    primary = PgSqlPlatform(id=1, name="pg-prod", title="Primary", project_id=10)
+    replica = PgSqlPlatform(
+        id=2,
+        name="pg-dr",
+        title="DR",
+        project_id=20,
+        is_replica=True,
+        replica_source_id=1,
+        replication_mode="streaming",
+    )
+
+    proj_c1 = MagicMock(id=10, name="prod", title="Prod", k8s_cluster_id=100, k8s_namespace="prod-ns")
+    proj_c2 = MagicMock(id=20, name="dr", title="DR", k8s_cluster_id=200, k8s_namespace="dr-ns")
+
+    svc.get = AsyncMock(return_value=primary)
+    svc.platform_state = AsyncMock(return_value=None)
+    svc.resolve_chart = AsyncMock(return_value=("repo", "pgsql", "0.1.5"))
+    svc.resolve_image = AsyncMock(return_value=("img", "18"))
+    svc.populate_scheduling_vars = MagicMock()
+    svc._fetch_primary_replication_tls = AsyncMock(
+        return_value={"ca.crt": "CA", "tls.crt": "CRT", "tls.key": "KEY"}
+    )
+
+    async def _resolve_ns(m):
+        return "prod-ns" if m.project_id == 10 else "dr-ns"
+
+    async def _project(m):
+        return proj_c1 if m.project_id == 10 else proj_c2
+
+    svc._resolve_namespace = AsyncMock(side_effect=_resolve_ns)
+    svc.project = AsyncMock(side_effect=_project)
+
+    # 1. Cross-cluster streaming -> pg-prod-repl.prod-ns.svc.cluster.local + shadow enabled
+    v_cross = await svc.template_vars(replica)
+    assert v_cross["is_cross_cluster"] is True
+    assert v_cross["is_cross_cluster_cilium"] is True
+    assert v_cross["replica_source_namespace"] == "prod-ns"
+    assert v_cross["replica_source_host"] == "pg-prod-repl.prod-ns.svc.cluster.local"
+
+    # 2. Manual replica_source_host override -> uses override and disables shadow
+    replica.replica_source_host = "10.99.0.5"
+    v_override = await svc.template_vars(replica)
+    assert v_override["is_cross_cluster"] is True
+    assert v_override["is_cross_cluster_cilium"] is False
+    assert v_override["replica_source_host"] == "10.99.0.5"
+    replica.replica_source_host = None
+
+    # 3. Same-cluster streaming -> uses -rw and disables shadow
+    proj_c2.k8s_cluster_id = 100
+    v_same = await svc.template_vars(replica)
+    assert v_same["is_cross_cluster"] is False
+    assert v_same["is_cross_cluster_cilium"] is False
+    assert v_same["replica_source_host"] == "pg-prod-rw.prod-ns.svc.cluster.local"
+
+    # 4. Missing TLS secret during deploy raises RuntimeError (negative test)
+    proj_c2.k8s_cluster_id = 200
+    svc._fetch_primary_replication_tls = AsyncMock(return_value={})
+    with pytest.raises(RuntimeError, match="replication TLS"):
+        await svc.template_vars(replica)
+
+    # 5. Missing TLS secret during decommission does NOT raise
+    svc._decommissioning = True
+    try:
+        v_decomm = await svc.template_vars(replica)
+        assert v_decomm["replica_source_host"] == "pg-prod-repl.prod-ns.svc.cluster.local"
+    finally:
+        svc._decommissioning = False
+
+
+@pytest.mark.asyncio
+async def test_deploy_cross_cluster_replica_prepares_primary_global_svc_and_namespace():
+    """Deploying a cross-cluster streaming replica ensures primary -repl Service on Cluster A and source_ns on Cluster B."""
+    svc = _make_service()
+    primary = PgSqlPlatform(id=1, name="pg-prod", title="Primary", project_id=10)
+    replica = PgSqlPlatform(
+        id=2,
+        name="pg-dr",
+        title="DR",
+        project_id=20,
+        is_replica=True,
+        replica_source_id=1,
+        replication_mode="streaming",
+    )
+
+    proj_c1 = MagicMock(id=10, name="prod", title="Prod", k8s_cluster_id=100)
+    proj_c2 = MagicMock(id=20, name="dr", title="DR", k8s_cluster_id=200)
+
+    svc.get = AsyncMock(return_value=primary)
+    svc.project = AsyncMock(side_effect=lambda m: proj_c1 if m.project_id == 10 else proj_c2)
+    svc.kubeconfig = AsyncMock(side_effect=lambda m: "kc-c1" if m.project_id == 10 else "kc-c2")
+    svc._resolve_namespace = AsyncMock(side_effect=lambda m: "prod-ns" if m.project_id == 10 else "dr-ns")
+    svc._ensure_primary_cilium_global_service = AsyncMock()
+    svc._ensure_namespace = AsyncMock()
+
+    with patch("citadel.platform_service.base.PlatformService.deploy", new=AsyncMock()) as super_deploy:
+        await svc.deploy(replica)
+
+    svc._ensure_primary_cilium_global_service.assert_awaited_once_with(primary)
+    svc._ensure_namespace.assert_awaited_once_with("kc-c2", "prod-ns")
+    super_deploy.assert_awaited_once_with(replica)
+

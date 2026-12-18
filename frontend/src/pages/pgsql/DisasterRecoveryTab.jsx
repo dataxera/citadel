@@ -296,10 +296,15 @@ const DisasterRecoveryTab = ({
                                     <div className="text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-semibold">
                                         Replication Transport
                                     </div>
-                                    <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 mt-1 font-mono">
-                                        {repStatus.replication_mode}
+                                    <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 mt-1 font-mono flex items-center gap-1.5 flex-wrap">
+                                        <span>{repStatus.replication_mode}</span>
+                                        {repStatus.is_cross_cluster && (
+                                            <span className="px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30 text-[10px] font-sans font-semibold">
+                                                Cilium ClusterMesh
+                                            </span>
+                                        )}
                                     </div>
-                                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate" title={repStatus.replica_source_host || undefined}>
                                         {repStatus.wal_receiver?.status
                                             ? `WAL Receiver: ${repStatus.wal_receiver.status}`
                                             : repStatus.replication_mode === 'streaming'
@@ -308,6 +313,11 @@ const DisasterRecoveryTab = ({
                                             ? `Last WAL: ${repStatus.source.last_archived_wal}`
                                             : 'Object Store WAL Restore'}
                                     </div>
+                                    {repStatus.replica_source_host && (
+                                        <div className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5 font-mono truncate" title={repStatus.replica_source_host}>
+                                            {repStatus.replica_source_host}
+                                        </div>
+                                    )}
                                 </div>
 
                                 <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50 p-3.5">

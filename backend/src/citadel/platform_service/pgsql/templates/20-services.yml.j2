@@ -25,3 +25,66 @@ spec:
   selector:
     cnpg.io/poolerName: {{ name }}-pooler-{{ 'ro' if (is_replica and instances > 1) else 'rw' }}
 {% endif %}
+{% if not is_replica %}
+{% if enable_loadbalancer %}
+---
+{% endif %}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ name }}-repl
+  namespace: {{ namespace }}
+  annotations:
+    service.cilium.io/global: "true"
+    service.cilium.io/shared: "true"
+  labels:
+    {% if project_title %}
+    project: "{{ project_title }}"
+    {% endif %}
+    {% if service_title %}
+    service: "{{ service_title }}"
+    {% endif %}
+    manager: citadel
+    citadel.dataxera.com/service-role: cilium-replication-primary
+spec:
+  type: ClusterIP
+  ports:
+  - port: 5432
+    targetPort: 5432
+    protocol: TCP
+    name: postgres
+  selector:
+    cnpg.io/cluster: {{ name }}
+    cnpg.io/instanceRole: primary
+{% elif is_cross_cluster_cilium and replica_source_cluster and replica_source_namespace %}
+{% if enable_loadbalancer %}
+---
+{% endif %}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ replica_source_cluster }}-repl
+  namespace: {{ replica_source_namespace }}
+  annotations:
+    service.cilium.io/global: "true"
+    service.cilium.io/shared: "false"
+    service.cilium.io/affinity: "remote"
+  labels:
+    {% if project_title %}
+    project: "{{ project_title }}"
+    {% endif %}
+    {% if service_title %}
+    service: "{{ service_title }}"
+    {% endif %}
+    manager: citadel
+    citadel.dataxera.com/service-role: cilium-replication-shadow
+spec:
+  type: ClusterIP
+  ports:
+  - port: 5432
+    targetPort: 5432
+    protocol: TCP
+    name: postgres
+  selector:
+    citadel.dataxera.com/cilium-shadow: "true"
+{% endif %}

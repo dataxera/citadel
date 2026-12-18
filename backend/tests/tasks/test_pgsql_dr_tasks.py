@@ -15,6 +15,7 @@ from citadel.tasks.pgsql_dr_tasks import (
     _execute_pgsql_dr_async,
     _recover_stuck_pgsql_dr_tasks,
     _step_fence_source_readonly,
+    _step_promote_cluster,
     _step_reconfigure_source_as_replica,
     _step_wait_zero_lag_and_stop_source,
 )
@@ -427,3 +428,78 @@ async def test_step_reconfigure_source_deploys_before_deleting_old_cluster():
     assert source.replica_source_id == 2
     assert source.is_stopped is False
     assert "fenced_readonly" not in source_state.extra_data
+
+
+@pytest.mark.asyncio
+async def test_cross_cluster_promote_and_failback_cleans_cilium_services_and_avoids_lb_ip():
+    """Cross-cluster promote cleans old shadow service; failback cleans old primary -repl and leaves replica_source_host=None."""
+    source = PgSqlPlatform(
+        id=1, name="pg-prod", title="Primary", project_id=10, is_replica=False, is_stopped=True
+    )
+    replica = PgSqlPlatform(
+        id=2,
+        name="pg-dr",
+        title="DR",
+        project_id=20,
+        is_replica=True,
+        replica_source_id=1,
+        replication_mode="streaming",
+    )
+    source_state = PgSqlPlatformState(
+        id=1, platform_id=1, active=True, status="stopped", extra_data={"fenced_readonly": True}
+    )
+    promoted_state = PgSqlPlatformState(
+        id=2,
+        platform_id=2,
+        active=True,
+        status="online",
+        extra_data={"load_balancer_ips": ["192.168.100.50"]},
+    )
+
+    proj_c1 = MagicMock(id=10, k8s_cluster_id=100)
+    proj_c2 = MagicMock(id=20, k8s_cluster_id=200)
+
+    svc = MagicMock()
+    svc.get = AsyncMock(return_value=source)
+    svc.platform_state = AsyncMock(side_effect=lambda m: source_state if m.id == 1 else promoted_state)
+    svc.project = AsyncMock(side_effect=lambda m: proj_c1 if m.project_id == 10 else proj_c2)
+    svc.kubeconfig = AsyncMock(side_effect=lambda m: "kc-c1" if m.project_id == 10 else "kc-c2")
+    svc._resolve_namespace = AsyncMock(side_effect=lambda m: "prod-ns" if m.project_id == 10 else "dr-ns")
+    svc._build_k8s_client = MagicMock(return_value=MagicMock())
+    svc._delete_cilium_repl_service = AsyncMock()
+    svc.session = MagicMock()
+    svc.session.flush = AsyncMock()
+    svc.session.commit = AsyncMock()
+    svc.deploy = AsyncMock()
+
+    dr_state = _build_promote_dr_state(source_id=1, replication_mode="streaming")
+
+    # 1. Promote replica on Cluster 2: deletes old shadow pg-prod-repl in prod-ns on kc-c2
+    await _step_promote_cluster(svc, replica, dr_state)
+    svc._delete_cilium_repl_service.assert_awaited_once_with("kc-c2", "prod-ns", "pg-prod-repl")
+    assert replica.is_replica is False
+    assert replica.promoted_from_id == 1
+    svc.deploy.assert_awaited_once_with(replica)
+
+    # 2. Failback: reconfigure source on Cluster 1 as replica of promoted on Cluster 2
+    svc._delete_cilium_repl_service.reset_mock()
+    svc.deploy.reset_mock()
+
+    custom_api = MagicMock()
+    core_v1 = MagicMock()
+    core_v1.list_namespaced_persistent_volume_claim = MagicMock(return_value=MagicMock(items=[]))
+
+    with (
+        patch("citadel.tasks.pgsql_dr_tasks.client.CustomObjectsApi", return_value=custom_api),
+        patch("citadel.tasks.pgsql_dr_tasks.client.CoreV1Api", return_value=core_v1),
+        patch("citadel.tasks.pgsql_dr_tasks._wait_cnpg_cluster_healthy", new=AsyncMock()),
+    ):
+        await _step_reconfigure_source_as_replica(svc, replica, dr_state)
+
+    # Must NOT set replica_source_host to PgBouncer LB IP
+    assert source.replica_source_host is None
+    assert source.is_replica is True
+    assert source.replica_source_id == 2
+    # Must delete old primary pg-prod-repl in prod-ns on kc-c1
+    svc._delete_cilium_repl_service.assert_awaited_once_with("kc-c1", "prod-ns", "pg-prod-repl")
+    svc.deploy.assert_awaited_once_with(source)

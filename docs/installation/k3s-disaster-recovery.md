@@ -139,6 +139,18 @@ metadata:
 > [!NOTE]
 > Cilium ClusterMesh provides **network-level** cross-cluster routing and service discovery. Stateful data components (PostgreSQL, Kafka, Doris) still require application-level replication or off-cluster backups (such as S3 WAL archiving for CNPG PostgreSQL) for zero-data-loss DR.
 
+### Automated PostgreSQL Cross-Cluster Streaming Replication (Citadel)
+
+When you deploy a PostgreSQL DR replica in `streaming` or `hybrid` mode on a **different** Kubernetes cluster without setting a custom Source Host Override, Citadel automatically configures Cilium ClusterMesh routing:
+
+1. **Primary Cluster**: Exposes a dedicated `ClusterIP` Service `<primary-name>-repl` on port `5432` with `service.cilium.io/global: "true"` and `service.cilium.io/shared: "true"`, targeting the active CNPG primary pod (`cnpg.io/instanceRole: primary`).
+2. **Replica Cluster**: Ensures the primary's namespace exists on the DR cluster and creates a matching shadow `ClusterIP` `Service` `<primary-name>-repl` with `service.cilium.io/global: "true"`, `service.cilium.io/shared: "false"`, and `service.cilium.io/affinity: "remote"`, routing `pg_basebackup` and WAL streaming to `<primary-name>-repl.<primary-ns>.svc.cluster.local:5432` over mTLS.
+3. **No L2 LoadBalancer Required**: Because both `<primary-name>-repl` Services are `type: ClusterIP` routed directly across the Cilium ClusterMesh overlay (VXLAN/WireGuard), inter-cluster PostgreSQL replication works even when `enable_loadbalancer` and Cilium L2 LoadBalancer IPAM are disabled (use `cilium clustermesh enable --service-type NodePort` if ClusterMesh itself has no L2 LoadBalancer pool).
+4. **Verification**: Inspect the Cilium eBPF service table on the DR cluster to confirm remote primary pod endpoints are synced:
+   ```bash
+   kubectl -n kube-system exec ds/cilium -- cilium service list | grep -- -repl
+   ```
+
 ---
 
 ## Part 2: K3s `etcd` Backup & Restore

@@ -7,7 +7,8 @@ from citadel.platform_service.base import (
 )
 from citadel.platform_service.overview import ServiceOverviewSpec
 from citadel.fw.service import VALIDATION_MODE
-from sqlmodel import Field
+from sqlmodel import Field, select
+from citadel.service.project.model import Project
 from typing import Any, Optional, Literal
 from pydantic import field_validator, ValidationError, model_validator
 from citadel.fw.exc import FieldValidationError
@@ -482,14 +483,36 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
                 except Exception:
                     vars["restore_s3_secret_key"] = restore_s3.secret_key
 
+        vars["is_cross_cluster"] = False
+        vars["is_cross_cluster_cilium"] = False
+        vars["replica_source_namespace"] = None
+
         if model.is_replica and model.replica_source_id:
             source_model = await self.get(model.replica_source_id)
             vars["replica_source_cluster"] = source_model.name
             source_ns = await self._resolve_namespace(source_model)
-            vars["replica_source_host"] = (
-                model.replica_source_host
-                or f"{source_model.name}-rw.{source_ns}.svc.cluster.local"
+            vars["replica_source_namespace"] = source_ns
+            is_cross_cluster = await self._is_cross_cluster_pair(source_model, model)
+            is_cross_cluster_cilium = bool(
+                is_cross_cluster
+                and model.replication_mode in ("streaming", "hybrid")
+                and not model.replica_source_host
             )
+            if self._decommissioning and is_cross_cluster_cilium:
+                if await self._has_sibling_cross_cluster_replica(model):
+                    is_cross_cluster_cilium = False
+            vars["is_cross_cluster"] = is_cross_cluster
+            vars["is_cross_cluster_cilium"] = is_cross_cluster_cilium
+            if model.replica_source_host:
+                vars["replica_source_host"] = model.replica_source_host
+            elif is_cross_cluster and model.replication_mode in ("streaming", "hybrid"):
+                vars["replica_source_host"] = (
+                    f"{source_model.name}-repl.{source_ns}.svc.cluster.local"
+                )
+            else:
+                vars["replica_source_host"] = (
+                    f"{source_model.name}-rw.{source_ns}.svc.cluster.local"
+                )
             vars["replica_source_port"] = model.replica_source_port or 5432
 
             if model.replication_mode in ("object_store", "hybrid"):
@@ -512,13 +535,187 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
                         except Exception:
                             vars["replica_s3_secret_key"] = rep_s3.secret_key
 
-            if model.replication_mode in ("streaming", "hybrid"):
+            if model.replication_mode in ("streaming", "hybrid") and not self._decommissioning:
                 tls_bundle = await self._fetch_primary_replication_tls(source_model)
+                if not (
+                    tls_bundle.get("ca.crt")
+                    and tls_bundle.get("tls.crt")
+                    and tls_bundle.get("tls.key")
+                ):
+                    raise RuntimeError(
+                        f"Failed to fetch primary replication TLS secrets from '{source_model.name}' "
+                        f"in namespace '{source_ns}'. Ensure the primary cluster is online and "
+                        f"'{source_model.name}-replication' / '{source_model.name}-tls' secrets exist."
+                    )
                 vars["replica_tls_ca_crt"] = tls_bundle.get("ca.crt")
                 vars["replica_tls_crt"] = tls_bundle.get("tls.crt")
                 vars["replica_tls_key"] = tls_bundle.get("tls.key")
 
         return vars
+
+    async def _is_cross_cluster_pair(
+        self, source_model: PgSqlPlatform, target_model: PgSqlPlatform
+    ) -> bool:
+        """Return True if source and target PostgreSQL clusters live on different K8s clusters."""
+        try:
+            source_project = await self.project(source_model)
+            target_project = await self.project(target_model)
+        except Exception:
+            return False
+        src_cid = getattr(source_project, "k8s_cluster_id", None) if source_project else None
+        tgt_cid = getattr(target_project, "k8s_cluster_id", None) if target_project else None
+        return src_cid is not None and tgt_cid is not None and src_cid != tgt_cid
+
+    async def _has_sibling_cross_cluster_replica(self, model: PgSqlPlatform) -> bool:
+        """Return True if another active replica on the same K8s cluster shares the shadow Service."""
+        if not model.replica_source_id:
+            return False
+        try:
+            replica_project = await self.project(model)
+            k8s_cluster_id = getattr(replica_project, "k8s_cluster_id", None)
+            if k8s_cluster_id is None:
+                return False
+            stmt = (
+                select(PgSqlPlatform)
+                .join(Project, Project.id == PgSqlPlatform.project_id)
+                .join(PgSqlPlatformState, PgSqlPlatformState.platform_id == PgSqlPlatform.id)
+                .where(PgSqlPlatform.id != model.id)
+                .where(PgSqlPlatform.is_replica == True)
+                .where(PgSqlPlatform.replica_source_id == model.replica_source_id)
+                .where(PgSqlPlatform.replication_mode.in_(["streaming", "hybrid"]))
+                .where(Project.k8s_cluster_id == k8s_cluster_id)
+                .where(PgSqlPlatformState.active == True)
+            )
+            res = await self.session.exec(stmt)
+            siblings = [s for s in res.all() if not s.replica_source_host]
+            return len(siblings) > 0
+        except Exception:
+            return False
+
+    async def _ensure_namespace(
+        self, kubeconfig: str | None, namespace: str
+    ) -> None:
+        """Ensure a Kubernetes namespace exists on the target cluster."""
+        if not namespace or namespace == "default":
+            return
+
+        def _create_if_missing() -> None:
+            k8s_client = self._build_k8s_client(kubeconfig)
+            core_v1 = client.CoreV1Api(k8s_client)
+            try:
+                core_v1.read_namespace(name=namespace)
+            except client.exceptions.ApiException as exc:
+                if exc.status == 404:
+                    core_v1.create_namespace(
+                        body=client.V1Namespace(
+                            metadata=client.V1ObjectMeta(name=namespace)
+                        )
+                    )
+                    logger.info(f"Created namespace {namespace} for cross-cluster Cilium shadow Service")
+                else:
+                    raise
+
+        await asyncio.to_thread(_create_if_missing)
+
+    async def _ensure_primary_cilium_global_service(
+        self, source_model: PgSqlPlatform
+    ) -> None:
+        """Ensure the <primary>-repl Cilium global Service exists on the source cluster."""
+        source_kc = await self.kubeconfig(source_model)
+        source_ns = await self._resolve_namespace(source_model)
+        source_proj = await self.project(source_model)
+        svc_name = f"{source_model.name}-repl"
+        svc_body = {
+            "apiVersion": "v1",
+            "kind": "Service",
+            "metadata": {
+                "name": svc_name,
+                "namespace": source_ns,
+                "annotations": {
+                    "service.cilium.io/global": "true",
+                    "service.cilium.io/shared": "true",
+                },
+                "labels": {
+                    "manager": "citadel",
+                    "citadel.dataxera.com/service-role": "cilium-replication-primary",
+                    **(
+                        {"project": str(source_proj.title)}
+                        if source_proj and getattr(source_proj, "title", None)
+                        else {}
+                    ),
+                    **(
+                        {"service": str(source_model.title)}
+                        if getattr(source_model, "title", None)
+                        else {}
+                    ),
+                },
+            },
+            "spec": {
+                "type": "ClusterIP",
+                "ports": [
+                    {
+                        "port": 5432,
+                        "targetPort": 5432,
+                        "protocol": "TCP",
+                        "name": "postgres",
+                    }
+                ],
+                "selector": {
+                    "cnpg.io/cluster": source_model.name,
+                    "cnpg.io/instanceRole": "primary",
+                },
+            },
+        }
+
+        def _apply() -> None:
+            k8s_client = self._build_k8s_client(source_kc)
+            core_v1 = client.CoreV1Api(k8s_client)
+            try:
+                core_v1.create_namespaced_service(namespace=source_ns, body=svc_body)
+                logger.info(f"Created primary Cilium global Service {source_ns}/{svc_name}")
+            except client.exceptions.ApiException as exc:
+                if exc.status == 409:
+                    core_v1.patch_namespaced_service(
+                        name=svc_name, namespace=source_ns, body=svc_body
+                    )
+                else:
+                    raise
+
+        await asyncio.to_thread(_apply)
+
+    async def _delete_cilium_repl_service(
+        self, kubeconfig: str | None, namespace: str, service_name: str
+    ) -> None:
+        """Delete a stale Cilium replication Service if present (ignoring 404)."""
+        def _delete() -> None:
+            k8s_client = self._build_k8s_client(kubeconfig)
+            core_v1 = client.CoreV1Api(k8s_client)
+            try:
+                core_v1.delete_namespaced_service(name=service_name, namespace=namespace)
+                logger.info(f"Deleted stale Cilium Service {namespace}/{service_name}")
+            except client.exceptions.ApiException as exc:
+                if exc.status != 404:
+                    raise
+
+        await asyncio.to_thread(_delete)
+
+    async def deploy(self, model: PgSqlPlatform):
+        """Deploy PostgreSQL cluster, preparing cross-cluster Cilium global Services when needed."""
+        if (
+            model.is_replica
+            and model.replica_source_id
+            and model.replication_mode in ("streaming", "hybrid")
+            and not model.replica_source_host
+        ):
+            source_model = await self.get(model.replica_source_id)
+            if await self._is_cross_cluster_pair(source_model, model):
+                await self._ensure_primary_cilium_global_service(source_model)
+                source_ns = await self._resolve_namespace(source_model)
+                replica_ns = await self._resolve_namespace(model)
+                if source_ns != replica_ns:
+                    replica_kc = await self.kubeconfig(model)
+                    await self._ensure_namespace(replica_kc, source_ns)
+        await super().deploy(model)
 
     async def _fetch_primary_replication_tls(
         self, source_model: PgSqlPlatform
@@ -663,6 +860,8 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
         ]
         if model.enable_loadbalancer:
             service_names.append(f"{model.name}-pgbouncer-lb")
+        if not model.is_replica:
+            service_names.append(f"{model.name}-repl")
 
         return ServiceOverviewSpec(
             pod_label_selectors=[
@@ -1154,6 +1353,16 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
                 )
                 source_model = None
 
+        is_cross_cluster = False
+        resolved_source_host = model.replica_source_host
+        if source_model and source_ns:
+            is_cross_cluster = await self._is_cross_cluster_pair(source_model, model)
+            if not resolved_source_host:
+                if is_cross_cluster and model.replication_mode in ("streaming", "hybrid"):
+                    resolved_source_host = f"{source_model.name}-repl.{source_ns}.svc.cluster.local"
+                else:
+                    resolved_source_host = f"{source_model.name}-rw.{source_ns}.svc.cluster.local"
+
         def _collect() -> dict[str, Any]:
             replica_client = self._build_k8s_client(replica_kubeconfig)
             replica_custom = client.CustomObjectsApi(replica_client)
@@ -1314,6 +1523,8 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
             return {
                 "is_replica": True,
                 "replication_mode": model.replication_mode,
+                "is_cross_cluster": is_cross_cluster,
+                "replica_source_host": resolved_source_host,
                 "sync_state": sync_state,
                 "sync_message": sync_message,
                 "lag_bytes": lag_bytes,
