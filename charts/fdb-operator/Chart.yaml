@@ -8,5 +8,5 @@ home: https://www.foundationdb.org/
 sources:
   - https://github.com/FoundationDB/fdb-kubernetes-operator/tree/main/charts/fdb-operator
 type: application
-version: 0.1.0-alpha
+version: 0.1.0
 appVersion: "v2.3.0"
