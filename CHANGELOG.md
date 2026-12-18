@@ -10,7 +10,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.3.10-alpha] - Unreleased
+## [0.3.10] - 2026-12-18
+
+### Added
+- **PostgreSQL Backup & Restore Management**: Added a Backups tab for PostgreSQL services supporting on-demand backups, backup encryption options, S3/Barman image support, and Point-in-Time Recovery (PITR) / cluster restore configuration.
+- **PostgreSQL Disaster Recovery (DR) Replicas & Automated Failover**: Added DR replica deployment, synchronization status tracking in the Disaster Recovery tab, replica source badges in service views and listings, inter-cluster streaming replication via Cilium ClusterMesh, and resilient automated DR failover and promotion.
+- **PostgreSQL Stop / Start (Hibernate) Actions**: Added stop and start (hibernate) lifecycle actions for PostgreSQL clusters and the `pgsql` Helm chart.
+- **Unified Background Task History Tracker**: Added background task run tracking and UI progress/resume support for long-running operations (such as DR failover), restricting resume to the latest failed run.
+- **Configuration Drift Audit Details**: Added a Configuration Drift details modal on out-of-sync platform services, Kubernetes cluster integrations, and project integrations.
+- **`citadel-0.2.1` Stack**: Added the `citadel-0.2.1` stack definition with updated PostgreSQL Barman/chart support.
+
+### Changed
+- **PostgreSQL DR Replication Defaults**: Defaulted PostgreSQL DR replication to `streaming` mode and rejected object-store replication modes when backup is not configured.
+- **`install.sh` LoadBalancer Validation**: Inferred LoadBalancer IP ranges automatically in `scripts/install.sh`, requiring a minimum of 3 IPs and disallowing skip or host IP overlap.
+- **Warning Action Button Styling**: Updated warning/promote action buttons to use tinted amber pill styling with readable contrast.
+
+### Fixed
+- **Decommission Resource Cleanup**: Used foreground deletion during service decommissioning and cleaned up orphaned ArgoCD and TLS resources.
+- **ArgoCD Initial Deployment Status**: Reported `pending` instead of `error` for newly deployed ArgoCD services while resources are initializing.
+- **Progress Resume Behavior**: Displayed the Resume button on failed progress states and allowed resuming from `error` state.
+- **PostgreSQL Streaming Timeline**: Preferred `pg_stat_wal_receiver` `received_tli` when reporting streaming replication status.
+- **Trino & Hive Metastore Defaults**: Used binary `DataSize` units for Trino heap validation/defaults, backfilled Trino JVM/memory defaults for legacy rows, and capped Hive Metastore `jvm_xms_gb` at `1.0 GiB` (defaulting to `0.5 GiB`).
+- **FoundationDB & Framework Fixes**: Registered `foundationdb` in the `data_platform` service map and skipped response validation on `GET` list and detail endpoints.
 
 ## [0.3.9] - 2026-12-11
 
