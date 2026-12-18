@@ -1067,3 +1067,71 @@ async def test_deploy_cross_cluster_replica_prepares_primary_global_svc_and_name
     svc._ensure_namespace.assert_awaited_once_with("kc-c2", "prod-ns")
     super_deploy.assert_awaited_once_with(replica)
 
+
+@pytest.mark.asyncio
+async def test_start_promote_records_source_and_target_names():
+    """Verify start_promote records source/target cluster, project, and k8s metadata."""
+    from citadel.service.k8s_cluster.model import K8sCluster
+    from citadel.service.project.model import Project
+
+    svc = _make_service()
+    primary = PgSqlPlatform(id=1, name="pg-prod", title="Primary DB", project_id=10)
+    replica = PgSqlPlatform(
+        id=2,
+        name="pg-dr",
+        title="DR Standby",
+        project_id=20,
+        is_replica=True,
+        replica_source_id=1,
+        replication_mode="streaming",
+    )
+    proj_a = Project(id=10, name="prod", title="Production", k8s_cluster_id=100)
+    proj_b = Project(id=20, name="dr", title="Disaster Recovery", k8s_cluster_id=200)
+    k8s_a = K8sCluster(id=100, name="k8s-a", title="Cluster A")
+    k8s_b = K8sCluster(id=200, name="k8s-b", title="Cluster B")
+    state = MagicMock(active=True, extra_data={})
+
+    async def fake_get(model_cls, obj_id):
+        return {
+            (PgSqlPlatform, 1): primary,
+            (Project, 10): proj_a,
+            (Project, 20): proj_b,
+            (K8sCluster, 100): k8s_a,
+            (K8sCluster, 200): k8s_b,
+        }.get((model_cls, obj_id))
+
+    svc.platform_state = AsyncMock(return_value=state)
+    svc.session.get = AsyncMock(side_effect=fake_get)
+    svc.session.commit = AsyncMock()
+    svc.session.refresh = AsyncMock()
+    svc.request = MagicMock()
+    svc.request.state = MagicMock(user=MagicMock(email="ops@example.com"))
+
+    fake_run = MagicMock(id=99)
+    with (
+        patch(
+            "citadel.platform_service.pgsql.service.create_task_run",
+            new=AsyncMock(return_value=fake_run),
+        ) as mock_create_run,
+        patch(
+            "citadel.platform_service.pgsql.service.celery_app.send_task"
+        ) as mock_send_task,
+    ):
+        dr_state = await svc.start_promote(replica)
+
+    assert dr_state["context"]["source_id"] == 1
+    assert dr_state["context"]["source_name"] == "pg-prod"
+    assert dr_state["context"]["target_name"] == "pg-dr"
+    assert dr_state["context"]["source_cluster"]["title"] == "Primary DB"
+    assert dr_state["context"]["source_cluster"]["project_title"] == "Production"
+    assert dr_state["context"]["source_cluster"]["k8s_cluster_title"] == "Cluster A"
+    assert dr_state["context"]["target_cluster"]["title"] == "DR Standby"
+    assert dr_state["context"]["target_cluster"]["project_title"] == "Disaster Recovery"
+    assert dr_state["context"]["target_cluster"]["k8s_cluster_title"] == "Cluster B"
+    mock_create_run.assert_awaited_once()
+    assert mock_create_run.call_args.kwargs["context"]["source_cluster"]["name"] == "pg-prod"
+    assert mock_create_run.call_args.kwargs["context"]["target_cluster"]["name"] == "pg-dr"
+    mock_send_task.assert_called_once_with(
+        "citadel.tasks.pgsql_dr_tasks.execute_pgsql_dr_task", args=[2]
+    )
+

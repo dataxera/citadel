@@ -5,7 +5,9 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
     Activity,
     AlertTriangle,
+    ArrowRight,
     ArrowUpRight,
+    Briefcase,
     CheckCircle2,
     Clock,
     CopyPlus,
@@ -13,6 +15,7 @@ import {
     HelpCircle,
     Loader2,
     RefreshCw,
+    Server,
     XCircle,
 } from 'lucide-react';
 import BackgroundTaskHistoryCard from '../../components/BackgroundTaskHistoryCard';
@@ -384,6 +387,119 @@ const DisasterRecoveryTab = ({
                 onResume={handleResumeDr}
                 resuming={resuming}
                 allowResumeInProgress={true}
+                renderRunDetails={(run) => {
+                    const ctx = run.context || {};
+                    const srcId = ctx.source_id || run.related_resource_id;
+                    const src = ctx.source_cluster || (srcId || ctx.source_name ? {
+                        id: srcId,
+                        name: ctx.source_name,
+                    } : null);
+                    const tgt = ctx.target_cluster || (run.resource_id || run.resource_name || ctx.target_name ? {
+                        id: run.resource_id,
+                        name: ctx.target_name || run.resource_name,
+                    } : null);
+
+                    if (!src && !tgt) return null;
+
+                    const formatEndpoint = (ep, fallbackId) => {
+                        if (!ep) return { primary: fallbackId ? `#${fallbackId}` : 'Unknown', secondary: null, project: null, k8s: null };
+                        const title = ep.title;
+                        const name = ep.name;
+                        const primary = title || name || (ep.id ? `#${ep.id}` : 'Unknown');
+                        const secondary = title && name && title !== name ? name : null;
+                        const project = ep.project_title || ep.project_name || (ep.project_id ? `#${ep.project_id}` : null);
+                        const k8s = ep.k8s_cluster_title || ep.k8s_cluster_name || (ep.k8s_cluster_id ? `#${ep.k8s_cluster_id}` : null);
+                        return { primary, secondary, project, k8s };
+                    };
+
+                    const srcInfo = formatEndpoint(src, srcId);
+                    const tgtInfo = formatEndpoint(tgt, run.resource_id);
+
+                    return (
+                        <div
+                            id={`pgsql-dr-run-direction-${run.id}`}
+                            className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 rounded-md border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/60 px-3 py-2 text-xs"
+                        >
+                            <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-baseline gap-1.5">
+                                    <span className="text-[10px] uppercase tracking-wider font-semibold text-slate-400 dark:text-slate-500">
+                                        From
+                                    </span>
+                                    <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                                        {srcInfo.primary}
+                                    </span>
+                                    {srcInfo.secondary && (
+                                        <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                                            ({srcInfo.secondary})
+                                        </span>
+                                    )}
+                                </div>
+                                {(srcInfo.project || srcInfo.k8s) && (
+                                    <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                                        {srcInfo.project && (
+                                            <span
+                                                className="dxc-project-pill inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-500/10 text-slate-600 dark:text-slate-300 border border-slate-500/20"
+                                                title={`Project: ${srcInfo.project}`}
+                                            >
+                                                <Briefcase size={12} className="shrink-0" />
+                                                <span>{srcInfo.project}</span>
+                                            </span>
+                                        )}
+                                        {srcInfo.k8s && (
+                                            <span
+                                                className="dxc-k8s-pill inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20"
+                                                title={`Kubernetes Cluster: ${srcInfo.k8s}`}
+                                            >
+                                                <Server size={12} className="shrink-0" />
+                                                <span>{srcInfo.k8s}</span>
+                                            </span>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+
+                            <ArrowRight className="w-4 h-4 text-indigo-500 dark:text-indigo-400 shrink-0 hidden sm:block" />
+
+                            <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-baseline gap-1.5">
+                                    <span className="text-[10px] uppercase tracking-wider font-semibold text-indigo-500 dark:text-indigo-400">
+                                        To (Promoted)
+                                    </span>
+                                    <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                                        {tgtInfo.primary}
+                                    </span>
+                                    {tgtInfo.secondary && (
+                                        <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                                            ({tgtInfo.secondary})
+                                        </span>
+                                    )}
+                                </div>
+                                {(tgtInfo.project || tgtInfo.k8s) && (
+                                    <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                                        {tgtInfo.project && (
+                                            <span
+                                                className="dxc-project-pill inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-500/10 text-slate-600 dark:text-slate-300 border border-slate-500/20"
+                                                title={`Project: ${tgtInfo.project}`}
+                                            >
+                                                <Briefcase size={12} className="shrink-0" />
+                                                <span>{tgtInfo.project}</span>
+                                            </span>
+                                        )}
+                                        {tgtInfo.k8s && (
+                                            <span
+                                                className="dxc-k8s-pill inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20"
+                                                title={`Kubernetes Cluster: ${tgtInfo.k8s}`}
+                                            >
+                                                <Server size={12} className="shrink-0" />
+                                                <span>{tgtInfo.k8s}</span>
+                                            </span>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    );
+                }}
             />
         </div>
     );

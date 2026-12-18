@@ -144,3 +144,10 @@ const MyComponent = () => {
 2.  **Icons**: Use `lucide-react` for all iconography.
 3.  **Semantic Elements**: Use `ResourceCard` for listing entities and `PageLayout` for top-level headers.
 4.  **Confirmations**: Use `ResourceConfirmModal` before destructive actions like deletions.
+
+### Resource Badge / Pill Icon Mapping
+
+Use the same icon and pill styling as `ServiceDetailHeader` / `Sidebar` when rendering resource metadata badges:
+
+- **Project** (`dxc-project-pill`): `<Briefcase size={12} />` (`lucide-react`) with `inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-500/10 text-slate-600 dark:text-slate-300 border border-slate-500/20`.
+- **Kubernetes Cluster / Instance** (`dxc-k8s-pill` / `dxc-instance-pill`): `<Server size={12} />` (`lucide-react`) with `inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20`.

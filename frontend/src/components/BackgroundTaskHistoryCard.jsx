@@ -44,6 +44,8 @@ const BackgroundTaskHistoryCard = ({
     onResume,
     resuming = false,
     allowResumeInProgress = false,
+    renderRunMeta,
+    renderRunDetails,
 }) => {
     const [runs, setRuns] = useState([]);
     const [loading, setLoading] = useState(false);
@@ -105,8 +107,9 @@ const BackgroundTaskHistoryCard = ({
                 </div>
             ) : (
                 <div className="space-y-3">
-                    {runs.map((run) => {
+                    {runs.map((run, index) => {
                         const style = getStatusStyle(run.status);
+                        const isLatestRun = index === 0;
                         const isActiveRun = run.status === 'in_progress' || run.status === 'error';
                         const isSelected =
                             toggledRuns[run.id] !== undefined ? toggledRuns[run.id] : isActiveRun;
@@ -130,6 +133,7 @@ const BackgroundTaskHistoryCard = ({
                                         <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
                                             Run #{run.id} · {run.operation}
                                         </span>
+                                        {renderRunMeta ? renderRunMeta(run) : null}
                                         <span className="text-xs text-slate-500 dark:text-slate-400 font-mono">
                                             {completedSteps}/{totalSteps} steps
                                         </span>
@@ -156,6 +160,8 @@ const BackgroundTaskHistoryCard = ({
                                     </div>
                                 </div>
 
+                                {renderRunDetails ? renderRunDetails(run) : null}
+
                                 {isSelected && (
                                     <MultiStepTaskWidget
                                         id={`background-task-run-steps-${run.id}`}
@@ -164,7 +170,7 @@ const BackgroundTaskHistoryCard = ({
                                         subtitle={run.error || (run.completed_at ? `Completed ${formatDateTime(run.completed_at)}` : `Started ${formatDateTime(run.started_at)}`)}
                                         steps={run.steps || []}
                                         stepIdPrefix={`bg-run-${run.id}-step`}
-                                        onResume={isActiveRun ? onResume : undefined}
+                                        onResume={isActiveRun && isLatestRun ? onResume : undefined}
                                         resuming={resuming}
                                         allowResumeInProgress={allowResumeInProgress}
                                     />

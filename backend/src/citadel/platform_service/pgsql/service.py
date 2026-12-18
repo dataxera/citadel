@@ -8,6 +8,7 @@ from citadel.platform_service.base import (
 from citadel.platform_service.overview import ServiceOverviewSpec
 from citadel.fw.service import VALIDATION_MODE
 from sqlmodel import Field, select
+from citadel.service.k8s_cluster.model import K8sCluster
 from citadel.service.project.model import Project
 from typing import Any, Optional, Literal
 from pydantic import field_validator, ValidationError, model_validator
@@ -40,6 +41,10 @@ from .model import PgSqlPlatform, PgSqlPlatformState
 def build_promote_dr_state(
     *,
     source_id: int | None = None,
+    source_name: str | None = None,
+    target_name: str | None = None,
+    source_cluster: dict[str, Any] | None = None,
+    target_cluster: dict[str, Any] | None = None,
     replication_mode: str = "streaming",
     replica_source_port: int = 5432,
     run_id: int | None = None,
@@ -57,6 +62,10 @@ def build_promote_dr_state(
         "error": None,
         "context": {
             "source_id": source_id,
+            "source_name": source_name,
+            "target_name": target_name,
+            "source_cluster": source_cluster,
+            "target_cluster": target_cluster,
             "replication_mode": replication_mode,
             "replica_source_port": replica_source_port,
             "source_was_up": None,
@@ -1237,6 +1246,32 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
         await self.deploy(model)
         return model
 
+    async def _build_cluster_meta(
+        self, cluster: PgSqlPlatform
+    ) -> dict[str, Any]:
+        """Build a snapshot of cluster, project, and Kubernetes cluster metadata."""
+        project = (
+            await self.session.get(Project, cluster.project_id)
+            if cluster.project_id
+            else None
+        )
+        k8s = (
+            await self.session.get(K8sCluster, project.k8s_cluster_id)
+            if project and project.k8s_cluster_id
+            else None
+        )
+        return {
+            "id": cluster.id,
+            "name": cluster.name,
+            "title": cluster.title,
+            "project_id": project.id if project else cluster.project_id,
+            "project_name": project.name if project else None,
+            "project_title": project.title if project else None,
+            "k8s_cluster_id": k8s.id if k8s else (project.k8s_cluster_id if project else None),
+            "k8s_cluster_name": k8s.name if k8s else None,
+            "k8s_cluster_title": k8s.title if k8s else None,
+        }
+
     async def start_promote(self, model: PgSqlPlatform) -> dict[str, Any]:
         """Enqueue a multi-step background DR failover/promotion workflow."""
         if not model.is_replica:
@@ -1256,8 +1291,23 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
                 user, "username", None
             )
 
+        source_name = None
+        source_cluster_meta = None
+        if model.replica_source_id:
+            source_cluster = await self.session.get(
+                PgSqlPlatform, model.replica_source_id
+            )
+            if source_cluster:
+                source_name = source_cluster.name
+                source_cluster_meta = await self._build_cluster_meta(source_cluster)
+        target_cluster_meta = await self._build_cluster_meta(model)
+
         dr_state = build_promote_dr_state(
             source_id=model.replica_source_id,
+            source_name=source_name,
+            target_name=model.name,
+            source_cluster=source_cluster_meta,
+            target_cluster=target_cluster_meta,
             replication_mode=model.replication_mode,
             replica_source_port=model.replica_source_port,
             initial_message="Queued",
