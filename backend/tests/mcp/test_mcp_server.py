@@ -141,6 +141,9 @@ def test_mcp_auth_and_tools_list(client: TestClient):
                 "list_blueprints",
                 "list_platform_services",
                 "get_platform_service",
+                "get_platform_service_state",
+                "inspect_platform_service_drift",
+                "poll_platform_service",
                 "list_data_platforms",
                 "get_data_platform_status",
                 "list_database_sources",
@@ -247,5 +250,187 @@ def test_mcp_read_tools_and_read_only_enforcement(client: TestClient):
                 ok_result = ok_resp.json()["result"]
                 assert not ok_result.get("isError", False)
                 mock_prov.assert_awaited_once()
+    finally:
+        settings.enable_auth = old_auth
+
+
+def test_mcp_platform_service_state_and_drift_tools(client: TestClient, test_project: dict):
+    """MCP exposes platform service state, live drift inspection, and poll tools."""
+    ctx = _setup_users_and_keys(client)
+    old_auth = settings.enable_auth
+    settings.enable_auth = True
+    try:
+        admin_headers = {"Authorization": f"Bearer {ctx['admin_jwt']}"}
+        project_id = test_project["id"]
+
+        pg_resp = client.post(
+            "/api/v1/platform/pgsql",
+            json={"name": "mcp-pg", "title": "MCP PG", "project_id": project_id},
+            headers=admin_headers,
+        )
+        assert pg_resp.status_code == 200, pg_resp.text
+        pg_id = pg_resp.json()["data"]["id"]
+
+        with TestClient(app=app) as mcp_client:
+            ro_headers = {"Authorization": f"Bearer {ctx['ro_key']}"}
+            rw_headers = {"Authorization": f"Bearer {ctx['rw_key']}"}
+
+            # 1. get_platform_service_state redacts sensitive fields and returns drift_details
+            mock_state_payload = {
+                "status": "outdated",
+                "active": True,
+                "message": "Config outdated (Phase: Cluster in healthy state, Instances: 1/1)",
+                "db_user": "app",
+                "db_pass": "super-secret-password",
+                "drift_details": [{"app_name": "mcp-pg", "changes": []}],
+                "extra_data": {
+                    "drift_details": [{"app_name": "mcp-pg", "changes": []}],
+                },
+            }
+            with patch(
+                "citadel.platform_service.pgsql.state.PgSqlState.get",
+                new=AsyncMock(return_value=mock_state_payload),
+            ):
+                state_resp = _mcp_rpc(
+                    mcp_client,
+                    "tools/call",
+                    params={
+                        "name": "get_platform_service_state",
+                        "arguments": {
+                            "service_type": "pgsql",
+                            "service_id": pg_id,
+                            "project_id": project_id,
+                        },
+                    },
+                    headers=ro_headers,
+                )
+            assert state_resp.status_code == 200, state_resp.text
+            state_result = state_resp.json()["result"]
+            assert not state_result.get("isError", False), state_result
+            state_data = json.loads(state_result["content"][0]["text"])
+            assert state_data["status"] == "outdated"
+            assert state_data["db_pass"] == "__REDACTED__"
+            assert state_data["drift_details"] == [{"app_name": "mcp-pg", "changes": []}]
+
+            # 2. inspect_platform_service_drift compares expected vs live ArgoCD Application
+            expected_manifest = (
+                "apiVersion: argoproj.io/v1alpha1\n"
+                "kind: Application\n"
+                "metadata:\n"
+                "  name: mcp-pg\n"
+                "  namespace: argocd\n"
+                "spec:\n"
+                "  source:\n"
+                "    repoURL: https://charts.example.com\n"
+                "    chart: cnpg-cluster\n"
+                "    targetRevision: 0.2.0\n"
+                "    helm:\n"
+                "      values: |\n"
+                "        cluster:\n"
+                "          instances: 2\n"
+            )
+            live_app = {
+                "spec": {
+                    "source": {
+                        "repoURL": "https://charts.example.com",
+                        "chart": "cnpg-cluster",
+                        "targetRevision": "0.1.0",
+                        "helm": {"values": "cluster:\n  instances: 1\n"},
+                    }
+                },
+                "status": {
+                    "sync": {"status": "Synced"},
+                    "health": {"status": "Healthy"},
+                },
+            }
+
+            class _FakeCustomObjectsApi:
+                def __init__(self, _client):
+                    pass
+
+                def get_namespaced_custom_object(self, **kwargs):
+                    return live_app
+
+            with (
+                patch(
+                    "citadel.platform_service.pgsql.service.PgSqlPlatformService.render_manifests",
+                    new=AsyncMock(return_value=expected_manifest),
+                ),
+                patch(
+                    "citadel.platform_service.pgsql.service.PgSqlPlatformService.kubeconfig",
+                    new=AsyncMock(return_value=None),
+                ),
+                patch(
+                    "citadel.platform_service.pgsql.service.PgSqlPlatformService._build_k8s_client",
+                    return_value=object(),
+                ),
+                patch(
+                    "citadel.mcp.server.k8s_client.CustomObjectsApi",
+                    new=_FakeCustomObjectsApi,
+                ),
+            ):
+                drift_resp = _mcp_rpc(
+                    mcp_client,
+                    "tools/call",
+                    params={
+                        "name": "inspect_platform_service_drift",
+                        "arguments": {
+                            "service_type": "pgsql",
+                            "service_id": pg_id,
+                            "project_id": project_id,
+                        },
+                    },
+                    headers=ro_headers,
+                )
+            assert drift_resp.status_code == 200, drift_resp.text
+            drift_result = drift_resp.json()["result"]
+            assert not drift_result.get("isError", False), drift_result
+            drift_data = json.loads(drift_result["content"][0]["text"])
+            assert len(drift_data["applications"]) == 1
+            app_info = drift_data["applications"][0]
+            assert app_info["app_name"] == "mcp-pg"
+            assert app_info["has_source_drift"] is True
+            paths = {c["path"] for c in app_info["changes"]}
+            assert "targetRevision" in paths
+            assert "values.cluster.instances" in paths
+            assert app_info["argo_status"]["sync_status"] == "Synced"
+
+            # 3. poll_platform_service is blocked for read-only key and works for rw key
+            ro_poll = _mcp_rpc(
+                mcp_client,
+                "tools/call",
+                params={
+                    "name": "poll_platform_service",
+                    "arguments": {
+                        "service_type": "pgsql",
+                        "service_id": pg_id,
+                        "project_id": project_id,
+                    },
+                },
+                headers=ro_headers,
+            )
+            assert ro_poll.status_code == 200
+            assert ro_poll.json()["result"].get("isError", False) is True
+
+            with patch(
+                "citadel.platform_service.pgsql.service.PgSqlPlatformService.poll_status",
+                new=AsyncMock(return_value=None),
+            ) as mock_poll:
+                rw_poll = _mcp_rpc(
+                    mcp_client,
+                    "tools/call",
+                    params={
+                        "name": "poll_platform_service",
+                        "arguments": {
+                            "service_type": "pgsql",
+                            "service_id": pg_id,
+                            "project_id": project_id,
+                        },
+                    },
+                    headers=rw_headers,
+                )
+            assert rw_poll.status_code == 200, rw_poll.text
+            assert not rw_poll.json()["result"].get("isError", False)
+            mock_poll.assert_awaited_once()
     finally:
         settings.enable_auth = old_auth

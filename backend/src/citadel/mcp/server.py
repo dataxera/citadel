@@ -1,11 +1,13 @@
 # SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 # SPDX-License-Identifier: AGPLv3+
 
+import asyncio
 from contextvars import ContextVar
 from typing import Any, Literal, Optional
 
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
+from kubernetes import client as k8s_client
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
@@ -13,6 +15,13 @@ from sqlmodel import select
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from citadel.datasource_service import DatabaseSourceService
+from citadel.fw.argocd_drift import (
+    _redact_value,
+    diff_argo_source,
+    extract_argo_app_sources,
+    has_argo_source_drift,
+    normalize_argo_source,
+)
 from citadel.fw.auth.model import User
 from citadel.fw.auth.service import get_current_user
 from citadel.fw.model import AsyncSession as CitadelAsyncSession, get_engine
@@ -98,6 +107,55 @@ def _redact_model(svc_cls: type[Any], model: Any) -> dict[str, Any]:
             if data.get(field):
                 data[field] = "__REDACTED__"
     return data
+
+
+_SENSITIVE_STATE_KEYS = frozenset({"db_pass"})
+
+
+def _redact_state_dict(state_dict: dict[str, Any]) -> dict[str, Any]:
+    """Return a copy of a platform state dict with sensitive credentials redacted."""
+    redacted: dict[str, Any] = {}
+    for key, value in state_dict.items():
+        if key in _SENSITIVE_STATE_KEYS and value:
+            redacted[key] = "__REDACTED__"
+        else:
+            redacted[key] = _redact_value(value, str(key))
+    return redacted
+
+
+async def _load_platform_service(
+    session: CitadelAsyncSession,
+    user: User,
+    service_type: str,
+    service_id: int,
+    project_id: int,
+    perm: Any = ViewPerm,
+    perm_message: str = "Permission denied",
+) -> tuple[type[Any], Project, Any]:
+    """Validate service_type, check project permissions, and load the platform model row."""
+    if service_type not in ALL_PLATFORM_SERVICES:
+        raise ValueError(f"Unknown platform service type: {service_type}")
+
+    svc_cls = ALL_PLATFORM_SERVICES[service_type]
+    model_cls = svc_cls.model_class()
+    project = await session.get(Project, project_id)
+    if not project:
+        raise ValueError(f"Project {project_id} not found")
+    _require_permission(user, perm, context=project, message=perm_message)
+
+    row = (
+        await session.exec(
+            select(model_cls).where(
+                model_cls.id == service_id,
+                model_cls.project_id == project_id,
+            )
+        )
+    ).first()
+    if not row:
+        raise ValueError(
+            f"{service_type} service {service_id} not found in project {project_id}"
+        )
+    return svc_cls, project, row
 
 
 def _build_streamable_app() -> ASGIApp:
@@ -305,32 +363,147 @@ async def get_platform_service(
 ) -> dict[str, Any]:
     """Get details for a specific platform service instance in a project."""
     user, _, _ = _get_mcp_auth()
-    if service_type not in ALL_PLATFORM_SERVICES:
-        raise ValueError(f"Unknown platform service type: {service_type}")
-
-    svc_cls = ALL_PLATFORM_SERVICES[service_type]
-    model_cls = svc_cls.model_class()
     async with CitadelAsyncSession(get_engine()) as session:
-        project = await session.get(Project, project_id)
-        if not project:
-            raise ValueError(f"Project {project_id} not found")
-        _require_permission(user, ViewPerm, context=project)
-
-        row = (
-            await session.exec(
-                select(model_cls).where(
-                    model_cls.id == service_id,
-                    model_cls.project_id == project_id,
-                )
-            )
-        ).first()
-        if not row:
-            raise ValueError(
-                f"{service_type} service {service_id} not found in project {project_id}"
-            )
+        svc_cls, _, row = await _load_platform_service(
+            session, user, service_type, service_id, project_id
+        )
         data = _redact_model(svc_cls, row)
         data["service_type"] = service_type
         return data
+
+
+@mcp_server.tool()
+async def get_platform_service_state(
+    service_type: str,
+    service_id: int,
+    project_id: int,
+) -> dict[str, Any]:
+    """Get deployment state, status message, ArgoCD URL, and drift details for a platform service."""
+    user, _, request = _get_mcp_auth()
+    async with CitadelAsyncSession(get_engine()) as session:
+        svc_cls, _, row = await _load_platform_service(
+            session, user, service_type, service_id, project_id
+        )
+        svc = svc_cls(session=session, request=request)
+        state_obj = svc.get_state_class()(svc, row)
+        state_dict = await state_obj.get()
+        if not isinstance(state_dict, dict):
+            return {}
+        return _redact_state_dict(state_dict)
+
+
+@mcp_server.tool()
+async def inspect_platform_service_drift(
+    service_type: str,
+    service_id: int,
+    project_id: int,
+) -> dict[str, Any]:
+    """Inspect expected vs live ArgoCD Application sources and sync status for a platform service."""
+    user, _, request = _get_mcp_auth()
+    async with CitadelAsyncSession(get_engine()) as session:
+        svc_cls, _, row = await _load_platform_service(
+            session, user, service_type, service_id, project_id
+        )
+        svc = svc_cls(session=session, request=request)
+        state = await svc.platform_state(row)
+        full_manifest = await svc.render_manifests(row)
+        expected_sources = extract_argo_app_sources(full_manifest)
+        kubeconfig = await svc.kubeconfig(row)
+
+        def _inspect_live() -> list[dict[str, Any]]:
+            api_client = svc._build_k8s_client(kubeconfig)
+            custom_api = k8s_client.CustomObjectsApi(api_client)
+            apps_report: list[dict[str, Any]] = []
+            for app_name, expected_source in expected_sources.items():
+                entry: dict[str, Any] = {
+                    "app_name": app_name,
+                    "expected_source": _redact_value(
+                        normalize_argo_source(expected_source), "source"
+                    ),
+                }
+                try:
+                    live_app = custom_api.get_namespaced_custom_object(
+                        group="argoproj.io",
+                        version="v1alpha1",
+                        namespace="argocd",
+                        plural="applications",
+                        name=app_name,
+                    )
+                except Exception as exc:
+                    entry["error"] = str(exc)
+                    apps_report.append(entry)
+                    continue
+
+                live_source = (live_app.get("spec") or {}).get("source")
+                argo_status = live_app.get("status") or {}
+                operation_state = argo_status.get("operationState") or {}
+                entry["live_source"] = _redact_value(
+                    normalize_argo_source(live_source), "source"
+                )
+                entry["has_source_drift"] = has_argo_source_drift(
+                    expected_source, live_app
+                )
+                entry["changes"] = diff_argo_source(expected_source, live_app)
+                entry["argo_status"] = {
+                    "sync_status": (argo_status.get("sync") or {}).get("status"),
+                    "health_status": (argo_status.get("health") or {}).get("status"),
+                    "operation_phase": operation_state.get("phase"),
+                    "operation_message": operation_state.get("message"),
+                    "conditions": argo_status.get("conditions") or [],
+                }
+                apps_report.append(entry)
+            return apps_report
+
+        applications = (
+            await asyncio.to_thread(_inspect_live) if expected_sources else []
+        )
+        extra_data = getattr(state, "extra_data", None) if state else None
+        return {
+            "service_type": service_type,
+            "service_id": service_id,
+            "project_id": project_id,
+            "name": row.name,
+            "persisted_state": {
+                "active": getattr(state, "active", None) if state else None,
+                "status": getattr(state, "status", None) if state else None,
+                "message": getattr(state, "message", None) if state else None,
+                "drift_details": (
+                    extra_data.get("drift_details")
+                    if isinstance(extra_data, dict)
+                    else None
+                ),
+            },
+            "applications": applications,
+        }
+
+
+@mcp_server.tool()
+async def poll_platform_service(
+    service_type: str,
+    service_id: int,
+    project_id: int,
+) -> dict[str, Any]:
+    """Trigger a live Kubernetes status poll and drift check for a platform service."""
+    user, request = _require_writable()
+    async with CitadelAsyncSession(get_engine()) as session:
+        svc_cls, _, row = await _load_platform_service(
+            session,
+            user,
+            service_type,
+            service_id,
+            project_id,
+            perm=Execute,
+            perm_message="Not authorized to poll services in this project",
+        )
+        svc = svc_cls(session=session, request=request)
+        await svc.poll_status(row)
+        await session.commit()
+        return {
+            "status": "success",
+            "service_type": service_type,
+            "service_id": service_id,
+            "project_id": project_id,
+        }
 
 
 @mcp_server.tool()
@@ -477,34 +650,16 @@ async def deploy_platform_service(
 ) -> dict[str, Any]:
     """Deploy a configured platform service instance to its project's Kubernetes cluster."""
     user, request = _require_writable()
-    if service_type not in ALL_PLATFORM_SERVICES:
-        raise ValueError(f"Unknown platform service type: {service_type}")
-
-    svc_cls = ALL_PLATFORM_SERVICES[service_type]
-    model_cls = svc_cls.model_class()
     async with CitadelAsyncSession(get_engine()) as session:
-        project = await session.get(Project, project_id)
-        if not project:
-            raise ValueError(f"Project {project_id} not found")
-        _require_permission(
+        svc_cls, _, row = await _load_platform_service(
+            session,
             user,
-            Execute,
-            context=project,
-            message="Not authorized to deploy services in this project",
+            service_type,
+            service_id,
+            project_id,
+            perm=Execute,
+            perm_message="Not authorized to deploy services in this project",
         )
-
-        row = (
-            await session.exec(
-                select(model_cls).where(
-                    model_cls.id == service_id,
-                    model_cls.project_id == project_id,
-                )
-            )
-        ).first()
-        if not row:
-            raise ValueError(
-                f"{service_type} service {service_id} not found in project {project_id}"
-            )
         svc = svc_cls(session=session, request=request)
         await svc.deploy(row)
         await session.commit()
