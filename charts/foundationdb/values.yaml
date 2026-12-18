@@ -1,0 +1,60 @@
+# SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
+# SPDX-License-Identifier: AGPLv3+
+
+name: ""
+redundancy_mode: "double"
+version: "7.1.38"
+
+image:
+  repository: foundationdb/foundationdb
+  tag: "7.1.38"
+
+sidecarImage:
+  repository: foundationdb/foundationdb-kubernetes-sidecar
+  tag: "7.1.38-1"
+
+processCounts:
+  cluster_controller: 3
+  log: 3
+  storage: 3
+  stateless: 1
+
+processes:
+  cluster_controller:
+    resources:
+      requests:
+        cpu: "0.25"
+        memory: "0.5Gi"
+      limits:
+        cpu: "0.5"
+        memory: "1.0Gi"
+    affinity: {}
+  log:
+    resources:
+      requests:
+        cpu: "0.5"
+        memory: "2.0Gi"
+      limits:
+        cpu: "1.0"
+        memory: "4.0Gi"
+    storageSize: "10Gi"
+    affinity: {}
+  storage:
+    resources:
+      requests:
+        cpu: "0.5"
+        memory: "2.0Gi"
+      limits:
+        cpu: "1.0"
+        memory: "4.0Gi"
+    storageSize: "10Gi"
+    affinity: {}
+  stateless:
+    resources:
+      requests:
+        cpu: "0.5"
+        memory: "1.0Gi"
+      limits:
+        cpu: "1.0"
+        memory: "2.0Gi"
+    affinity: {}

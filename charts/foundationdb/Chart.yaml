@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
+# SPDX-License-Identifier: AGPLv3+
+
+apiVersion: v2
+name: foundationdb
+description: A Helm chart to deploy standalone FoundationDBCluster resources on Kubernetes
+type: application
+version: 0.1.0-alpha
+appVersion: "7.1.38"

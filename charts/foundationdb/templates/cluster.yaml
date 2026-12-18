@@ -1,0 +1,198 @@
+# SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
+# SPDX-License-Identifier: AGPLv3+
+
+{{- $name := .Values.name | default .Release.Name }}
+{{- $procs := .Values.processes | default dict }}
+{{- $ctrl := $procs.cluster_controller | default dict }}
+{{- $log := $procs.log | default dict }}
+{{- $storage := $procs.storage | default dict }}
+{{- $stateless := $procs.stateless | default dict }}
+apiVersion: apps.foundationdb.org/v1beta2
+kind: FoundationDBCluster
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  databaseConfiguration:
+    redundancy_mode: {{ .Values.redundancy_mode | default "double" | quote }}
+  automationOptions:
+    replacements:
+      enabled: true
+    podUpdateStrategy: "Delete"
+  imageType: split
+  minimumUptimeSecondsForBounce: 60
+  processCounts:
+    {{- toYaml .Values.processCounts | nindent 4 }}
+  processes:
+    cluster_controller:
+      podTemplate:
+        spec:
+          {{- if $ctrl.affinity }}
+          affinity:
+            {{- toYaml $ctrl.affinity | nindent 12 }}
+          {{- end }}
+          containers:
+            - name: foundationdb
+              {{- if $ctrl.resources }}
+              resources:
+                {{- toYaml $ctrl.resources | nindent 16 }}
+              {{- end }}
+              securityContext:
+                runAsUser: 0
+            - name: foundationdb-kubernetes-sidecar
+              resources:
+                limits:
+                  cpu: 100m
+                  memory: 128Mi
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+              securityContext:
+                runAsUser: 0
+          initContainers:
+            - name: foundationdb-kubernetes-init
+              resources:
+                limits:
+                  cpu: 100m
+                  memory: 128Mi
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+              securityContext:
+                runAsUser: 0
+    log:
+      podTemplate:
+        spec:
+          {{- if $log.affinity }}
+          affinity:
+            {{- toYaml $log.affinity | nindent 12 }}
+          {{- end }}
+          containers:
+            - name: foundationdb
+              {{- if $log.resources }}
+              resources:
+                {{- toYaml $log.resources | nindent 16 }}
+              {{- end }}
+              securityContext:
+                runAsUser: 0
+            - name: foundationdb-kubernetes-sidecar
+              resources:
+                limits:
+                  cpu: 100m
+                  memory: 128Mi
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+              securityContext:
+                runAsUser: 0
+          initContainers:
+            - name: foundationdb-kubernetes-init
+              resources:
+                limits:
+                  cpu: 100m
+                  memory: 128Mi
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+              securityContext:
+                runAsUser: 0
+      {{- if $log.storageSize }}
+      volumeClaimTemplate:
+        spec:
+          resources:
+            requests:
+              storage: {{ $log.storageSize | quote }}
+      {{- end }}
+    storage:
+      podTemplate:
+        spec:
+          {{- if $storage.affinity }}
+          affinity:
+            {{- toYaml $storage.affinity | nindent 12 }}
+          {{- end }}
+          containers:
+            - name: foundationdb
+              {{- if $storage.resources }}
+              resources:
+                {{- toYaml $storage.resources | nindent 16 }}
+              {{- end }}
+              securityContext:
+                runAsUser: 0
+            - name: foundationdb-kubernetes-sidecar
+              resources:
+                limits:
+                  cpu: 100m
+                  memory: 128Mi
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+              securityContext:
+                runAsUser: 0
+          initContainers:
+            - name: foundationdb-kubernetes-init
+              resources:
+                limits:
+                  cpu: 100m
+                  memory: 128Mi
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+              securityContext:
+                runAsUser: 0
+      {{- if $storage.storageSize }}
+      volumeClaimTemplate:
+        spec:
+          resources:
+            requests:
+              storage: {{ $storage.storageSize | quote }}
+      {{- end }}
+    stateless:
+      podTemplate:
+        spec:
+          {{- if $stateless.affinity }}
+          affinity:
+            {{- toYaml $stateless.affinity | nindent 12 }}
+          {{- end }}
+          containers:
+            - name: foundationdb
+              {{- if $stateless.resources }}
+              resources:
+                {{- toYaml $stateless.resources | nindent 16 }}
+              {{- end }}
+              securityContext:
+                runAsUser: 0
+            - name: foundationdb-kubernetes-sidecar
+              resources:
+                limits:
+                  cpu: 100m
+                  memory: 128Mi
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+              securityContext:
+                runAsUser: 0
+          initContainers:
+            - name: foundationdb-kubernetes-init
+              resources:
+                limits:
+                  cpu: 100m
+                  memory: 128Mi
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+              securityContext:
+                runAsUser: 0
+  routing:
+    useDNSInClusterFile: true
+  mainContainer:
+    imageConfigs:
+      - baseImage: {{ .Values.image.repository | quote }}
+        tag: {{ .Values.image.tag | quote }}
+  sidecarContainer:
+    imageConfigs:
+      - baseImage: {{ .Values.sidecarImage.repository | quote }}
+        tag: {{ .Values.sidecarImage.tag | quote }}
+    enableLivenessProbe: true
+    enableReadinessProbe: false
+  useExplicitListenAddress: true
+  version: {{ .Values.version | quote }}
