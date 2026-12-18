@@ -175,6 +175,12 @@ class HiveMetastorePlatformService(PlatformService[HiveMetastorePlatform]):
 
     async def template_vars(self, model: HiveMetastorePlatform) -> dict:
         vars = model.model_dump()
+        # Backfill JVM/memory defaults for legacy DB rows with NULL columns loaded via ORM
+        vars.update(HiveMetastorePlatform._compute_memory_defaults(vars))
+        if vars.get("jvm_max_metaspace_mb") is None:
+            vars["jvm_max_metaspace_mb"] = 512
+        if vars.get("jvm_extra_opts") is None:
+            vars["jvm_extra_opts"] = ""
         resolved_img, resolved_tag = await self.resolve_image(
             model, "hive_metastore", "ghcr.io/dataxera/citadel/hive-metastore:4.2.0-rev.7"
         )

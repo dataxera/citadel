@@ -475,12 +475,35 @@ class DataPlatformService(Service[DataPlatform]):
             if not svc_cls or svc_id is None:
                 continue
             svc = svc_cls(self.request, self.session)
-            model = await svc.get(svc_id)
-            if model:
-                await svc.decommission(model, force=force)
-                decommissioned.append(
-                    {"id": svc_id, "service_key": svc_key, "name": model.name}
+            try:
+                model = await svc.get(svc_id)
+            except HTTPException as exc:
+                if exc.status_code == 404:
+                    logger.info(
+                        f"Skipping decommission for already deleted service {svc_key} ({svc_id})"
+                    )
+                    continue
+                raise
+            if not model:
+                continue
+            state = await svc.platform_state(model)
+            if state is not None and not state.active:
+                logger.info(
+                    f"Skipping decommission for already decommissioned service {svc_key} ({model.name})"
                 )
+                continue
+            try:
+                await svc.decommission(model, force=force)
+            except HTTPException as exc:
+                if exc.status_code == 404:
+                    logger.warning(
+                        f"Skipping decommission for {svc_key} ({model.name}) due to missing dependency: {exc.detail}"
+                    )
+                    continue
+                raise
+            decommissioned.append(
+                {"id": svc_id, "service_key": svc_key, "name": model.name}
+            )
 
         return {"id": suite.id, "decommissioned": decommissioned}
 
@@ -496,9 +519,12 @@ class DataPlatformService(Service[DataPlatform]):
             svc = svc_cls(self.request, self.session)
             try:
                 linked = await svc.get(svc_id)
+                if linked:
+                    await svc.delete(svc_id)
             except HTTPException as exc:
                 if exc.status_code == 404:
+                    logger.info(
+                        f"Skipping delete for already deleted service {svc_key} ({svc_id})"
+                    )
                     continue
                 raise
-            if linked:
-                await svc.delete(svc_id)

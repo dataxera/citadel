@@ -11,7 +11,7 @@ configuration:
         main:
           repo: ghcr.io/dataxera/citadel/charts
           chart: pgsql
-          version: "0.1.1"
+          version: "0.1.4"
       images:
         main:
           repository: ghcr.io/dataxera/citadel/pgsql

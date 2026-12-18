@@ -622,6 +622,84 @@ def test_hms_get_and_list_with_invalid_saved_jvm_values(client, test_project):
     assert bad_put.status_code == 422
 
 
+def test_hms_decommission_handles_null_jvm_fields(client, test_project):
+    """Decommissioning an HMS row with NULL jvm_xms_gb/jvm_xmx_gb does not fail template rendering."""
+    from sqlalchemy import create_engine, text
+    from citadel.config import settings
+
+    project_id = test_project["id"]
+    headers = {"X-Project-Id": str(project_id)}
+
+    pg_resp = client.post(
+        "/api/v1/platform/pgsql",
+        json={
+            "name": "null-jvm-pg",
+            "title": "Null JVM PG",
+            "project_id": project_id,
+        },
+        headers=headers,
+    )
+    assert pg_resp.status_code == 200, pg_resp.text
+    db_id = pg_resp.json()["data"]["id"]
+
+    s3_resp = client.post(
+        "/api/v1/s3_storages",
+        json={
+            "name": "null-jvm-s3",
+            "title": "Null JVM S3",
+            "project_id": project_id,
+            "endpoint": "http://s3.example.com",
+            "access_key": "ak",
+            "secret_key": "sk",
+            "region": "us-east-1",
+        },
+        headers=headers,
+    )
+    assert s3_resp.status_code == 200, s3_resp.text
+    s3_id = s3_resp.json()["data"]["id"]
+
+    hms_resp = client.post(
+        "/api/v1/platform/hive-metastore",
+        json={
+            "name": "null-jvm-hms",
+            "title": "Null JVM HMS",
+            "project_id": project_id,
+            "database_id": db_id,
+            "s3_storage_id": s3_id,
+        },
+        headers=headers,
+    )
+    assert hms_resp.status_code == 200, hms_resp.text
+    hms_id = hms_resp.json()["data"]["id"]
+
+    engine = create_engine(settings.db_uri)
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE dxc_hive_metastore_platform "
+                "SET jvm_xms_gb = NULL, jvm_xmx_gb = NULL "
+                "WHERE id = :id"
+            ),
+            {"id": hms_id},
+        )
+
+    with patch(
+        "citadel.platform_service.hive_metastore.service.HiveMetastorePlatformService._decommission_from_cluster",
+        new_callable=AsyncMock,
+    ) as mock_decomm_cluster, patch(
+        "citadel.platform_service.hive_metastore.service.HiveMetastorePlatformService._check_decommission_remaining",
+        new_callable=AsyncMock,
+        return_value=[],
+    ):
+        decomm_resp = client.post(
+            f"/api/v1/platform/hive-metastore/{hms_id}/_decommission",
+            headers={**headers, "X-RESOURCE-NAME": "null-jvm-hms"},
+        )
+        assert decomm_resp.status_code == 200, decomm_resp.text
+        mock_decomm_cluster.assert_awaited_once()
+
+
+
 
 
 

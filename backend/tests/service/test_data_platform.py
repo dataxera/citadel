@@ -882,3 +882,163 @@ def test_resume_deploy_from_error_state(client: TestClient, test_project: dict):
     completed_resp = client.post(f"/api/v1/data-platforms/{dp_id}/_resume-deploy")
     assert completed_resp.status_code == 400
 
+
+def test_decommission_data_platform_skips_deleted_and_decommissioned_children(
+    client: TestClient, test_project: dict
+):
+    """_decommission skips child services that are already deleted or already decommissioned."""
+    s3_id = _create_s3_storage("lhskip-s3")
+    resp = client.post(
+        "/api/v1/fleet/_provision-blueprint",
+        json={
+            "blueprint_id": "sql-lakehouse",
+            "project_id": test_project["id"],
+            "name_prefix": "lhskip",
+            "size_preset": "dev",
+            "deploy_immediately": False,
+            "s3_storage_id": s3_id,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    payload = resp.json()["data"]
+    dp_id = payload["data_platform_id"]
+    services_by_key = {s["step_key"]: s for s in payload["services"]}
+
+    trino_id = services_by_key["trino"]["id"]
+    hms_id = services_by_key["hms"]["id"]
+
+    # Delete trino child directly
+    del_trino = client.delete(
+        f"/api/v1/platform/trino/{trino_id}",
+        headers={"X-RESOURCE-NAME": "lhskip-trino"},
+    )
+    assert del_trino.status_code == 200, del_trino.text
+
+    # Mark hms child as already decommissioned (active=False, status="offline")
+    engine = _get_sync_engine()
+    with Session(engine) as session:
+        session.add(
+            HiveMetastorePlatformState(
+                platform_id=hms_id,
+                status="offline",
+                active=False,
+                message="Decommissioned",
+            )
+        )
+        session.commit()
+
+    with patch.object(
+        PlatformService, "decommission", new_callable=AsyncMock
+    ) as mock_decomm:
+        decomm_resp = client.post(f"/api/v1/data-platforms/{dp_id}/_decommission")
+        assert decomm_resp.status_code == 200, decomm_resp.text
+        assert mock_decomm.await_count == 3
+        decomm_names = [
+            s["name"] for s in decomm_resp.json()["data"]["decommissioned"]
+        ]
+        assert decomm_names == [
+            "lhskip-superset",
+            "lhskip-superset-pg",
+            "lhskip-hms-pg",
+        ]
+
+
+def test_decommission_data_platform_skips_child_with_missing_dependency_404(
+    client: TestClient, test_project: dict
+):
+    """_decommission proceeds to next child if decommission raises 404 for a missing dependency."""
+    from citadel.fw.exc import NotFoundError
+
+    s3_id = _create_s3_storage("lhdep404-s3")
+    resp = client.post(
+        "/api/v1/fleet/_provision-blueprint",
+        json={
+            "blueprint_id": "sql-lakehouse",
+            "project_id": test_project["id"],
+            "name_prefix": "lhdep404",
+            "size_preset": "dev",
+            "deploy_immediately": False,
+            "s3_storage_id": s3_id,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    dp_id = resp.json()["data"]["data_platform_id"]
+
+    async def _decomm_side_effect(self, model, force=False):
+        if model.name == "lhdep404-hms":
+            raise NotFoundError(message="PgSqlPlatform(999)")
+
+    with patch.object(
+        PlatformService, "decommission", autospec=True, side_effect=_decomm_side_effect
+    ):
+        decomm_resp = client.post(f"/api/v1/data-platforms/{dp_id}/_decommission")
+        assert decomm_resp.status_code == 200, decomm_resp.text
+        decomm_names = [
+            s["name"] for s in decomm_resp.json()["data"]["decommissioned"]
+        ]
+        assert decomm_names == [
+            "lhdep404-superset",
+            "lhdep404-superset-pg",
+            "lhdep404-trino",
+            "lhdep404-hms-pg",
+        ]
+
+
+def test_delete_data_platform_skips_deleted_and_decommissioned_children(
+    client: TestClient, test_project: dict
+):
+    """Deleting a DataPlatform succeeds when some children are already deleted or decommissioned."""
+    s3_id = _create_s3_storage("delpart-s3")
+    resp = client.post(
+        "/api/v1/fleet/_provision-blueprint",
+        json={
+            "blueprint_id": "sql-lakehouse",
+            "project_id": test_project["id"],
+            "name_prefix": "delpart",
+            "size_preset": "dev",
+            "deploy_immediately": False,
+            "s3_storage_id": s3_id,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    payload = resp.json()["data"]
+    dp_id = payload["data_platform_id"]
+    services_by_key = {s["step_key"]: s for s in payload["services"]}
+
+    trino_id = services_by_key["trino"]["id"]
+    hms_id = services_by_key["hms"]["id"]
+
+    # Delete trino child directly
+    del_trino = client.delete(
+        f"/api/v1/platform/trino/{trino_id}",
+        headers={"X-RESOURCE-NAME": "delpart-trino"},
+    )
+    assert del_trino.status_code == 200, del_trino.text
+
+    # Mark hms child as decommissioned
+    engine = _get_sync_engine()
+    with Session(engine) as session:
+        session.add(
+            HiveMetastorePlatformState(
+                platform_id=hms_id,
+                status="offline",
+                active=False,
+                message="Decommissioned",
+            )
+        )
+        session.commit()
+
+    del_resp = client.delete(
+        f"/api/v1/data-platforms/{dp_id}",
+        headers={"X-RESOURCE-NAME": "delpart"},
+    )
+    assert del_resp.status_code == 200, del_resp.text
+
+    with Session(engine) as session:
+        assert session.get(DataPlatform, dp_id) is None
+        assert session.exec(select(PgSqlPlatform)).all() == []
+        assert session.exec(select(HiveMetastorePlatform)).all() == []
+        assert session.exec(select(TrinoPlatform)).all() == []
+        assert session.exec(select(SupersetPlatform)).all() == []
+
+
