@@ -14,6 +14,7 @@ import {
     FileText,
     Loader2,
     RefreshCw,
+    RotateCcw,
     Server,
     ShieldCheck,
     Terminal,
@@ -34,10 +35,10 @@ const SystemUpdatesPage = () => {
     const [loading, setLoading] = useState(true);
     const [checking, setChecking] = useState(false);
     const [selectedVersion, setSelectedVersion] = useState('');
-    const [confirmOpen, setConfirmOpen] = useState(false);
+    const [confirmTarget, setConfirmTarget] = useState('');
     const [logsModal, setLogsModal] = useState({ open: false, jobName: '', logs: '', loading: false });
     const [feedback, setFeedback] = useState(null);
-    const [copiedCmd, setCopiedCmd] = useState(false);
+    const [copiedKey, setCopiedKey] = useState('');
 
     const loadStatus = useCallback(async (silent = false) => {
         if (!silent) setLoading(true);
@@ -105,9 +106,10 @@ const SystemUpdatesPage = () => {
     };
 
     const handleConfirmUpgrade = async () => {
-        const target = selectedVersion || status?.latest_release?.version;
+        const target = confirmTarget || selectedVersion || status?.latest_release?.version;
         if (!target) return;
         const record = await systemUpdateApi.triggerUpgrade(target);
+        setConfirmTarget('');
         setFeedback({
             type: 'success',
             text: `Launched detached upgrade job ${record.job_name} for v${record.target_version}.`,
@@ -131,14 +133,16 @@ const SystemUpdatesPage = () => {
     };
 
     const targetVersion = selectedVersion || status?.latest_release?.version || '<VERSION>';
-    const helmCmd = `helm upgrade ${status?.helm_release_name || 'citadel'} ${
-        status?.chart_oci || 'oci://ghcr.io/dataxera/citadel/charts/citadel'
-    } --namespace ${status?.helm_namespace || 'citadel'} --version ${targetVersion} --reuse-values --set image.tag=${targetVersion} --wait`;
+    const buildHelmCmd = (version) =>
+        `helm upgrade ${status?.helm_release_name || 'citadel'} ${
+            status?.chart_oci || 'oci://ghcr.io/dataxera/citadel/charts/citadel'
+        } --namespace ${status?.helm_namespace || 'citadel'} --version ${version} --reuse-values --set image.tag=${version} --wait`;
+    const helmCmd = buildHelmCmd(targetVersion);
 
-    const handleCopyCmd = () => {
-        navigator.clipboard?.writeText(helmCmd);
-        setCopiedCmd(true);
-        setTimeout(() => setCopiedCmd(false), 2000);
+    const handleCopyCmd = (cmd = helmCmd, key = 'banner') => {
+        navigator.clipboard?.writeText(cmd);
+        setCopiedKey(key);
+        setTimeout(() => setCopiedKey(''), 2000);
     };
 
     const cardBg = darkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200 shadow-sm';
@@ -260,10 +264,10 @@ const SystemUpdatesPage = () => {
                                     <code className="flex-1 whitespace-nowrap">{helmCmd}</code>
                                     <button
                                         type="button"
-                                        onClick={handleCopyCmd}
+                                        onClick={() => handleCopyCmd(helmCmd, 'offline')}
                                         className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs flex items-center gap-1 shrink-0"
                                     >
-                                        <Copy size={12} /> {copiedCmd ? 'Copied' : 'Copy'}
+                                        <Copy size={12} /> {copiedKey === 'offline' ? 'Copied' : 'Copy'}
                                     </button>
                                 </div>
                             </div>
@@ -312,7 +316,7 @@ const SystemUpdatesPage = () => {
                                                 type="button"
                                                 id="btn-upgrade-now"
                                                 disabled={hasRunningJob}
-                                                onClick={() => setConfirmOpen(true)}
+                                                onClick={() => setConfirmTarget(targetVersion)}
                                                 className="px-4 py-2 rounded-xl text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-50 flex items-center gap-2"
                                             >
                                                 <ArrowUpCircle size={16} />
@@ -331,10 +335,10 @@ const SystemUpdatesPage = () => {
                                             <code className="flex-1 whitespace-nowrap">{helmCmd}</code>
                                             <button
                                                 type="button"
-                                                onClick={handleCopyCmd}
+                                                onClick={() => handleCopyCmd(helmCmd, 'standalone')}
                                                 className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs flex items-center gap-1 shrink-0"
                                             >
-                                                <Copy size={12} /> {copiedCmd ? 'Copied' : 'Copy'}
+                                                <Copy size={12} /> {copiedKey === 'standalone' ? 'Copied' : 'Copy'}
                                             </button>
                                         </div>
                                     </div>
@@ -361,30 +365,70 @@ const SystemUpdatesPage = () => {
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            {status.recent_upgrades.map((rec) => (
-                                                <tr key={rec.id} className="dxc-table-tr">
-                                                    <td className="dxc-table-td font-mono">{rec.from_version}</td>
-                                                    <td className="dxc-table-td font-mono">{rec.target_version}</td>
-                                                    <td className="dxc-table-td">
-                                                        <StatusBadge status={rec.status} />
-                                                    </td>
-                                                    <td className="dxc-table-td text-slate-500 dark:text-slate-400">{rec.triggered_by}</td>
-                                                    <td className="dxc-table-td text-slate-500 dark:text-slate-400">
-                                                        {rec.started_at ? new Date(rec.started_at).toLocaleString() : '-'}
-                                                    </td>
-                                                    <td className="dxc-table-td text-right">
-                                                        {rec.job_name && (
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => handleOpenLogs(rec.job_name)}
-                                                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-700 hover:bg-slate-800 text-xs"
-                                                            >
-                                                                <FileText size={12} /> View Logs
-                                                            </button>
+                                            {status.recent_upgrades.map((rec, idx) => {
+                                                const isLatestFailed = idx === 0 && rec.status === 'failed';
+                                                const manualRetryCmd = isLatestFailed ? buildHelmCmd(rec.target_version) : '';
+                                                return (
+                                                    <React.Fragment key={rec.id}>
+                                                        <tr className="dxc-table-tr">
+                                                            <td className="dxc-table-td font-mono">{rec.from_version}</td>
+                                                            <td className="dxc-table-td font-mono">{rec.target_version}</td>
+                                                            <td className="dxc-table-td">
+                                                                <StatusBadge status={rec.status} />
+                                                            </td>
+                                                            <td className="dxc-table-td text-slate-500 dark:text-slate-400">{rec.triggered_by}</td>
+                                                            <td className="dxc-table-td text-slate-500 dark:text-slate-400">
+                                                                {rec.started_at ? new Date(rec.started_at).toLocaleString() : '-'}
+                                                            </td>
+                                                            <td className="dxc-table-td text-right">
+                                                                <div className="inline-flex items-center justify-end gap-2">
+                                                                    {isLatestFailed && user?.is_superadmin && status?.deployment_mode === 'helm' && (
+                                                                        <button
+                                                                            type="button"
+                                                                            id="btn-retry-upgrade"
+                                                                            disabled={hasRunningJob}
+                                                                            onClick={() => setConfirmTarget(rec.target_version)}
+                                                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold disabled:opacity-50"
+                                                                        >
+                                                                            <RotateCcw size={12} /> Retry
+                                                                        </button>
+                                                                    )}
+                                                                    {rec.job_name && (
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => handleOpenLogs(rec.job_name)}
+                                                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-700 hover:bg-slate-800 text-xs"
+                                                                        >
+                                                                            <FileText size={12} /> View Logs
+                                                                        </button>
+                                                                    )}
+                                                                </div>
+                                                            </td>
+                                                        </tr>
+                                                        {isLatestFailed && (
+                                                            <tr className="dxc-table-tr bg-amber-500/5">
+                                                                <td colSpan={6} className="dxc-table-td space-y-2">
+                                                                    <div className="text-xs text-slate-400">
+                                                                        Manual upgrade command for v{rec.target_version}:
+                                                                    </div>
+                                                                    <div className="flex items-center gap-2 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 font-mono text-xs text-slate-300 overflow-x-auto">
+                                                                        <Terminal size={14} className="shrink-0 text-slate-500" />
+                                                                        <code className="flex-1 whitespace-nowrap">{manualRetryCmd}</code>
+                                                                        <button
+                                                                            type="button"
+                                                                            id="btn-copy-retry-cmd"
+                                                                            onClick={() => handleCopyCmd(manualRetryCmd, 'retry')}
+                                                                            className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs flex items-center gap-1 shrink-0"
+                                                                        >
+                                                                            <Copy size={12} /> {copiedKey === 'retry' ? 'Copied' : 'Copy'}
+                                                                        </button>
+                                                                    </div>
+                                                                </td>
+                                                            </tr>
                                                         )}
-                                                    </td>
-                                                </tr>
-                                            ))}
+                                                    </React.Fragment>
+                                                );
+                                            })}
                                         </tbody>
                                     </table>
                                 </div>
@@ -395,10 +439,10 @@ const SystemUpdatesPage = () => {
             </div>
 
             <ResourceConfirmModal
-                isOpen={confirmOpen}
-                onClose={() => setConfirmOpen(false)}
+                isOpen={Boolean(confirmTarget)}
+                onClose={() => setConfirmTarget('')}
                 onConfirm={handleConfirmUpgrade}
-                resourceName={targetVersion}
+                resourceName={confirmTarget}
                 darkMode={darkMode}
                 variant="warning"
                 icon={ArrowUpCircle}
