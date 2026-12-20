@@ -183,6 +183,8 @@ const ServiceView = ({
     const [isTopologyPresetsOpen, setIsTopologyPresetsOpen] = useState(false);
     const [topologyData, setTopologyData] = useState(null);
     const [nodeTopologyTab, setNodeTopologyTab] = useState('table');
+    const [nodePageSize, setNodePageSize] = useState(10);
+    const [nodePage, setNodePage] = useState(1);
     const [storageSubTab, setStorageSubTab] = useState('pvcs');
     const [storagePageSize, setStoragePageSize] = useState(10);
     const [pvPage, setPvPage] = useState(1);
@@ -429,6 +431,11 @@ const ServiceView = ({
             status,
         }));
 
+    const totalNodePages = Math.max(1, Math.ceil(nodeRows.length / nodePageSize));
+    const currentNodePage = Math.min(nodePage, totalNodePages);
+    const nodeStartIndex = (currentNodePage - 1) * nodePageSize;
+    const pagedNodeRows = nodeRows.slice(nodeStartIndex, nodeStartIndex + nodePageSize);
+
     const pvRows = Array.isArray(clusterState.pvs_details) ? clusterState.pvs_details : [];
     const pvcRows = Array.isArray(clusterState.pvcs_details) ? clusterState.pvcs_details : [];
     const totalPvPages = Math.max(1, Math.ceil(pvRows.length / storagePageSize));
@@ -441,12 +448,21 @@ const ServiceView = ({
     const pvcStartIndex = (currentPvcPage - 1) * storagePageSize;
     const pagedPvcRows = pvcRows.slice(pvcStartIndex, pvcStartIndex + storagePageSize);
 
-    const renderStoragePagination = (totalCount, currentPage, totalPages, startIndex, onPageChange) => {
+    const renderTablePagination = ({
+        idPrefix,
+        pageSize,
+        onPageSizeChange,
+        totalCount,
+        currentPage,
+        totalPages,
+        startIndex,
+        onPageChange,
+    }) => {
         if (totalCount === 0) return null;
-        const endIndex = Math.min(startIndex + storagePageSize, totalCount);
+        const endIndex = Math.min(startIndex + pageSize, totalCount);
         return (
             <div
-                id="storage-pagination-bar"
+                id={`${idPrefix}-pagination-bar`}
                 className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400"
             >
                 <div className="flex items-center gap-3">
@@ -457,17 +473,12 @@ const ServiceView = ({
                         {' '}of{' '}
                         <span className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">{totalCount}</span>
                     </span>
-                    <label htmlFor="storage-page-size-select" className="inline-flex items-center gap-1.5">
+                    <label htmlFor={`${idPrefix}-page-size-select`} className="inline-flex items-center gap-1.5">
                         <span>Rows per page:</span>
                         <select
-                            id="storage-page-size-select"
-                            value={storagePageSize}
-                            onChange={(e) => {
-                                setStoragePageSize(Number(e.target.value));
-                                setPvPage(1);
-                                setPvcPage(1);
-                                setOpenStorageMenu(null);
-                            }}
+                            id={`${idPrefix}-page-size-select`}
+                            value={pageSize}
+                            onChange={(e) => onPageSizeChange(Number(e.target.value))}
                             className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-semibold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
                         >
                             <option value={10}>10</option>
@@ -479,13 +490,10 @@ const ServiceView = ({
                 </div>
                 <div className="flex items-center gap-2">
                     <button
-                        id="storage-page-prev-btn"
+                        id={`${idPrefix}-page-prev-btn`}
                         type="button"
                         disabled={currentPage <= 1}
-                        onClick={() => {
-                            setOpenStorageMenu(null);
-                            onPageChange(Math.max(1, currentPage - 1));
-                        }}
+                        onClick={() => onPageChange(Math.max(1, currentPage - 1))}
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 dark:border-slate-700 font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                     >
                         <ChevronLeft size={14} />
@@ -495,13 +503,10 @@ const ServiceView = ({
                         Page {currentPage} / {totalPages}
                     </span>
                     <button
-                        id="storage-page-next-btn"
+                        id={`${idPrefix}-page-next-btn`}
                         type="button"
                         disabled={currentPage >= totalPages}
-                        onClick={() => {
-                            setOpenStorageMenu(null);
-                            onPageChange(Math.min(totalPages, currentPage + 1));
-                        }}
+                        onClick={() => onPageChange(Math.min(totalPages, currentPage + 1))}
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 dark:border-slate-700 font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                     >
                         Next
@@ -511,6 +516,26 @@ const ServiceView = ({
             </div>
         );
     };
+
+    const renderStoragePagination = (totalCount, currentPage, totalPages, startIndex, onPageChange) =>
+        renderTablePagination({
+            idPrefix: 'storage',
+            pageSize: storagePageSize,
+            onPageSizeChange: (nextSize) => {
+                setStoragePageSize(nextSize);
+                setPvPage(1);
+                setPvcPage(1);
+                setOpenStorageMenu(null);
+            },
+            totalCount,
+            currentPage,
+            totalPages,
+            startIndex,
+            onPageChange: (nextPage) => {
+                setOpenStorageMenu(null);
+                onPageChange(nextPage);
+            },
+        });
     const totalCapacityGib = pvRows.reduce(
         (sum, pv) => sum + (typeof pv.capacity_gib === 'number' ? pv.capacity_gib : 0),
         0
@@ -1001,7 +1026,7 @@ const ServiceView = ({
                     },
                     {
                         id: 'nodes',
-                        label: `Nodes & Topology (${clusterState.node_count || nodeRows.length || 0})`,
+                        label: 'Nodes & Topology',
                         content: (
                             <PanelCard
                                 darkMode={darkMode}
@@ -1081,6 +1106,7 @@ const ServiceView = ({
                                             }}
                                         />
                                     ) : (
+                                        <>
                                         <div className="overflow-x-auto">
                                     <table className="dxc-table">
                                         <thead>
@@ -1100,7 +1126,7 @@ const ServiceView = ({
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            {nodeRows.map((node) => (
+                                            {pagedNodeRows.map((node) => (
                                                     <tr
                                                         key={node.hostname}
                                                         className="dxc-table-tr"
@@ -1214,6 +1240,20 @@ const ServiceView = ({
                                         </tbody>
                                     </table>
                                         </div>
+                                        {renderTablePagination({
+                                            idPrefix: 'node-topology',
+                                            pageSize: nodePageSize,
+                                            onPageSizeChange: (nextSize) => {
+                                                setNodePageSize(nextSize);
+                                                setNodePage(1);
+                                            },
+                                            totalCount: nodeRows.length,
+                                            currentPage: currentNodePage,
+                                            totalPages: totalNodePages,
+                                            startIndex: nodeStartIndex,
+                                            onPageChange: setNodePage,
+                                        })}
+                                        </>
                                     )}
                                 </div>
                             </PanelCard>
