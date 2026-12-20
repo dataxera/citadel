@@ -160,7 +160,7 @@ configuration:
         main:
           repo: ghcr.io/dataxera/citadel/charts
           chart: foundationdb
-          version: "0.1.0"
+          version: "0.1.1"
       images:
         main:
           repository: foundationdb/foundationdb
@@ -268,7 +268,7 @@ configuration:
         main:
           repo: ghcr.io/dataxera/citadel/charts
           chart: fdb-operator
-          version: "0.1.0"
+          version: "0.1.2"
       images:
         main:
           repository: foundationdb/fdb-kubernetes-operator

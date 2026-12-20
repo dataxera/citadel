@@ -417,7 +417,7 @@ wheels = [
 
 [[package]]
 name = "citadel"
-version = "0.3.10a0"
+version = "0.4.1a0"
 source = { editable = "backend" }
 dependencies = [
     { name = "alembic" },

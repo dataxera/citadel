@@ -99,6 +99,25 @@ class FoundationDBPoller:
                         status = "pending"
 
             extra = argo_app.get("status", {}) or {}
+            if self.model.restore_backup_name:
+                try:
+                    restore_cr = custom_api.get_namespaced_custom_object(
+                        group="apps.foundationdb.org",
+                        version="v1beta2",
+                        namespace=namespace,
+                        plural="foundationdbrestores",
+                        name=f"{self.model.name}-restore",
+                    )
+                    restore_status = restore_cr.get("status") or {}
+                    restore_state = restore_status.get("state") or (
+                        "Running" if restore_status.get("running") else "Pending"
+                    )
+                    extra["restore_state"] = restore_state
+                    message += f" | Restore: {restore_state}"
+                except Exception as restore_err:
+                    logger.debug(
+                        f"Could not read FoundationDBRestore {self.model.name}-restore: {restore_err}"
+                    )
             return status, message, extra, conn_str
 
         status, message, extra_data, conn_str = await asyncio.to_thread(_poll, is_active)

@@ -18,6 +18,7 @@ This section covers deploying **Citadel** and setting up a production-ready **K3
    - **Cilium CNI** installation (eBPF kube-proxy replacement + L2 LoadBalancer IPAM).
    - **OpenEBS `lvm-localpv`** standalone installation for hard volume quotas and capacity-aware scheduling.
    - Wildcard DNS configuration pointing to your cluster Ingress / Gateway.
+   - IPv6 egress routing (dual-stack K3s + Cilium) and IPv4-only CoreDNS `AAAA` suppression for dual-stack S3 endpoints.
 5. **[K3s Disaster Recovery Guide](k3s-disaster-recovery.md)**
    - Connecting two K3s clusters with **Cilium ClusterMesh**.
    - Automated & S3-backed **etcd snapshots** and full cluster restore procedures.

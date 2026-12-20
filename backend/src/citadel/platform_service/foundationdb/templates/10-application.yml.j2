@@ -89,9 +89,56 @@ spec:
             affinity:
               {{ stateless_affinity_yaml | indent(14) }}
             {% endif %}
+        {% set has_continuous_backup = enable_backup and backup_blob_account_name and backup_bucket %}
+        {% set has_restore = restore_blob_account_name and restore_bucket and restore_backup_name %}
+        {% if has_continuous_backup or has_restore %}
+        {% set is_restore_agent = (not has_continuous_backup) and has_restore %}
+        backup:
+          enabled: true
+          backupState: "{{ 'Stopped' if is_restore_agent else (backup_state or 'Running') }}"
+          agentCount: {{ (backup_agent_count or 2) if is_restore_agent else (0 if backup_state == 'Stopped' else (backup_agent_count or 2)) }}
+          snapshotPeriodSeconds: {{ backup_snapshot_period_seconds or 86400 }}
+          accountName: "{{ restore_blob_account_name if is_restore_agent else backup_blob_account_name }}"
+          bucket: "{{ restore_bucket if is_restore_agent else backup_bucket }}"
+          backupName: "{{ restore_backup_name if is_restore_agent else backup_continuous_name }}"
+          secretName: "{{ name }}-{{ 'restore' if is_restore_agent else 'backup' }}-s3-secret"
+          {% set active_url_params = restore_blob_url_parameters if is_restore_agent else backup_blob_url_parameters %}
+          {% if active_url_params %}
+          urlParameters:
+            {% for param in active_url_params %}
+            - "{{ param }}"
+            {% endfor %}
+          {% endif %}
+        {% endif %}
+        {% if has_restore %}
+        restore:
+          enabled: true
+          accountName: "{{ restore_blob_account_name }}"
+          bucket: "{{ restore_bucket }}"
+          backupName: "{{ restore_backup_name }}"
+          {% if restore_blob_url_parameters %}
+          urlParameters:
+            {% for param in restore_blob_url_parameters %}
+            - "{{ param }}"
+            {% endfor %}
+          {% endif %}
+          {% if restore_key_ranges_list %}
+          keyRanges:
+            {% for kr in restore_key_ranges_list %}
+            - start: "{{ kr.start }}"
+              end: "{{ kr.end }}"
+            {% endfor %}
+          {% endif %}
+        {% endif %}
   destination:
     server: https://kubernetes.default.svc
     namespace: {{ namespace }}
+  ignoreDifferences:
+    - group: apps.foundationdb.org
+      kind: FoundationDBBackup
+      jsonPointers:
+        - /spec/backupState
+        - /spec/agentCount
   syncPolicy:
     automated:
       prune: true

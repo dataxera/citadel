@@ -1235,6 +1235,44 @@ export const useFoundationDB = () => {
         return response.data;
     }, []);
 
+    const listBackups = useCallback(async (id) => {
+        const response = await apiClient.get(`/platform/foundationdb/${id}/_backups`);
+        return response.data?.data || { continuous_backup: null, backups: [], restores: [] };
+    }, []);
+
+    const getBackupDetails = useCallback(async (id, backupName) => {
+        const response = await apiClient.get(
+            `/platform/foundationdb/${id}/_backups/${encodeURIComponent(backupName)}`
+        );
+        return response.data?.data || null;
+    }, []);
+
+    const triggerBackup = useCallback(async (id, payload = {}) => {
+        const response = await apiClient.post(`/platform/foundationdb/${id}/_backups`, payload);
+        return response.data?.data || response.data;
+    }, []);
+
+    const updateBackupState = useCallback(async (id, backupState) => {
+        const response = await apiClient.post(`/platform/foundationdb/${id}/_backups/state`, {
+            backup_state: backupState,
+        });
+        await fetchPlatforms();
+        return response.data?.data || response.data;
+    }, [fetchPlatforms]);
+
+    const deleteBackup = useCallback(async (id, backupName) => {
+        const response = await apiClient.delete(
+            `/platform/foundationdb/${id}/_backups/${encodeURIComponent(backupName)}`
+        );
+        return response.data?.data || response.data;
+    }, []);
+
+    const restoreFromBackup = useCallback(async (id, payload) => {
+        const response = await apiClient.post(`/platform/foundationdb/${id}/_restore`, payload);
+        await fetchPlatforms();
+        return response.data?.data || response.data;
+    }, [fetchPlatforms]);
+
     useEffect(() => {
         fetchPlatforms();
     }, [fetchPlatforms]);
@@ -1250,7 +1288,13 @@ export const useFoundationDB = () => {
         getPlatformState,
         refreshPlatformState,
         fetchActions,
-        executeAction
+        executeAction,
+        listBackups,
+        getBackupDetails,
+        triggerBackup,
+        updateBackupState,
+        deleteBackup,
+        restoreFromBackup,
     };
 };
 

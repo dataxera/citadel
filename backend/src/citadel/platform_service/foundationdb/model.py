@@ -70,6 +70,73 @@ class FoundationDBPlatform(PlatformBase, table=True):
         default=PlatformDeploymentMethod.DEFAULT, sa_type=deployment_method_sa_type()
     )
 
+    # Backup configuration (FoundationDB Operator FoundationDBBackup + on-demand snapshots)
+    enable_backup: bool = Field(default=False)
+    backup_destination: Optional[str] = Field(default=None)
+    s3_storage_id: Optional[int] = Field(default=None, foreign_key="dxc_s3_storage.id")
+    backup_snapshot_period_seconds: int = Field(default=86400)
+    backup_agent_count: int = Field(default=2)
+    backup_state: str = Field(default="Running")
+
+    # Restore bootstrap configuration (internal, set on restored clusters)
+    restore_source_cluster: Optional[str] = Field(default=None)
+    restore_backup_destination: Optional[str] = Field(default=None)
+    restore_s3_storage_id: Optional[int] = Field(
+        default=None, foreign_key="dxc_s3_storage.id"
+    )
+    restore_backup_name: Optional[str] = Field(default=None)
+    restore_key_ranges: Optional[str] = Field(default=None)
+
+    @field_validator("backup_destination", "restore_backup_destination")
+    @classmethod
+    def validate_backup_destination(cls, v: Optional[str]) -> Optional[str]:
+        """Validate that backup_destination is a valid S3 URI when provided."""
+        if v is None:
+            return None
+        stripped = v.strip()
+        if not stripped:
+            return None
+        if not stripped.startswith("s3://"):
+            raise ValueError(
+                "Backup destination must be a valid S3 URI (starts with s3://)"
+            )
+        if stripped == "s3://" or not stripped.removeprefix("s3://").split("/", 1)[0]:
+            raise ValueError("Backup destination must include a bucket name")
+        return stripped
+
+    @field_validator("backup_snapshot_period_seconds", mode="before")
+    @classmethod
+    def validate_backup_snapshot_period_seconds(cls, v: Any) -> int:
+        """Validate continuous backup snapshot interval in seconds."""
+        if v is None:
+            return 86400
+        val = int(v)
+        if val < 60:
+            raise ValueError("backup_snapshot_period_seconds must be at least 60 seconds")
+        return val
+
+    @field_validator("backup_agent_count", mode="before")
+    @classmethod
+    def validate_backup_agent_count(cls, v: Any) -> int:
+        """Validate backup agent replica count."""
+        if v is None:
+            return 2
+        val = int(v)
+        if val < 1 or val > 16:
+            raise ValueError("backup_agent_count must be between 1 and 16")
+        return val
+
+    @field_validator("backup_state", mode="before")
+    @classmethod
+    def validate_backup_state(cls, v: Any) -> str:
+        """Validate FoundationDBBackup desired backupState."""
+        if v is None or (isinstance(v, str) and not v.strip()):
+            return "Running"
+        allowed = {"Running", "Paused", "Stopped"}
+        if str(v) not in allowed:
+            raise ValueError("backup_state must be one of: Running, Paused, Stopped")
+        return str(v)
+
     @field_validator(
         "controller_cluster_role",
         "log_cluster_role",

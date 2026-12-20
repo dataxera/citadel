@@ -317,3 +317,101 @@ Verify resolution from a client machine:
 dig +short test.apps.citadel.example.com
 # Expected output: 10.210.14.230
 ```
+
+---
+
+## 7. IPv6 Egress Routing (Dual-Stack S3 Endpoints & FoundationDB Backups)
+
+Some data-platform clients—most notably **FoundationDB `fdbbackup` / `backup_agent`**—attempt to connect using IPv6 (`AAAA`) records whenever a remote S3 endpoint returns both IPv4 and IPv6 DNS records (for example, S3 endpoints behind Cloudflare or dual-stack cloud endpoints). On an IPv4-only cluster without IPv6 egress, these connections fail with `N2_ConnectError` (`Network is unreachable`).
+
+You can resolve this either by **enabling IPv6 egress routing on your cluster nodes** (Option A, recommended if your network has IPv6 internet access) or by **suppressing `AAAA` records in CoreDNS** on strictly IPv4-only networks (Option B).
+
+### Option A: Enable IPv6 Egress Routing on K3s + Cilium Nodes
+
+#### 7.1 Verify Host IPv6 Connectivity & Enable IPv6 Forwarding
+
+On **every cluster node**, confirm the host has a working IPv6 default route and enable IPv6 packet forwarding:
+
+```bash
+# 1. Verify the node has a global IPv6 address and default route
+ip -6 route show default
+curl -6 -I https://cloudflare.com
+
+# 2. Enable IPv6 forwarding persistently
+cat <<EOF | sudo tee /etc/sysctl.d/99-citadel-ipv6.conf
+net.ipv6.conf.all.disable_ipv6 = 0
+net.ipv6.conf.default.disable_ipv6 = 0
+net.ipv6.conf.all.forwarding = 1
+EOF
+
+sudo sysctl --system
+```
+
+> **Note:** Ensure your host firewall (`ufw`, `firewalld`, or `nftables`) and upstream router allow outbound IPv6 TCP port `443` traffic from the cluster nodes.
+
+#### 7.2 Configure Dual-Stack CIDRs in K3s
+
+Add IPv6 pod and service CIDRs (using a Unique Local Address prefix such as `fd00:10:42::/56` and `fd00:10:43::/112`) to `/etc/rancher/k3s/config.yaml` on your server nodes:
+
+```yaml
+cluster-cidr: "10.42.0.0/16,fd00:10:42::/56"
+service-cidr: "10.43.0.0/16,fd00:10:43::/112"
+```
+
+Restart K3s on server nodes (`sudo systemctl restart k3s`) and agent nodes (`sudo systemctl restart k3s-agent`).
+
+#### 7.3 Enable IPv6 & IPv6 Masquerading in Cilium
+
+Upgrade your Cilium Helm release to allocate IPv6 pod addresses and masquerade (NAT66) outbound IPv6 traffic from ULA pod addresses to each node's routable IPv6 address:
+
+```bash
+NODE_IP="<NODE_IP>"
+
+helm upgrade cilium cilium/cilium \
+  --namespace kube-system \
+  --reuse-values \
+  --set ipv6.enabled=true \
+  --set ipam.operator.clusterPoolIPv6PodCIDRList="fd00:10:42::/56" \
+  --set enableIPv6Masquerade=true \
+  --set bpf.masquerade=true
+
+kubectl -n kube-system rollout restart ds/cilium
+cilium status --wait
+```
+
+#### 7.4 Verify Pod IPv6 Egress
+
+Run a quick test pod to confirm outbound IPv6 HTTPS connectivity works from inside the cluster:
+
+```bash
+kubectl run ipv6-egress-test --rm -it --restart=Never \
+  --image=curlimages/curl -- \
+  curl -6 -I https://cloudflare.com
+```
+
+You should receive an `HTTP/2 200` or `HTTP/2 301` response over IPv6.
+
+---
+
+### Option B: IPv4-Only Networks (Suppress `AAAA` Records in K3s CoreDNS)
+
+If your datacenter or ISP does not provide IPv6 egress routing, you can instruct K3s CoreDNS to return an empty `NOERROR` response for `AAAA` queries targeting your dual-stack S3 domain (replace `s3.example.com` with your S3 endpoint hostname) using K3s's built-in `coredns-custom` ConfigMap:
+
+```bash
+kubectl apply -f - <<EOF
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coredns-custom
+  namespace: kube-system
+data:
+  s3-ipv4-only.override: |
+    template IN AAAA s3.example.com {
+      rcode NOERROR
+    }
+EOF
+
+kubectl -n kube-system rollout restart deployment/coredns
+```
+
+Pods (including `fdb-operator` and FoundationDB `backup_agent` pods) will then receive only the IPv4 `A` records for `s3.example.com`.

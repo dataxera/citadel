@@ -9,6 +9,7 @@ import { useNotification } from '../../providers/NotificationProvider';
 import PlatformServiceView from '../../components/PlatformServiceView';
 import { InternalNetworkAccessBlock, CredentialBlock } from '../../components/ServiceBlocks';
 import { useVisibilityPolling } from '../../hooks/useStatePolling';
+import BackupsTab from './BackupsTab';
 
 const ServiceView = ({
     darkMode,
@@ -280,6 +281,22 @@ const ServiceView = ({
             fetchPlatforms={fetchPlatforms}
             overviewHeaderContent={renderOverviewHeader()}
             renderConnectTab={renderConnectTab}
+            extraTabs={[
+                {
+                    id: 'backups',
+                    label: 'Backups',
+                    render: ({ setActiveTab }) => (
+                        <BackupsTab
+                            darkMode={darkMode}
+                            platformId={selectedPlatformId}
+                            selectedPlatform={selectedPlatform}
+                            isActive={Boolean(platformState?.active)}
+                            foundationdb={foundationdb}
+                            onOpenConfigure={() => setActiveTab('configure')}
+                        />
+                    ),
+                },
+            ]}
             initialTab={initialTab}
             decommissionWarningText="Permanently delete all associated Kubernetes resources and data for this FoundationDB cluster. This action cannot be undone."
             notDeployedTitle="FoundationDB Not Deployed"
