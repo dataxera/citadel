@@ -16,6 +16,10 @@ initContainers:
 globalMode:
   enabled: true
 
+blobCredentialsSecret:
+  name: fdb-blob-credentials
+  key: credentials
+
 replicas: null
 imagePullSecrets: []
 annotations: {}

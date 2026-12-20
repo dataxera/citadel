@@ -70,12 +70,16 @@ spec:
         imagePullPolicy: {{ .Values.image.pullPolicy }}
         command:
         - /manager
-        {{- if not .Values.globalMode.enabled }}
         env:
+        {{- if not .Values.globalMode.enabled }}
         - name: WATCH_NAMESPACE
           valueFrom:
             fieldRef:
               fieldPath: metadata.namespace
+        {{- end }}
+        {{- if and .Values.blobCredentialsSecret .Values.blobCredentialsSecret.name }}
+        - name: FDB_BLOB_CREDENTIALS
+          value: /var/fdb-blob-credentials/{{ .Values.blobCredentialsSecret.key | default "credentials" }}
         {{- end }}
         ports:
         - containerPort: 8080
@@ -87,6 +91,11 @@ spec:
           mountPath: /var/log/fdb
         - name: fdb-binaries
           mountPath: /usr/bin/fdb
+        {{- if and .Values.blobCredentialsSecret .Values.blobCredentialsSecret.name }}
+        - name: fdb-blob-credentials
+          mountPath: /var/fdb-blob-credentials
+          readOnly: true
+        {{- end }}
         securityContext:
           {{- toYaml .Values.containerSecurityContext | nindent 10 }}
         livenessProbe:
@@ -114,3 +123,9 @@ spec:
         emptyDir: {}
       - name: fdb-binaries
         emptyDir: {}
+      {{- if and .Values.blobCredentialsSecret .Values.blobCredentialsSecret.name }}
+      - name: fdb-blob-credentials
+        secret:
+          secretName: {{ .Values.blobCredentialsSecret.name }}
+          optional: true
+      {{- end }}
