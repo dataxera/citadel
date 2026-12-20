@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
+# SPDX-License-Identifier: AGPLv3+
+
+{{- $name := .Values.name | default .Release.Name }}
+{{- $restore := .Values.restore | default dict }}
+{{- if $restore.enabled }}
+apiVersion: apps.foundationdb.org/v1beta2
+kind: FoundationDBRestore
+metadata:
+  name: {{ $name }}-restore
+  namespace: {{ .Release.Namespace }}
+  labels:
+    manager: citadel
+    foundationdb.org/fdb-cluster-name: {{ $name }}
+spec:
+  destinationClusterName: {{ $name }}
+  blobStoreConfiguration:
+    accountName: {{ $restore.accountName | quote }}
+    bucket: {{ $restore.bucket | quote }}
+    backupName: {{ $restore.backupName | quote }}
+    {{- if $restore.urlParameters }}
+    urlParameters:
+      {{- toYaml $restore.urlParameters | nindent 6 }}
+    {{- end }}
+  {{- if $restore.keyRanges }}
+  keyRanges:
+    {{- toYaml $restore.keyRanges | nindent 4 }}
+  {{- end }}
+{{- end }}

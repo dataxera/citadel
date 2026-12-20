@@ -58,3 +58,23 @@ processes:
         cpu: "1.0"
         memory: "2.0Gi"
     affinity: {}
+
+backup:
+  enabled: false
+  backupState: "Running"
+  agentCount: 2
+  snapshotPeriodSeconds: 86400
+  accountName: ""
+  bucket: ""
+  backupName: ""
+  urlParameters: []
+  secretName: ""
+  tlsCaFile: "/etc/pki/tls/certs/ca-bundle.crt"
+
+restore:
+  enabled: false
+  accountName: ""
+  bucket: ""
+  backupName: ""
+  urlParameters: []
+  keyRanges: []

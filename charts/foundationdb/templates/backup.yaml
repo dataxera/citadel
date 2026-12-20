@@ -1,0 +1,57 @@
+# SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
+# SPDX-License-Identifier: AGPLv3+
+
+{{- $name := .Values.name | default .Release.Name }}
+{{- $backup := .Values.backup | default dict }}
+{{- if $backup.enabled }}
+apiVersion: apps.foundationdb.org/v1beta2
+kind: FoundationDBBackup
+metadata:
+  name: {{ $name }}-backup
+  namespace: {{ .Release.Namespace }}
+  labels:
+    manager: citadel
+    foundationdb.org/fdb-cluster-name: {{ $name }}
+spec:
+  version: {{ .Values.version | quote }}
+  clusterName: {{ $name }}
+  backupState: {{ $backup.backupState | default "Running" }}
+  agentCount: {{ if hasKey $backup "agentCount" }}{{ $backup.agentCount }}{{ else }}2{{ end }}
+  snapshotPeriodSeconds: {{ $backup.snapshotPeriodSeconds | default 86400 }}
+  imageType: split
+  blobStoreConfiguration:
+    accountName: {{ $backup.accountName | quote }}
+    bucket: {{ $backup.bucket | quote }}
+    backupName: {{ $backup.backupName | quote }}
+    {{- if $backup.urlParameters }}
+    urlParameters:
+      {{- toYaml $backup.urlParameters | nindent 6 }}
+    {{- end }}
+  mainContainer:
+    imageConfigs:
+      - baseImage: {{ .Values.image.repository | quote }}
+        tag: {{ .Values.image.tag | quote }}
+  sidecarContainer:
+    imageConfigs:
+      - baseImage: {{ .Values.sidecarImage.repository | quote }}
+        tag: {{ .Values.sidecarImage.tag | quote }}
+  podTemplateSpec:
+    spec:
+      volumes:
+        - name: backup-credentials
+          secret:
+            secretName: {{ $backup.secretName | default (printf "%s-backup-s3-secret" $name) }}
+      containers:
+        - name: foundationdb
+          env:
+            - name: FDB_BLOB_CREDENTIALS
+              value: /var/backup-credentials/credentials
+            - name: FDB_TLS_CA_FILE
+              value: {{ $backup.tlsCaFile | default "/etc/pki/tls/certs/ca-bundle.crt" | quote }}
+          volumeMounts:
+            - name: backup-credentials
+              mountPath: /var/backup-credentials
+              readOnly: true
+          securityContext:
+            runAsUser: 0
+{{- end }}

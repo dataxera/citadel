@@ -20,6 +20,8 @@ blobCredentialsSecret:
   name: fdb-blob-credentials
   key: credentials
 
+tlsCaFile: /etc/pki/tls/certs/ca-bundle.crt
+
 replicas: null
 imagePullSecrets: []
 annotations: {}

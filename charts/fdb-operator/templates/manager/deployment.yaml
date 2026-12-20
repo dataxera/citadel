@@ -81,6 +81,10 @@ spec:
         - name: FDB_BLOB_CREDENTIALS
           value: /var/fdb-blob-credentials/{{ .Values.blobCredentialsSecret.key | default "credentials" }}
         {{- end }}
+        {{- if .Values.tlsCaFile }}
+        - name: FDB_TLS_CA_FILE
+          value: {{ .Values.tlsCaFile | quote }}
+        {{- end }}
         ports:
         - containerPort: 8080
           name: metrics
