@@ -5,12 +5,14 @@ import asyncio
 import base64
 import json
 import logging
+import math
 import re
 import tempfile
 from typing import Any
 
 import yaml
 from kubernetes import client, config
+from kubernetes.client.rest import ApiException
 from sqlalchemy.orm.attributes import flag_modified
 from sqlmodel import select
 
@@ -407,30 +409,111 @@ def build_nodes_details(
     )
 
 
+_PV_NODE_TOPOLOGY_KEYS = (
+    "kubernetes.io/hostname",
+    "openebs.io/nodename",
+    "topology.kubernetes.io/hostname",
+)
+
+
 def _extract_pv_node_name(pv: Any) -> str | None:
     """Extract the target node hostname from a PersistentVolume's nodeAffinity."""
     spec = getattr(pv, "spec", None)
     node_affinity = getattr(spec, "node_affinity", None) if spec else None
     required = getattr(node_affinity, "required", None) if node_affinity else None
     terms = getattr(required, "node_selector_terms", None) or []
+    matches: dict[str, str] = {}
     for term in terms:
         for expr in getattr(term, "match_expressions", None) or []:
+            key = getattr(expr, "key", None)
             if (
-                getattr(expr, "key", None) == "kubernetes.io/hostname"
+                key in _PV_NODE_TOPOLOGY_KEYS
                 and getattr(expr, "operator", None) == "In"
             ):
                 values = getattr(expr, "values", None) or []
-                if values:
-                    return values[0]
+                if values and key not in matches:
+                    matches[key] = values[0]
+    for key in _PV_NODE_TOPOLOGY_KEYS:
+        if key in matches:
+            return matches[key]
     return None
+
+
+class VolumeInUseError(ValueError):
+    """Raised when a PV or PVC cannot be deleted because it is Bound or mounted by an active pod."""
+
+
+def format_k8s_storage_quantity(size_gib: float) -> str:
+    """Format a storage size in GiB as a clean Kubernetes resource quantity string."""
+    if abs(size_gib - round(size_gib)) < 1e-6:
+        return f"{int(round(size_gib))}Gi"
+    return f"{math.ceil(size_gib * 1024)}Mi"
+
+
+def build_pvc_pod_map(pods_items: list[Any]) -> dict[tuple[str, str], list[str]]:
+    """Map (namespace, pvc_name) to sorted active pod names mounting that PVC."""
+    mapping: dict[tuple[str, str], set[str]] = {}
+    for pod in pods_items or []:
+        meta = getattr(pod, "metadata", None)
+        spec = getattr(pod, "spec", None)
+        status = getattr(pod, "status", None)
+        if not meta or not spec:
+            continue
+        phase = getattr(status, "phase", None) if status else None
+        if phase in ("Succeeded", "Failed"):
+            continue
+        namespace = getattr(meta, "namespace", None)
+        pod_name = getattr(meta, "name", None)
+        if not namespace or not pod_name:
+            continue
+        for volume in getattr(spec, "volumes", None) or []:
+            pvc_ref = getattr(volume, "persistent_volume_claim", None)
+            claim_name = getattr(pvc_ref, "claim_name", None) if pvc_ref else None
+            if claim_name:
+                mapping.setdefault((namespace, claim_name), set()).add(pod_name)
+    return {key: sorted(names) for key, names in mapping.items()}
+
+
+def build_pvc_node_map(pods_items: list[Any]) -> dict[tuple[str, str], str]:
+    """Map (namespace, pvc_name) to the scheduled node name of an active pod mounting it."""
+    candidates: dict[tuple[str, str], list[tuple[str, str]]] = {}
+    for pod in pods_items or []:
+        meta = getattr(pod, "metadata", None)
+        spec = getattr(pod, "spec", None)
+        status = getattr(pod, "status", None)
+        if not meta or not spec:
+            continue
+        phase = getattr(status, "phase", None) if status else None
+        if phase in ("Succeeded", "Failed"):
+            continue
+        namespace = getattr(meta, "namespace", None)
+        pod_name = getattr(meta, "name", None)
+        node_name = getattr(spec, "node_name", None)
+        if not namespace or not pod_name or not node_name:
+            continue
+        for volume in getattr(spec, "volumes", None) or []:
+            pvc_ref = getattr(volume, "persistent_volume_claim", None)
+            claim_name = getattr(pvc_ref, "claim_name", None) if pvc_ref else None
+            if claim_name:
+                candidates.setdefault((namespace, claim_name), []).append((pod_name, node_name))
+    return {
+        key: sorted(entries, key=lambda item: item[0])[0][1]
+        for key, entries in candidates.items()
+    }
 
 
 def build_pvs_details(
     pvs_items: list[Any],
     volume_stats: dict[tuple[str, str], dict[str, float]] | None = None,
+    pvc_pods: dict[tuple[str, str], list[str]] | None = None,
+    storage_classes: dict[str, bool] | None = None,
+    pvc_nodes: dict[tuple[str, str], str] | None = None,
 ) -> list[dict[str, Any]]:
     """Build normalized PersistentVolume inventory and disk utilization entries."""
     stats_lookup = volume_stats or {}
+    pods_lookup = pvc_pods or {}
+    nodes_lookup = pvc_nodes or {}
+    sc_lookup = storage_classes or {}
     bytes_per_gib = float(1024**3)
     details: list[dict[str, Any]] = []
 
@@ -447,12 +530,15 @@ def build_pvs_details(
         claim_namespace = getattr(claim_ref, "namespace", None) if claim_ref else None
         claim_name = getattr(claim_ref, "name", None) if claim_ref else None
         created_at = getattr(meta, "creation_timestamp", None)
+        storage_class = getattr(spec, "storage_class_name", None)
 
         used_gib: float | None = None
         available_gib: float | None = None
         utilization_pct: float | None = None
+        attached_pods: list[str] = []
 
         if claim_namespace and claim_name:
+            attached_pods = list(pods_lookup.get((claim_namespace, claim_name), []))
             stat = stats_lookup.get((claim_namespace, claim_name))
             if stat and "used_bytes" in stat:
                 used_bytes = stat["used_bytes"]
@@ -469,17 +555,124 @@ def build_pvs_details(
         details.append(
             {
                 "name": meta.name,
-                "storage_class": getattr(spec, "storage_class_name", None),
+                "storage_class": storage_class,
                 "capacity_gib": round(capacity_gib, 4),
                 "status": getattr(status, "phase", None) or "Unknown",
                 "reclaim_policy": getattr(spec, "persistent_volume_reclaim_policy", None),
                 "access_modes": list(getattr(spec, "access_modes", None) or []),
                 "claim_namespace": claim_namespace,
                 "claim_name": claim_name,
-                "node_name": _extract_pv_node_name(pv),
+                "node_name": _extract_pv_node_name(pv)
+                or (
+                    nodes_lookup.get((claim_namespace, claim_name))
+                    if claim_namespace and claim_name
+                    else None
+                ),
                 "used_gib": used_gib,
                 "available_gib": available_gib,
                 "utilization_pct": utilization_pct,
+                "attached_pods": attached_pods,
+                "is_attached": bool(attached_pods),
+                "allow_volume_expansion": bool(sc_lookup.get(storage_class, False))
+                if storage_class
+                else False,
+                "creation_timestamp": created_at.isoformat() if created_at else None,
+            }
+        )
+
+    return details
+
+
+def build_pvcs_details(
+    pvcs_items: list[Any],
+    pvs_items: list[Any] | None = None,
+    volume_stats: dict[tuple[str, str], dict[str, float]] | None = None,
+    pvc_pods: dict[tuple[str, str], list[str]] | None = None,
+    storage_classes: dict[str, bool] | None = None,
+) -> list[dict[str, Any]]:
+    """Build normalized PersistentVolumeClaim inventory with PV reclaim policy and usage."""
+    stats_lookup = volume_stats or {}
+    pods_lookup = pvc_pods or {}
+    sc_lookup = storage_classes or {}
+    bytes_per_gib = float(1024**3)
+
+    pv_by_name: dict[str, Any] = {}
+    for pv in pvs_items or []:
+        pv_meta = getattr(pv, "metadata", None)
+        if pv_meta and getattr(pv_meta, "name", None):
+            pv_by_name[pv_meta.name] = pv
+
+    details: list[dict[str, Any]] = []
+    for pvc in pvcs_items or []:
+        meta = getattr(pvc, "metadata", None)
+        spec = getattr(pvc, "spec", None)
+        status = getattr(pvc, "status", None)
+        if not meta or not spec:
+            continue
+
+        namespace = getattr(meta, "namespace", None)
+        name = getattr(meta, "name", None)
+        if not namespace or not name:
+            continue
+
+        storage_class = getattr(spec, "storage_class_name", None)
+        volume_name = getattr(spec, "volume_name", None)
+        bound_pv = pv_by_name.get(volume_name) if volume_name else None
+        bound_pv_spec = getattr(bound_pv, "spec", None) if bound_pv else None
+        reclaim_policy = (
+            getattr(bound_pv_spec, "persistent_volume_reclaim_policy", None)
+            if bound_pv_spec
+            else None
+        )
+
+        status_cap = (getattr(status, "capacity", None) or {}) if status else {}
+        spec_resources = getattr(spec, "resources", None)
+        spec_requests = (getattr(spec_resources, "requests", None) or {}) if spec_resources else {}
+        pv_cap = (getattr(bound_pv_spec, "capacity", None) or {}) if bound_pv_spec else {}
+        raw_storage = (
+            status_cap.get("storage")
+            or spec_requests.get("storage")
+            or pv_cap.get("storage")
+        )
+        capacity_gib = parse_k8s_bytes_to_gib(raw_storage)
+
+        used_gib: float | None = None
+        available_gib: float | None = None
+        utilization_pct: float | None = None
+        stat = stats_lookup.get((namespace, name))
+        if stat and "used_bytes" in stat:
+            used_bytes = stat["used_bytes"]
+            cap_bytes = stat.get("capacity_bytes") or (capacity_gib * bytes_per_gib)
+            avail_bytes = stat.get("available_bytes")
+            used_gib = round(used_bytes / bytes_per_gib, 4)
+            if avail_bytes is not None:
+                available_gib = round(avail_bytes / bytes_per_gib, 4)
+            elif cap_bytes > 0:
+                available_gib = round(max(0.0, cap_bytes - used_bytes) / bytes_per_gib, 4)
+            if cap_bytes > 0:
+                utilization_pct = round(min(100.0, (used_bytes / cap_bytes) * 100.0), 2)
+
+        attached_pods = list(pods_lookup.get((namespace, name), []))
+        created_at = getattr(meta, "creation_timestamp", None)
+
+        details.append(
+            {
+                "name": name,
+                "namespace": namespace,
+                "status": (getattr(status, "phase", None) if status else None) or "Unknown",
+                "volume_name": volume_name,
+                "storage_class": storage_class,
+                "reclaim_policy": reclaim_policy,
+                "access_modes": list(getattr(spec, "access_modes", None) or []),
+                "capacity_gib": round(capacity_gib, 4),
+                "used_gib": used_gib,
+                "available_gib": available_gib,
+                "utilization_pct": utilization_pct,
+                "attached_pods": attached_pods,
+                "is_attached": bool(attached_pods),
+                "allow_volume_expansion": bool(sc_lookup.get(storage_class, False))
+                if storage_class
+                else False,
                 "creation_timestamp": created_at.isoformat() if created_at else None,
             }
         )
@@ -730,12 +923,48 @@ class K8sClusterService(Service[K8sCluster]):
                 except Exception as e:
                     logger.warning(f"Failed to list persistent volumes: {e}")
 
+                pvcs_items = []
+                try:
+                    pvcs_res = core_v1.list_persistent_volume_claim_for_all_namespaces()
+                    pvcs_items = getattr(pvcs_res, "items", None) or []
+                except Exception as e:
+                    logger.warning(f"Failed to list persistent volume claims: {e}")
+
+                storage_classes: dict[str, bool] = {}
+                try:
+                    storage_v1 = client.StorageV1Api(k8s_client)
+                    sc_res = storage_v1.list_storage_class()
+                    for sc in getattr(sc_res, "items", None) or []:
+                        sc_meta = getattr(sc, "metadata", None)
+                        sc_name = getattr(sc_meta, "name", None) if sc_meta else None
+                        if sc_name:
+                            storage_classes[sc_name] = bool(
+                                getattr(sc, "allow_volume_expansion", False)
+                            )
+                except Exception as e:
+                    logger.warning(f"Failed to list storage classes: {e}")
+
+                pvc_pods = build_pvc_pod_map(all_pods_items)
+                pvc_nodes = build_pvc_node_map(all_pods_items)
                 volume_stats = (
                     query_prometheus_volume_stats(core_v1, k8s_client)
-                    if pvs_items
+                    if (pvs_items or pvcs_items)
                     else {}
                 )
-                pvs_details = build_pvs_details(pvs_items, volume_stats=volume_stats)
+                pvs_details = build_pvs_details(
+                    pvs_items,
+                    volume_stats=volume_stats,
+                    pvc_pods=pvc_pods,
+                    storage_classes=storage_classes,
+                    pvc_nodes=pvc_nodes,
+                )
+                pvcs_details = build_pvcs_details(
+                    pvcs_items,
+                    pvs_items=pvs_items,
+                    volume_stats=volume_stats,
+                    pvc_pods=pvc_pods,
+                    storage_classes=storage_classes,
+                )
 
                 def _pod_readiness(pods_items) -> tuple[str, str]:
                     if not pods_items:
@@ -1308,6 +1537,7 @@ class K8sClusterService(Service[K8sCluster]):
                     "nodes_status": nodes_status,
                     "nodes_details": nodes_details,
                     "pvs_details": pvs_details,
+                    "pvcs_details": pvcs_details,
                     "cpu_total": cpu_total,
                     "cpu_allocated": cpu_allocated,
                     "ram_total": ram_total,
@@ -1356,6 +1586,7 @@ class K8sClusterService(Service[K8sCluster]):
             status_model.nodes_status = info["nodes_status"]
             status_model.nodes_details = info["nodes_details"]
             status_model.pvs_details = info["pvs_details"]
+            status_model.pvcs_details = info["pvcs_details"]
             status_model.cpu_total = info["cpu_total"]
             status_model.cpu_allocated = info["cpu_allocated"]
             status_model.ram_total = info["ram_total"]
@@ -1407,8 +1638,8 @@ class K8sClusterService(Service[K8sCluster]):
         await self.session.flush()
 
     @classmethod
-    def _get_core_v1_client(cls, model: K8sCluster) -> client.CoreV1Api:
-        """Build a synchronous Kubernetes CoreV1Api client for the given cluster."""
+    def _get_k8s_api_client(cls, model: K8sCluster) -> client.ApiClient:
+        """Build a synchronous Kubernetes ApiClient for the given cluster."""
         conf = client.Configuration()
         if model.type == K8sClusterType.IN_CLUSTER:
             config.load_incluster_config(client_configuration=conf)
@@ -1420,7 +1651,212 @@ class K8sClusterService(Service[K8sCluster]):
                 kf.flush()
                 config.load_kube_config(config_file=kf.name, client_configuration=conf)
         conf.request_timeout = 10
-        return client.CoreV1Api(client.ApiClient(conf))
+        return client.ApiClient(conf)
+
+    @classmethod
+    def _get_core_v1_client(cls, model: K8sCluster) -> client.CoreV1Api:
+        """Build a synchronous Kubernetes CoreV1Api client for the given cluster."""
+        return client.CoreV1Api(cls._get_k8s_api_client(model))
+
+    @classmethod
+    def _get_storage_v1_client(cls, model: K8sCluster) -> client.StorageV1Api:
+        """Build a synchronous Kubernetes StorageV1Api client for the given cluster."""
+        return client.StorageV1Api(cls._get_k8s_api_client(model))
+
+    @staticmethod
+    def _resize_pvc_sync(
+        core_v1: client.CoreV1Api,
+        storage_v1: client.StorageV1Api,
+        namespace: str,
+        pvc_name: str,
+        new_size_gib: float,
+        pv_name: str | None = None,
+    ) -> dict[str, Any]:
+        """Validate StorageClass expansion and increase-only size, then patch the PVC."""
+        pvc = core_v1.read_namespaced_persistent_volume_claim(
+            name=pvc_name,
+            namespace=namespace,
+        )
+        pvc_status = getattr(pvc, "status", None)
+        pvc_phase = getattr(pvc_status, "phase", None) if pvc_status else None
+        if pvc_phase != "Bound":
+            raise ValueError(
+                f"PersistentVolumeClaim '{namespace}/{pvc_name}' must be Bound to resize (current phase: {pvc_phase or 'Unknown'})."
+            )
+
+        pvc_spec = getattr(pvc, "spec", None)
+        storage_class_name = getattr(pvc_spec, "storage_class_name", None) if pvc_spec else None
+        if not storage_class_name:
+            raise ValueError(
+                f"PersistentVolumeClaim '{namespace}/{pvc_name}' has no StorageClass and cannot be expanded."
+            )
+
+        sc = storage_v1.read_storage_class(name=storage_class_name)
+        if not bool(getattr(sc, "allow_volume_expansion", False)):
+            raise ValueError(
+                f"StorageClass '{storage_class_name}' does not allow volume expansion."
+            )
+
+        status_cap = (getattr(pvc_status, "capacity", None) or {}) if pvc_status else {}
+        spec_resources = getattr(pvc_spec, "resources", None) if pvc_spec else None
+        spec_requests = (getattr(spec_resources, "requests", None) or {}) if spec_resources else {}
+        current_raw = status_cap.get("storage") or spec_requests.get("storage")
+        current_gib = parse_k8s_bytes_to_gib(current_raw)
+        if new_size_gib <= current_gib:
+            raise ValueError(
+                f"New size ({new_size_gib:.2f} GiB) must be greater than current size ({current_gib:.2f} GiB)."
+            )
+
+        requested_quantity = format_k8s_storage_quantity(new_size_gib)
+        core_v1.patch_namespaced_persistent_volume_claim(
+            name=pvc_name,
+            namespace=namespace,
+            body={"spec": {"resources": {"requests": {"storage": requested_quantity}}}},
+        )
+
+        return {
+            "status": "success",
+            "pv_name": pv_name or (getattr(pvc_spec, "volume_name", None) if pvc_spec else None),
+            "pvc_namespace": namespace,
+            "pvc_name": pvc_name,
+            "previous_size_gib": round(current_gib, 4),
+            "requested_size_gib": round(new_size_gib, 4),
+            "requested_quantity": requested_quantity,
+        }
+
+    async def delete_volume(self, model: K8sCluster, pv_name: str) -> dict[str, Any]:
+        """Delete a non-Bound, unattached PersistentVolume from the Kubernetes cluster."""
+
+        def _delete() -> dict[str, Any]:
+            core_v1 = self._get_core_v1_client(model)
+            pv = core_v1.read_persistent_volume(name=pv_name)
+            pv_status = getattr(pv, "status", None)
+            phase = getattr(pv_status, "phase", None) if pv_status else None
+            if phase == "Bound":
+                raise VolumeInUseError(
+                    f"Cannot delete Bound PersistentVolume '{pv_name}'. Delete its PersistentVolumeClaim first."
+                )
+
+            pv_spec = getattr(pv, "spec", None)
+            claim_ref = getattr(pv_spec, "claim_ref", None) if pv_spec else None
+            claim_ns = getattr(claim_ref, "namespace", None) if claim_ref else None
+            claim_name = getattr(claim_ref, "name", None) if claim_ref else None
+            if claim_ns and claim_name:
+                pods_res = core_v1.list_namespaced_pod(namespace=claim_ns)
+                pods_map = build_pvc_pod_map(getattr(pods_res, "items", None) or [])
+                attached_pods = pods_map.get((claim_ns, claim_name), [])
+                if attached_pods:
+                    raise VolumeInUseError(
+                        f"Cannot delete PersistentVolume '{pv_name}' because it is still referenced by active pod(s): {', '.join(attached_pods)}."
+                    )
+
+            reclaim_policy = (
+                getattr(pv_spec, "persistent_volume_reclaim_policy", None) if pv_spec else None
+            )
+            core_v1.delete_persistent_volume(name=pv_name)
+            return {
+                "status": "success",
+                "deleted_pv": pv_name,
+                "reclaim_policy": reclaim_policy,
+            }
+
+        return await asyncio.to_thread(_delete)
+
+    async def delete_pvc(
+        self, model: K8sCluster, namespace: str, pvc_name: str
+    ) -> dict[str, Any]:
+        """Delete an unattached PersistentVolumeClaim from the Kubernetes cluster."""
+
+        def _delete() -> dict[str, Any]:
+            core_v1 = self._get_core_v1_client(model)
+            pvc = core_v1.read_namespaced_persistent_volume_claim(
+                name=pvc_name,
+                namespace=namespace,
+            )
+            pods_res = core_v1.list_namespaced_pod(namespace=namespace)
+            pods_map = build_pvc_pod_map(getattr(pods_res, "items", None) or [])
+            attached_pods = pods_map.get((namespace, pvc_name), [])
+            if attached_pods:
+                raise VolumeInUseError(
+                    f"Cannot delete PersistentVolumeClaim '{namespace}/{pvc_name}' because it is mounted by active pod(s): {', '.join(attached_pods)}."
+                )
+
+            pvc_spec = getattr(pvc, "spec", None)
+            volume_name = getattr(pvc_spec, "volume_name", None) if pvc_spec else None
+            reclaim_policy = None
+            if volume_name:
+                try:
+                    pv = core_v1.read_persistent_volume(name=volume_name)
+                    pv_spec = getattr(pv, "spec", None)
+                    reclaim_policy = (
+                        getattr(pv_spec, "persistent_volume_reclaim_policy", None)
+                        if pv_spec
+                        else None
+                    )
+                except ApiException as exc:
+                    if exc.status != 404:
+                        raise
+
+            core_v1.delete_namespaced_persistent_volume_claim(
+                name=pvc_name,
+                namespace=namespace,
+            )
+            return {
+                "status": "success",
+                "deleted_pvc": f"{namespace}/{pvc_name}",
+                "volume_name": volume_name,
+                "reclaim_policy": reclaim_policy,
+            }
+
+        return await asyncio.to_thread(_delete)
+
+    async def resize_volume(
+        self, model: K8sCluster, pv_name: str, new_size_gib: float
+    ) -> dict[str, Any]:
+        """Resize (increase only) a Bound PersistentVolume via its PersistentVolumeClaim."""
+
+        def _resize() -> dict[str, Any]:
+            core_v1 = self._get_core_v1_client(model)
+            storage_v1 = self._get_storage_v1_client(model)
+            pv = core_v1.read_persistent_volume(name=pv_name)
+            pv_status = getattr(pv, "status", None)
+            phase = getattr(pv_status, "phase", None) if pv_status else None
+            pv_spec = getattr(pv, "spec", None)
+            claim_ref = getattr(pv_spec, "claim_ref", None) if pv_spec else None
+            claim_ns = getattr(claim_ref, "namespace", None) if claim_ref else None
+            claim_name = getattr(claim_ref, "name", None) if claim_ref else None
+            if phase != "Bound" or not claim_ns or not claim_name:
+                raise ValueError(
+                    f"PersistentVolume '{pv_name}' must be Bound to a PersistentVolumeClaim to resize."
+                )
+            return self._resize_pvc_sync(
+                core_v1=core_v1,
+                storage_v1=storage_v1,
+                namespace=claim_ns,
+                pvc_name=claim_name,
+                new_size_gib=new_size_gib,
+                pv_name=pv_name,
+            )
+
+        return await asyncio.to_thread(_resize)
+
+    async def resize_pvc(
+        self, model: K8sCluster, namespace: str, pvc_name: str, new_size_gib: float
+    ) -> dict[str, Any]:
+        """Resize (increase only) a Bound PersistentVolumeClaim."""
+
+        def _resize() -> dict[str, Any]:
+            core_v1 = self._get_core_v1_client(model)
+            storage_v1 = self._get_storage_v1_client(model)
+            return self._resize_pvc_sync(
+                core_v1=core_v1,
+                storage_v1=storage_v1,
+                namespace=namespace,
+                pvc_name=pvc_name,
+                new_size_gib=new_size_gib,
+            )
+
+        return await asyncio.to_thread(_resize)
 
     @staticmethod
     def _build_gpu_label_patch(gpu_vendor: str | None) -> dict[str, str | None]:

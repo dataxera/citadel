@@ -379,6 +379,36 @@ export const useK8sClusters = () => {
         return response.data;
     }, []);
 
+    const deleteClusterVolume = useCallback(async (id, pvName) => {
+        const response = await apiClient.delete(
+            `/k8s_clusters/${id}/_volumes/${encodeURIComponent(pvName)}`
+        );
+        return response.data;
+    }, []);
+
+    const resizeClusterVolume = useCallback(async (id, pvName, payload) => {
+        const response = await apiClient.put(
+            `/k8s_clusters/${id}/_volumes/${encodeURIComponent(pvName)}/resize`,
+            payload
+        );
+        return response.data;
+    }, []);
+
+    const deleteClusterPvc = useCallback(async (id, namespace, pvcName) => {
+        const response = await apiClient.delete(
+            `/k8s_clusters/${id}/_pvcs/${encodeURIComponent(namespace)}/${encodeURIComponent(pvcName)}`
+        );
+        return response.data;
+    }, []);
+
+    const resizeClusterPvc = useCallback(async (id, namespace, pvcName, payload) => {
+        const response = await apiClient.put(
+            `/k8s_clusters/${id}/_pvcs/${encodeURIComponent(namespace)}/${encodeURIComponent(pvcName)}/resize`,
+            payload
+        );
+        return response.data;
+    }, []);
+
     useEffect(() => {
         fetchClusters();
     }, [fetchClusters]);
@@ -387,7 +417,8 @@ export const useK8sClusters = () => {
         clusters, loading, error,
         fetchClusters, createCluster, updateCluster, deleteCluster,
         getClusterState, refreshClusterState, fetchActions, executeAction,
-        updateNodeLabels, getClusterTopology, updateClusterTopology
+        updateNodeLabels, getClusterTopology, updateClusterTopology,
+        deleteClusterVolume, resizeClusterVolume, deleteClusterPvc, resizeClusterPvc
     };
 };
 

@@ -7,9 +7,9 @@ from fastapi import Depends, HTTPException
 from kubernetes.client.rest import ApiException
 from pydantic import BaseModel, Field
 from citadel.fw.permission import require
-from .service import K8sClusterService, _UNSET
+from .service import K8sClusterService, VolumeInUseError, _UNSET
 from .state import K8sClusterState
-from .permission import ConfigureNodes, Refresh, View
+from .permission import ConfigureNodes, Delete, Refresh, Update, View
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +42,107 @@ async def refresh_status_view(
     model = await svc.get(id)
     await svc.poll_status(model)
     return {"status": "success"}
+
+
+class VolumeResizeRequest(BaseModel):
+    """Payload for increasing a Bound PersistentVolumeClaim's storage size."""
+
+    new_size_gib: float = Field(..., gt=0)
+
+
+@K8sClusterService.model_view("DELETE", "/_volumes/{pv_name}", dependencies=[require(Delete)])
+async def delete_volume_view(
+    id: int,
+    pv_name: str,
+    svc: K8sClusterService = Depends(K8sClusterService.get_service),
+):
+    """Delete a non-Bound, unattached PersistentVolume from the cluster."""
+    model = await svc.get(id)
+    try:
+        return await svc.delete_volume(model=model, pv_name=pv_name)
+    except VolumeInUseError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except ApiException as e:
+        status = e.status if e.status in (400, 404, 409, 422) else 502
+        raise HTTPException(status_code=status, detail=e.reason or str(e)) from e
+
+
+@K8sClusterService.model_view(
+    "PUT", "/_volumes/{pv_name}/resize", dependencies=[require(Update)]
+)
+async def resize_volume_view(
+    id: int,
+    pv_name: str,
+    payload: VolumeResizeRequest,
+    svc: K8sClusterService = Depends(K8sClusterService.get_service),
+):
+    """Resize (increase only) a Bound PersistentVolume via its claim."""
+    model = await svc.get(id)
+    try:
+        return await svc.resize_volume(
+            model=model,
+            pv_name=pv_name,
+            new_size_gib=payload.new_size_gib,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except ApiException as e:
+        status = e.status if e.status in (400, 404, 409, 422) else 502
+        raise HTTPException(status_code=status, detail=e.reason or str(e)) from e
+
+
+@K8sClusterService.model_view(
+    "DELETE", "/_pvcs/{namespace}/{pvc_name}", dependencies=[require(Delete)]
+)
+async def delete_pvc_view(
+    id: int,
+    namespace: str,
+    pvc_name: str,
+    svc: K8sClusterService = Depends(K8sClusterService.get_service),
+):
+    """Delete an unattached PersistentVolumeClaim from the cluster."""
+    model = await svc.get(id)
+    try:
+        return await svc.delete_pvc(
+            model=model,
+            namespace=namespace,
+            pvc_name=pvc_name,
+        )
+    except VolumeInUseError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except ApiException as e:
+        status = e.status if e.status in (400, 404, 409, 422) else 502
+        raise HTTPException(status_code=status, detail=e.reason or str(e)) from e
+
+
+@K8sClusterService.model_view(
+    "PUT", "/_pvcs/{namespace}/{pvc_name}/resize", dependencies=[require(Update)]
+)
+async def resize_pvc_view(
+    id: int,
+    namespace: str,
+    pvc_name: str,
+    payload: VolumeResizeRequest,
+    svc: K8sClusterService = Depends(K8sClusterService.get_service),
+):
+    """Resize (increase only) a Bound PersistentVolumeClaim."""
+    model = await svc.get(id)
+    try:
+        return await svc.resize_pvc(
+            model=model,
+            namespace=namespace,
+            pvc_name=pvc_name,
+            new_size_gib=payload.new_size_gib,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except ApiException as e:
+        status = e.status if e.status in (400, 404, 409, 422) else 502
+        raise HTTPException(status_code=status, detail=e.reason or str(e)) from e
 
 
 @K8sClusterService.model_view(

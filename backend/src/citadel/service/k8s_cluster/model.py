@@ -97,6 +97,10 @@ class K8sClusterStatus(Base, table=True):
         default_factory=list,
         sa_column=Column(JSONType(), nullable=False, server_default=text("'[]'")),
     )
+    pvcs_details: list[dict[str, Any]] = Field(
+        default_factory=list,
+        sa_column=Column(JSONType(), nullable=False, server_default=text("'[]'")),
+    )
     node_ips: list[str] = Field(default_factory=list, sa_type=JSONType())
 
     cpu_total: float = Field(default=0.0)
