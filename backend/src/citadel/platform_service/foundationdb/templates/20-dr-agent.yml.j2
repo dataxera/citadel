@@ -1,0 +1,79 @@
+# SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
+# SPDX-License-Identifier: AGPLv3+
+
+{% if is_replica and dr_source_connection_string %}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ name }}-dr-agent
+  namespace: {{ namespace }}
+  labels:
+    manager: citadel
+    app.kubernetes.io/instance: {{ name }}
+    citadel.dataxera.com/fdb-dr-agent: {{ name }}
+spec:
+  replicas: {{ dr_agent_count or 2 }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ name }}
+      citadel.dataxera.com/fdb-dr-agent: {{ name }}
+  template:
+    metadata:
+      labels:
+        manager: citadel
+        app.kubernetes.io/instance: {{ name }}
+        citadel.dataxera.com/fdb-dr-agent: {{ name }}
+    spec:
+      containers:
+        - name: dr-agent
+          image: "{{ image }}:{{ image_tag }}"
+          env:
+            - name: DR_TAG
+              value: "{{ dr_tag or 'default' }}"
+            - name: FDB_SOURCE_CLUSTER_FILE
+              value: /var/fdb-source/cluster-file
+            - name: FDB_DEST_CLUSTER_FILE
+              value: /var/fdb-dest/cluster-file
+          command:
+            - /bin/sh
+            - -ec
+          args:
+            - |
+              until [ -s "$FDB_SOURCE_CLUSTER_FILE" ] && [ -s "$FDB_DEST_CLUSTER_FILE" ]; do
+                echo "Waiting for source and destination cluster files..."
+                sleep 5
+              done
+              until fdbcli -C "$FDB_SOURCE_CLUSTER_FILE" --exec "status minimal" >/dev/null 2>&1 && fdbcli -C "$FDB_DEST_CLUSTER_FILE" --exec "status minimal" >/dev/null 2>&1; do
+                echo "Waiting for source and destination FoundationDB clusters to become reachable..."
+                sleep 5
+              done
+              STATUS_OUT=$(fdbdr status -s "$FDB_SOURCE_CLUSTER_FILE" -d "$FDB_DEST_CLUSTER_FILE" -t "$DR_TAG" 2>&1 || true)
+              if ! echo "$STATUS_OUT" | grep -qiE "is running|is paused|is complete|is a complete copy|differential copy"; then
+                echo "Starting FoundationDB DR stream for tag $DR_TAG..."
+                fdbdr start -s "$FDB_SOURCE_CLUSTER_FILE" -d "$FDB_DEST_CLUSTER_FILE" -t "$DR_TAG" || true
+              fi
+              exec dr_agent -s "$FDB_SOURCE_CLUSTER_FILE" -d "$FDB_DEST_CLUSTER_FILE"
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "1Gi"
+          securityContext:
+            runAsUser: 0
+          volumeMounts:
+            - name: fdb-source
+              mountPath: /var/fdb-source
+              readOnly: true
+            - name: fdb-dest
+              mountPath: /var/fdb-dest
+              readOnly: true
+      volumes:
+        - name: fdb-source
+          secret:
+            secretName: {{ name }}-dr-source-cluster
+        - name: fdb-dest
+          configMap:
+            name: {{ name }}-config
+{% endif %}

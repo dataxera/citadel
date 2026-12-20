@@ -1273,6 +1273,29 @@ export const useFoundationDB = () => {
         return response.data?.data || response.data;
     }, [fetchPlatforms]);
 
+    const createReplica = useCallback(async (id, payload) => {
+        const response = await apiClient.post(`/platform/foundationdb/${id}/_create-replica`, payload);
+        await fetchPlatforms();
+        return response.data?.data;
+    }, [fetchPlatforms]);
+
+    const promoteCluster = useCallback(async (id) => {
+        const response = await apiClient.post(`/platform/foundationdb/${id}/_promote`);
+        await fetchPlatforms();
+        return response.data;
+    }, [fetchPlatforms]);
+
+    const resumeDrWorkflow = useCallback(async (id) => {
+        const response = await apiClient.post(`/platform/foundationdb/${id}/_dr-resume`);
+        await fetchPlatforms();
+        return response.data;
+    }, [fetchPlatforms]);
+
+    const getReplicationStatus = useCallback(async (id) => {
+        const response = await apiClient.get(`/platform/foundationdb/${id}/_replication-status`);
+        return response.data?.data;
+    }, []);
+
     useEffect(() => {
         fetchPlatforms();
     }, [fetchPlatforms]);
@@ -1295,6 +1318,10 @@ export const useFoundationDB = () => {
         updateBackupState,
         deleteBackup,
         restoreFromBackup,
+        createReplica,
+        promoteCluster,
+        resumeDrWorkflow,
+        getReplicationStatus,
     };
 };
 

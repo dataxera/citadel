@@ -25,3 +25,7 @@ Always use `./stop.sh` and `./start.sh` in the project root to stop and start th
 ## Always Use `S3LocationWidget` for S3 Storage + Bucket/Path Inputs (2026-12-10)
 
 Whenever a frontend form or wizard step (including custom forms and Quickstart Blueprint Wizard steps outside `DynamicForm`) needs an S3 storage connection plus an S3 bucket/path URI (`s3://bucket/prefix`), always use `S3LocationWidget` (`frontend/src/components/form_widgets/S3LocationWidget.jsx`) instead of a plain text input. It provides S3 storage selection, live bucket dropdowns, and directory prefix autocomplete.
+
+## FoundationDB Operator: Do Not Put `foundationdb.org/fdb-cluster-name` on Non-Operator Pods (2026-12-20)
+
+`fdb-kubernetes-operator` selects cluster member pods via `foundationdb.org/fdb-cluster-name=<cluster-name>` and expects every matching pod to carry a valid `foundationdb.org/fdb-process-group-id` label. Putting `foundationdb.org/fdb-cluster-name` on auxiliary pods (such as `dr-agent` Deployments or backup Jobs) creates a phantom process group with an empty `processGroupID` and crashes `controllers.addProcessGroups` with `could not parse process group ID `, preventing cluster initialization (`ProcessGroups: 0/N`). Use `app.kubernetes.io/instance` and Citadel-specific labels (e.g. `citadel.dataxera.com/fdb-dr-agent`) instead, and add those to `overview_spec().pod_label_selectors`.

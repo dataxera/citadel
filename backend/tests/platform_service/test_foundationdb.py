@@ -20,6 +20,11 @@ from citadel.platform_service.foundationdb import (
     FoundationDBPoller,
     router as foundationdb_router,
 )
+from citadel.platform_service.foundationdb.actions import FoundationDBPromoteAction
+from citadel.platform_service.foundationdb.service import (
+    _parse_fdbdr_status,
+    _rewrite_connection_string_for_cross_cluster,
+)
 from citadel.platform_service.foundationdb.state import FoundationDBState
 
 
@@ -807,3 +812,424 @@ async def test_foundationdb_backup_lifecycle_and_restore_methods(
     assert created.restore_backup_name == "fdb/fdb-prod-continuous"
     assert created.enable_backup is False
     svc.deploy.assert_awaited_once_with(created)
+
+
+def test_foundationdb_dr_model_validation():
+    """Test FoundationDB DR replica validation rules and security allow-lists."""
+    # Valid replica linked to source cluster
+    replica = FoundationDBPlatform.model_validate(
+        {
+            "name": "fdb-dr",
+            "title": "FDB DR",
+            "project_id": 2,
+            "is_replica": True,
+            "replica_source_id": 1,
+            "dr_tag": "site-b_01",
+            "dr_agent_count": 3,
+        }
+    )
+    assert replica.is_replica is True
+    assert replica.dr_tag == "site-b_01"
+    assert replica.dr_agent_count == 3
+
+    # Valid replica with explicit connection string override
+    conn_replica = FoundationDBPlatform.model_validate(
+        {
+            "name": "fdb-dr-ext",
+            "title": "FDB DR Ext",
+            "project_id": 2,
+            "is_replica": True,
+            "replica_source_connection_string": "fdb:abc123@10.0.1.10:4500,10.0.1.11:4500",
+        }
+    )
+    assert conn_replica.replica_source_connection_string == "fdb:abc123@10.0.1.10:4500,10.0.1.11:4500"
+
+    # Negative: replica without source id or connection string
+    with pytest.raises(ValidationError, match="replica_source_id"):
+        FoundationDBPlatform.model_validate(
+            {"name": "fdb-bad", "title": "Bad", "project_id": 2, "is_replica": True}
+        )
+
+    # Negative: self-replication
+    with pytest.raises(ValidationError, match="cannot replicate from itself"):
+        FoundationDBPlatform.model_validate(
+            {
+                "id": 7,
+                "name": "fdb-self",
+                "title": "Self",
+                "project_id": 1,
+                "is_replica": True,
+                "replica_source_id": 7,
+            }
+        )
+
+    # Negative: continuous backups enabled on replica
+    with pytest.raises(ValidationError, match="Continuous backups must be disabled"):
+        FoundationDBPlatform.model_validate(
+            {
+                "name": "fdb-bkp-rep",
+                "title": "Bad",
+                "project_id": 1,
+                "is_replica": True,
+                "replica_source_id": 1,
+                "enable_backup": True,
+            }
+        )
+
+    # Negative: dr_tag shell injection characters
+    with pytest.raises(ValidationError, match="dr_tag"):
+        FoundationDBPlatform.model_validate(
+            {"name": "fdb-bad", "title": "Bad", "project_id": 1, "dr_tag": "tag;rm -rf /"}
+        )
+
+    # Negative: dr_agent_count out of bounds
+    with pytest.raises(ValidationError, match="dr_agent_count"):
+        FoundationDBPlatform.model_validate(
+            {"name": "fdb-bad", "title": "Bad", "project_id": 1, "dr_agent_count": 9}
+        )
+
+    # Negative: connection string with shell injection / newline
+    with pytest.raises(ValidationError, match="replica_source_connection_string"):
+        FoundationDBPlatform.model_validate(
+            {
+                "name": "fdb-bad",
+                "title": "Bad",
+                "project_id": 1,
+                "replica_source_connection_string": "fdb:id@10.0.0.1:4500$(id)",
+            }
+        )
+
+
+def test_foundationdb_dr_fieldset_widgets_and_routes():
+    """Test DR fieldset, widgets, internal fields, and custom DR routes."""
+    fieldset_ids = [fs["id"] for fs in FoundationDBPlatformService.fieldsets()]
+    assert "replication" in fieldset_ids
+
+    widgets = FoundationDBPlatformService.widgets()
+    assert widgets["is_replica"]["type"] == "boolean"
+    assert widgets["is_replica"]["fieldset"] == "replication"
+    assert widgets["replica_source_id"]["type"] == "relationship"
+    assert widgets["replica_source_id"]["endpoint"] == "/api/v1/platform/foundationdb"
+    assert widgets["dr_tag"]["fieldset"] == "replication"
+    assert widgets["dr_agent_count"]["fieldset"] == "replication"
+    assert widgets["replica_source_connection_string"]["fieldset"] == "replication"
+
+    internal = FoundationDBPlatformService.internal_fields()
+    assert "promoted_from_id" in internal
+    assert "is_replica" not in internal
+    assert "replica_source_id" not in internal
+
+    route_paths = {r.path for r in foundationdb_router.routes}
+    assert "/platform/foundationdb/{id}/_create-replica" in route_paths
+    assert "/platform/foundationdb/{id}/_promote" in route_paths
+    assert "/platform/foundationdb/{id}/_dr-resume" in route_paths
+    assert "/platform/foundationdb/{id}/_replication-status" in route_paths
+
+
+@pytest.mark.asyncio
+async def test_foundationdb_dr_templates_replica_vs_primary_and_legacy_nulls(
+    mock_service_dependencies,
+):
+    """Test DR secret/deployment rendering for replicas, omission for primaries, and legacy NULL safety."""
+    request, session = mock_service_dependencies
+    svc = FoundationDBPlatformService(request, session)
+    svc.resolve_image = AsyncMock(
+        side_effect=lambda model, comp, default_img, default_tag, image_key="main": (
+            ("test.reg/foundationdb", "7.1.99")
+            if image_key == "main"
+            else ("test.reg/fdb-sidecar", "7.1.99-1")
+        )
+    )
+    svc.resolve_chart = AsyncMock(
+        return_value=("https://charts.example.com", "foundationdb", "0.1.2")
+    )
+    svc._resolve_namespace = AsyncMock(return_value="ns-dr")
+    svc.project = AsyncMock(return_value=SimpleNamespace(name="dr-proj", title="DR Proj", k8s_cluster_id=2))
+    svc.kubeconfig = AsyncMock(return_value=None)
+
+    # Primary omits DR secret & dr-agent deployment
+    primary = FoundationDBPlatform(id=1, name="fdb-pri", title="Primary", project_id=1)
+    pri_manifest = await svc.render_manifests(primary)
+    assert "fdb-pri-dr-source-cluster" not in pri_manifest
+    assert "fdb-pri-dr-agent" not in pri_manifest
+
+    # Legacy ORM-hydrated row with NULL DR columns renders safely
+    legacy = FoundationDBPlatform.model_construct(
+        **{
+            **primary.model_dump(),
+            "is_replica": None,
+            "dr_tag": None,
+            "dr_agent_count": None,
+            "replica_source_id": None,
+            "replica_source_connection_string": None,
+        }
+    )
+    legacy_manifest = await svc.render_manifests(legacy)
+    assert "kind: Application" in legacy_manifest
+    assert "chart: foundationdb" in legacy_manifest
+    assert "dr-agent" not in legacy_manifest
+
+    # Replica with explicit connection string renders Secret & dr-agent Deployment
+    replica = FoundationDBPlatform(
+        id=2,
+        name="fdb-dr",
+        title="Replica",
+        project_id=2,
+        is_replica=True,
+        replica_source_id=1,
+        dr_tag="dr-west",
+        dr_agent_count=3,
+        replica_source_connection_string="fdb:cluster123@10.244.1.5:4500,10.244.1.6:4500",
+    )
+    rep_manifest = await svc.render_manifests(replica)
+    docs = [d for d in yaml.safe_load_all(rep_manifest) if isinstance(d, dict)]
+    by_kind_name = {(d["kind"], d["metadata"]["name"]): d for d in docs}
+
+    assert ("Secret", "fdb-dr-dr-source-cluster") in by_kind_name
+    secret_doc = by_kind_name[("Secret", "fdb-dr-dr-source-cluster")]
+    assert secret_doc["stringData"]["cluster-file"] == "fdb:cluster123@10.244.1.5:4500,10.244.1.6:4500"
+    assert "foundationdb.org/fdb-cluster-name" not in secret_doc["metadata"]["labels"]
+    assert secret_doc["metadata"]["labels"]["app.kubernetes.io/instance"] == "fdb-dr"
+
+    assert ("Deployment", "fdb-dr-dr-agent") in by_kind_name
+    dep_doc = by_kind_name[("Deployment", "fdb-dr-dr-agent")]
+    assert dep_doc["spec"]["replicas"] == 3
+    assert "foundationdb.org/fdb-cluster-name" not in dep_doc["metadata"]["labels"]
+    assert "foundationdb.org/fdb-cluster-name" not in dep_doc["spec"]["selector"]["matchLabels"]
+    assert "foundationdb.org/fdb-cluster-name" not in dep_doc["spec"]["template"]["metadata"]["labels"]
+    assert dep_doc["metadata"]["labels"]["app.kubernetes.io/instance"] == "fdb-dr"
+    assert dep_doc["metadata"]["labels"]["citadel.dataxera.com/fdb-dr-agent"] == "fdb-dr"
+    assert dep_doc["spec"]["selector"]["matchLabels"]["app.kubernetes.io/instance"] == "fdb-dr"
+    assert dep_doc["spec"]["selector"]["matchLabels"]["citadel.dataxera.com/fdb-dr-agent"] == "fdb-dr"
+    assert dep_doc["spec"]["template"]["metadata"]["labels"]["app.kubernetes.io/instance"] == "fdb-dr"
+    assert dep_doc["spec"]["template"]["metadata"]["labels"]["citadel.dataxera.com/fdb-dr-agent"] == "fdb-dr"
+    container = dep_doc["spec"]["template"]["spec"]["containers"][0]
+    assert container["image"] == "test.reg/foundationdb:7.1.99"
+    env_map = {e["name"]: e["value"] for e in container["env"]}
+    assert env_map["DR_TAG"] == "dr-west"
+    assert env_map["FDB_SOURCE_CLUSTER_FILE"] == "/var/fdb-source/cluster-file"
+    assert "dr-west" not in container["args"][0]  # no direct template injection into shell script
+    assert "is a complete copy" in container["args"][0]
+
+    overview = await svc.overview_spec(replica)
+    assert "citadel.dataxera.com/fdb-dr-agent=fdb-dr" in overview.pod_label_selectors
+
+
+def test_rewrite_connection_string_for_cross_cluster():
+    """Test rewriting cluster-local DNS coordinator names to Pod IPs across Cilium ClusterMesh."""
+    core_v1 = MagicMock()
+    pod1 = SimpleNamespace(
+        metadata=SimpleNamespace(name="fdb-src-log-1"),
+        status=SimpleNamespace(pod_ip="10.244.1.11"),
+    )
+    pod2 = SimpleNamespace(
+        metadata=SimpleNamespace(name="fdb-src-log-2"),
+        status=SimpleNamespace(pod_ip="10.244.1.12"),
+    )
+    core_v1.list_namespaced_pod.return_value = SimpleNamespace(items=[pod1, pod2])
+
+    raw = (
+        "fdb:abc@fdb-src-log-1.fdb-src.ns-a.svc.cluster.local:4500,"
+        "fdb-src-log-2.fdb-src.ns-a.svc.cluster.local:4500,"
+        "10.244.1.99:4500"
+    )
+    rewritten = _rewrite_connection_string_for_cross_cluster(core_v1, "ns-a", raw)
+    assert rewritten == "fdb:abc@10.244.1.11:4500,10.244.1.12:4500,10.244.1.99:4500"
+
+
+def test_parse_fdbdr_status():
+    """Test parsing fdbdr status output for synchronized, catching_up, paused, not_running, and error."""
+    synced = _parse_fdbdr_status(
+        "The DR on tag 'default' is running and is restorable.\nThe DR is 1.25 seconds behind."
+    )
+    assert synced["is_running"] is True
+    assert synced["is_paused"] is False
+    assert synced["restorable"] is True
+    assert synced["lag_seconds"] == pytest.approx(1.25)
+
+    paused = _parse_fdbdr_status("The DR on tag 'default' is paused.")
+    assert paused["is_paused"] is True
+    assert paused["is_running"] is False
+
+    not_running = _parse_fdbdr_status("The DR on tag 'default' is not running.")
+    assert not_running["not_running"] is True
+    assert not_running["is_running"] is False
+
+    errored = _parse_fdbdr_status("ERROR: Could not connect to source database.")
+    assert errored["error"] == "ERROR: Could not connect to source database."
+
+    complete_copy = _parse_fdbdr_status(
+        "The DR on tag `default' is a complete copy of the primary database. Last log version is 20086783453.\n\nThe DR is 0.055858 seconds behind."
+    )
+    assert complete_copy["is_complete"] is True
+    assert complete_copy["is_running"] is True
+    assert complete_copy["restorable"] is True
+    assert complete_copy["lag_seconds"] == pytest.approx(0.055858)
+
+    differential = _parse_fdbdr_status(
+        "The DR on tag `default' is a differential copy of the primary database.\nThe DR is 12.5 seconds behind."
+    )
+    assert differential["is_running"] is True
+    assert differential["is_complete"] is False
+    assert differential["lag_seconds"] == pytest.approx(12.5)
+
+
+@pytest.mark.asyncio
+async def test_foundationdb_poller_preserves_dr_state(mock_service_dependencies):
+    """Test FoundationDBPoller preserves extra_data['dr_state'] across polls."""
+    request, session = mock_service_dependencies
+    svc = FoundationDBPlatformService(request, session)
+    model = FoundationDBPlatform(id=2, name="fdb-dr", title="FDB DR", project_id=1)
+    existing_dr = {"status": "in_progress", "run_id": 55}
+    state = FoundationDBPlatformState(
+        platform_id=2, active=True, status="online", extra_data={"dr_state": existing_dr}
+    )
+
+    svc.kubeconfig = AsyncMock(return_value=None)
+    svc._resolve_namespace = AsyncMock(return_value="ns-a")
+    svc.platform_state = AsyncMock(return_value=state)
+    svc.refresh_state_before_poll_write = AsyncMock(return_value=(state, True))
+
+    mock_custom = MagicMock()
+    mock_custom.get_namespaced_custom_object.side_effect = [
+        {"status": {"sync": {"status": "Synced"}, "health": {"status": "Healthy"}}},
+        {
+            "status": {
+                "health": {"healthy": True},
+                "desiredProcessGroups": 3,
+                "reconciledProcessGroups": 3,
+            }
+        },
+    ]
+
+    with (
+        patch("citadel.platform_service.foundationdb.poller.config.load_incluster_config"),
+        patch("citadel.platform_service.foundationdb.poller.client.ApiClient"),
+        patch("citadel.platform_service.foundationdb.poller.client.CustomObjectsApi", return_value=mock_custom),
+        patch("citadel.platform_service.foundationdb.poller.client.CoreV1Api"),
+    ):
+        poller = FoundationDBPoller(svc, model)
+        await poller.poll()
+
+    assert state.extra_data["dr_state"] == existing_dr
+
+
+@pytest.mark.asyncio
+async def test_foundationdb_dr_service_methods_and_promote_action(mock_service_dependencies):
+    """Test create_replica, promote action availability, trigger_backup guard, start_promote, resume_dr, and replication status."""
+    request, session = mock_service_dependencies
+    request.state = SimpleNamespace(user=SimpleNamespace(email="ops@example.com"))
+    svc = FoundationDBPlatformService(request, session)
+
+    primary = FoundationDBPlatform(
+        id=1,
+        name="fdb-primary",
+        title="FDB Primary",
+        project_id=10,
+        enable_backup=True,
+        backup_destination="s3://backups/fdb",
+        s3_storage_id=3,
+    )
+    svc.create = AsyncMock(side_effect=lambda obj: setattr(obj, "id", 2) or obj)
+    svc.deploy = AsyncMock()
+
+    # create_replica copies topology and disables backups
+    replica = await svc.create_replica(
+        primary,
+        target_name="fdb-dr",
+        target_title="FDB DR",
+        target_project_id=20,
+        dr_tag="dr1",
+        dr_agent_count=2,
+        deploy=True,
+    )
+    assert replica.is_replica is True
+    assert replica.replica_source_id == 1
+    assert replica.enable_backup is False
+    assert replica.dr_tag == "dr1"
+    svc.deploy.assert_awaited_once_with(replica)
+
+    # Negative: cannot create replica from another replica
+    with pytest.raises(ValueError, match="another DR replica"):
+        await svc.create_replica(replica, target_name="fdb-dr-2")
+
+    # Negative: cannot trigger backup on DR replica
+    with pytest.raises(ValueError, match="DR replica"):
+        await svc.trigger_backup(replica)
+
+    # Promote action availability
+    active_state = FoundationDBPlatformState(platform_id=2, active=True, status="online", extra_data={})
+    inactive_state = FoundationDBPlatformState(platform_id=2, active=False, status="offline", extra_data={})
+
+    svc.platform_state = AsyncMock(return_value=active_state)
+    assert await FoundationDBPromoteAction(replica, svc).available() is True
+    assert await FoundationDBPromoteAction(primary, svc).available() is False
+    svc.platform_state = AsyncMock(return_value=inactive_state)
+    assert await FoundationDBPromoteAction(replica, svc).available() is False
+
+    # start_promote creates BackgroundTaskRun and enqueues Celery task
+    svc.platform_state = AsyncMock(return_value=active_state)
+    session.get = AsyncMock(return_value=None)
+    session.commit = AsyncMock()
+    session.refresh = AsyncMock()
+    mock_run = SimpleNamespace(id=101)
+    with (
+        patch("citadel.platform_service.foundationdb.service.create_task_run", new=AsyncMock(return_value=mock_run)),
+        patch("citadel.platform_service.foundationdb.service.celery_app.send_task") as mock_send,
+    ):
+        dr_state = await svc.start_promote(replica)
+    assert dr_state["status"] == "in_progress"
+    assert dr_state["run_id"] == 101
+    mock_send.assert_called_once_with(
+        "citadel.tasks.foundationdb_dr_tasks.execute_foundationdb_dr_task",
+        args=[2],
+    )
+
+    # resume_dr resets failed steps to pending and re-enqueues task
+    active_state.extra_data["dr_state"]["status"] = "error"
+    active_state.extra_data["dr_state"]["steps"][1]["status"] = "failed"
+    with (
+        patch("citadel.platform_service.foundationdb.service.sync_task_run", new=AsyncMock()),
+        patch("citadel.platform_service.foundationdb.service.celery_app.send_task") as mock_send_resume,
+    ):
+        resumed = await svc.resume_dr(replica)
+    assert resumed["status"] == "in_progress"
+    assert resumed["steps"][1]["status"] == "pending"
+    mock_send_resume.assert_called_once()
+
+    # get_replication_status returns normalized synchronized status
+    svc.kubeconfig = AsyncMock(return_value=None)
+    svc._resolve_namespace = AsyncMock(return_value="ns-dr")
+    svc.get = AsyncMock(return_value=primary)
+    svc._is_cross_cluster_pair = AsyncMock(return_value=True)
+    mock_dep = SimpleNamespace(
+        status=SimpleNamespace(ready_replicas=2),
+        spec=SimpleNamespace(replicas=2),
+    )
+    mock_apps = MagicMock()
+    mock_apps.read_namespaced_deployment.return_value = mock_dep
+    with (
+        patch.object(svc, "_build_k8s_client", return_value=MagicMock()),
+        patch("citadel.platform_service.foundationdb.service.client.CustomObjectsApi"),
+        patch("citadel.platform_service.foundationdb.service.client.AppsV1Api", return_value=mock_apps),
+        patch("citadel.platform_service.foundationdb.service.client.CoreV1Api"),
+        patch(
+            "citadel.platform_service.foundationdb.service._inspect_fdb_cluster_cr",
+            side_effect=[
+                {"healthy": True, "reconciled_process_groups": 10, "desired_process_groups": 10},
+                {"healthy": True, "reconciled_process_groups": 10, "desired_process_groups": 10},
+            ],
+        ),
+        patch(
+            "citadel.platform_service.foundationdb.service._exec_in_dr_agent_pod",
+            return_value="The DR on tag 'dr1' is running and is restorable.\nThe DR is 1.5 seconds behind.",
+        ),
+    ):
+        rep_status = await svc.get_replication_status(replica)
+
+    assert rep_status["sync_state"] == "synchronized"
+    assert rep_status["lag_seconds"] == pytest.approx(1.5)
+    assert rep_status["is_cross_cluster"] is True
+    assert rep_status["dr_agents_ready"] == 2
+    assert rep_status["dr_agents_desired"] == 2
+    assert rep_status["source"]["healthy"] is True

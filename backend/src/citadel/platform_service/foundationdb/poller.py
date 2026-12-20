@@ -128,7 +128,10 @@ class FoundationDBPoller:
 
         state.status = status
         state.message = message
-        state.extra_data = extra_data or {}
+        merged_extra = dict(extra_data or {})
+        if isinstance(state.extra_data, dict) and "dr_state" in state.extra_data:
+            merged_extra["dr_state"] = state.extra_data["dr_state"]
+        state.extra_data = merged_extra
         state.namespace = namespace
         state.config_map_name = f"{self.model.name}-config"
         if conn_str:

@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 # SPDX-License-Identifier: AGPLv3+
 
+import re
 from typing import Any, Literal, Optional
 from pydantic import field_validator, model_validator
 from sqlalchemy import String
@@ -87,6 +88,16 @@ class FoundationDBPlatform(PlatformBase, table=True):
     restore_backup_name: Optional[str] = Field(default=None)
     restore_key_ranges: Optional[str] = Field(default=None)
 
+    # Disaster Recovery (DR) replica configuration
+    is_replica: bool = Field(default=False)
+    replica_source_id: Optional[int] = Field(
+        default=None, foreign_key="dxc_foundationdb_platform.id"
+    )
+    dr_tag: str = Field(default="default")
+    dr_agent_count: int = Field(default=2)
+    replica_source_connection_string: Optional[str] = Field(default=None)
+    promoted_from_id: Optional[int] = Field(default=None)
+
     @field_validator("backup_destination", "restore_backup_destination")
     @classmethod
     def validate_backup_destination(cls, v: Optional[str]) -> Optional[str]:
@@ -136,6 +147,48 @@ class FoundationDBPlatform(PlatformBase, table=True):
         if str(v) not in allowed:
             raise ValueError("backup_state must be one of: Running, Paused, Stopped")
         return str(v)
+
+    @field_validator("dr_tag", mode="before")
+    @classmethod
+    def validate_dr_tag(cls, v: Any) -> str:
+        """Validate FoundationDB DR tag against a strict safe character allow-list."""
+        if v is None or (isinstance(v, str) and not v.strip()):
+            return "default"
+        tag = str(v).strip()
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", tag):
+            raise ValueError(
+                "dr_tag must be 1-32 alphanumeric, hyphen, or underscore characters"
+            )
+        return tag
+
+    @field_validator("dr_agent_count", mode="before")
+    @classmethod
+    def validate_dr_agent_count(cls, v: Any) -> int:
+        """Validate dr_agent replica count."""
+        if v is None:
+            return 2
+        val = int(v)
+        if val < 1 or val > 8:
+            raise ValueError("dr_agent_count must be between 1 and 8")
+        return val
+
+    @field_validator("replica_source_connection_string", mode="before")
+    @classmethod
+    def validate_replica_source_connection_string(cls, v: Any) -> Optional[str]:
+        """Validate optional source FoundationDB cluster connection string format."""
+        if v is None:
+            return None
+        stripped = str(v).strip()
+        if not stripped:
+            return None
+        if not re.fullmatch(
+            r"[A-Za-z0-9_]+:[A-Za-z0-9_]+@[A-Za-z0-9._:\[\]-]+(,[A-Za-z0-9._:\[\]-]+)*",
+            stripped,
+        ):
+            raise ValueError(
+                "replica_source_connection_string must be a valid FoundationDB cluster connection string (description:id@host:port,...)"
+            )
+        return stripped
 
     @field_validator(
         "controller_cluster_role",
@@ -192,6 +245,16 @@ class FoundationDBPlatform(PlatformBase, table=True):
                 raise ValueError(f"{label} CPU request cannot be greater than CPU limit")
             if getattr(self, f"{prefix}_mem_request") > getattr(self, f"{prefix}_mem_limit"):
                 raise ValueError(f"{label} Memory request cannot be greater than Memory limit")
+
+        if self.is_replica:
+            if not self.replica_source_id and not self.replica_source_connection_string:
+                raise ValueError("replica_source_id is required when is_replica is enabled")
+            if self.id is not None and self.replica_source_id == self.id:
+                raise ValueError("A FoundationDB cluster cannot replicate from itself")
+            if self.enable_backup:
+                raise ValueError(
+                    "Continuous backups must be disabled while the cluster is a DR replica"
+                )
         return self
 
 

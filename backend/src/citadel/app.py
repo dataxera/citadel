@@ -56,6 +56,7 @@ from .tasks.name_tracker import scan_and_clean_names
 from .tasks.k8s_cluster_status import recover_stuck_sync_tasks
 from .tasks.data_platform_tasks import recover_stuck_data_platform_deploy_tasks
 from .tasks.pgsql_dr_tasks import recover_stuck_pgsql_dr_tasks
+from .tasks.foundationdb_dr_tasks import recover_stuck_foundationdb_dr_tasks
 from .tasks.tracker import router as background_task_runs_router
 from .fw.model import AsyncSession
 from sqlmodel import select
@@ -87,6 +88,7 @@ async def lifespan(app: fastapi.FastAPI):
         recover_stuck_sync_tasks.delay(stale_seconds=0)
         recover_stuck_data_platform_deploy_tasks.delay(stale_seconds=0)
         recover_stuck_pgsql_dr_tasks.delay(stale_seconds=0)
+        recover_stuck_foundationdb_dr_tasks.delay(stale_seconds=0)
     except Exception as e:
         logger.warning(f"Failed to enqueue startup sync recovery task: {e}")
     mcp_asgi_app.reset_app()

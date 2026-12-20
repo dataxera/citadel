@@ -42,6 +42,20 @@ class RestoreFDBBackupPayload(BaseModel):
     deploy: bool = True
 
 
+class CreateFDBReplicaPayload(BaseModel):
+    """Request body for creating a FoundationDB DR replica cluster."""
+
+    target_name: str
+    target_title: Optional[str] = None
+    target_project_id: Optional[int] = None
+    dr_tag: str = "default"
+    dr_agent_count: int = 2
+    replica_source_connection_string: Optional[str] = None
+    log_storage_size: Optional[str] = None
+    storage_size: Optional[str] = None
+    deploy: bool = True
+
+
 @FoundationDBPlatformService.model_view(
     "GET",
     "/_backups",
@@ -186,3 +200,98 @@ async def restore_foundationdb_backup(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     return {"data": await svc.post_process_model(created)}
+
+
+@FoundationDBPlatformService.model_view(
+    "POST",
+    "/_create-replica",
+    dependencies=[require(FoundationDBPlatformService.get_permission("create"))],
+)
+async def create_foundationdb_replica(
+    id: int,
+    payload: CreateFDBReplicaPayload,
+    svc: FoundationDBPlatformService = Depends(FoundationDBPlatformService.get_service),
+):
+    """Provision a new FoundationDB DR replica tracking this primary cluster."""
+    source_model = await svc.get(id)
+    try:
+        created = await svc.create_replica(
+            source_model,
+            target_name=payload.target_name,
+            target_title=payload.target_title,
+            target_project_id=payload.target_project_id,
+            dr_tag=payload.dr_tag,
+            dr_agent_count=payload.dr_agent_count,
+            replica_source_connection_string=payload.replica_source_connection_string,
+            log_storage_size=payload.log_storage_size,
+            storage_size=payload.storage_size,
+            deploy=payload.deploy,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    return {"data": await svc.post_process_model(created)}
+
+
+@FoundationDBPlatformService.model_view(
+    "POST",
+    "/_promote",
+    dependencies=[require(FoundationDBPlatformService.get_permission("execute"))],
+)
+async def promote_foundationdb_replica(
+    id: int,
+    svc: FoundationDBPlatformService = Depends(FoundationDBPlatformService.get_service),
+):
+    """Enqueue multi-step background promotion of a FoundationDB DR replica."""
+    model = await svc.get(id)
+    try:
+        dr_state = await svc.start_promote(model)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    return {"data": await svc.post_process_model(model), "dr_state": dr_state}
+
+
+@FoundationDBPlatformService.model_view(
+    "POST",
+    "/_dr-resume",
+    dependencies=[require(FoundationDBPlatformService.get_permission("execute"))],
+)
+async def resume_foundationdb_dr_workflow(
+    id: int,
+    svc: FoundationDBPlatformService = Depends(FoundationDBPlatformService.get_service),
+):
+    """Resume an interrupted or failed FoundationDB DR promote workflow."""
+    model = await svc.get(id)
+    try:
+        dr_state = await svc.resume_dr(model)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    return {"data": await svc.post_process_model(model), "dr_state": dr_state}
+
+
+@FoundationDBPlatformService.model_view(
+    "GET",
+    "/_replication-status",
+    dependencies=[require(FoundationDBPlatformService.get_permission("view"))],
+)
+async def get_foundationdb_replication_status(
+    id: int,
+    svc: FoundationDBPlatformService = Depends(FoundationDBPlatformService.get_service),
+):
+    """Get live DR replication synchronization status for a FoundationDB replica cluster."""
+    model = await svc.get(id)
+    try:
+        data = await svc.get_replication_status(model)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {"data": data}
