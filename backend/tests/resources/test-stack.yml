@@ -9,6 +9,25 @@ supported_k8s_versions:
   - "1.31"
   - "1.32"
 configuration:
+  cluster_integrations:
+    - argocd
+    - cert_manager
+    - cnpg
+    - envoy_gateway
+    - kafka_operator
+    - nifikop
+    - doris_operator
+    - fdb_operator
+    - kube_prometheus_stack
+  project_integrations:
+    - namespace
+    - argocd_project
+    - self_signed_issuer
+    - trusted_certs
+    - container_registries
+    - envoy_gateway
+    - wildcard_certificate
+    - citadel_project_integrations
   components:
     pgsql:
       package_type: helm
@@ -144,13 +163,16 @@ configuration:
       package_type: helm
       charts:
         main:
-          repo: https://test.example.com/doris
-          chart: doris-foundationdb
-          version: "25.99.0"
+          repo: https://test.example.com/foundationdb
+          chart: foundationdb
+          version: "0.99.0"
       images:
         main:
           repository: test.registry/foundationdb
           tag: "7.1.99"
+        sidecar:
+          repository: test.registry/foundationdb-kubernetes-sidecar
+          tag: "7.1.99-1"
     argocd:
       package_type: helm
       charts:
@@ -243,6 +265,20 @@ configuration:
         main:
           repository: test.registry/apache/doris
           tag: "operator-26.99.1"
+    fdb-operator:
+      package_type: helm
+      charts:
+        main:
+          repo: https://test.example.com/fdb-operator
+          chart: fdb-operator
+          version: "0.99.0"
+      images:
+        main:
+          repository: test.registry/foundationdb/fdb-kubernetes-operator
+          tag: "v2.99.0"
+        sidecar:
+          repository: test.registry/foundationdb/foundationdb-kubernetes-sidecar
+          tag: "7.1.99-1"
     kube-prometheus-stack:
       package_type: helm
       charts:

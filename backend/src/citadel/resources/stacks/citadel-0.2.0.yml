@@ -4,6 +4,24 @@ version: 0.2.0
 supported_k8s_versions:
   - "1.31"
 configuration:
+  cluster_integrations:
+    - argocd
+    - cert_manager
+    - cnpg
+    - envoy_gateway
+    - kafka_operator
+    - nifikop
+    - doris_operator
+    - kube_prometheus_stack
+  project_integrations:
+    - namespace
+    - argocd_project
+    - self_signed_issuer
+    - trusted_certs
+    - container_registries
+    - envoy_gateway
+    - wildcard_certificate
+    - citadel_project_integrations
   components:
     pgsql:
       package_type: helm

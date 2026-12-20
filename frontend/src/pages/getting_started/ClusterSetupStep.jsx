@@ -8,7 +8,7 @@ import { ArrowLeft, ArrowRight, Loader2, Plus, Server } from 'lucide-react';
 import DynamicForm from '../../components/DynamicForm';
 import { cn } from '../../utils/cn';
 import { getStatusStyle } from '../../utils/statusStyles';
-import { CORE_INTEGRATIONS_CONFIG, clusterNeedsIntegrationSync } from '../k8s_clusters/coreIntegrations';
+import { getActiveCoreIntegrations, clusterNeedsIntegrationSync } from '../k8s_clusters/coreIntegrations';
 import WizardSyncSection from './WizardSyncSection';
 
 /**
@@ -139,7 +139,7 @@ const ClusterSetupStep = ({
                             isSyncInProgress={isSyncInProgress}
                             isReady={isReady}
                             syncState={syncState}
-                            configList={CORE_INTEGRATIONS_CONFIG}
+                            configList={getActiveCoreIntegrations(clusterState)}
                             syncButtonLabel="Sync Core Integrations"
                             needsSyncTitle="Core Integrations Need Sync"
                             needsSyncDescription="Install ArgoCD, Cert Manager, CNPG, Envoy Gateway, and operators on this cluster before deploying services."

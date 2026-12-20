@@ -36,6 +36,7 @@ Every platform service and Kubernetes integration must have an entry under `conf
 Rules:
 - All chart `version` and image `tag` values must be pinned (never `latest` or `*-latest`).
 - Every container, initContainer, sidecar, or operator-managed workload (e.g. `pgbouncer`, `redis`, `statsd_exporter`, `git_sync`, `init`, `prepare_tls`, `envoy`, `dex`) must have its own image role under `images`.
+- Every stack YAML must declare `configuration.cluster_integrations` and `configuration.project_integrations` listing the integration keys supported by that stack version. Cluster/project sync, drift detection, Fleet Overview, and UI filter integrations based on these lists.
 
 ---
 

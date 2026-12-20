@@ -142,12 +142,75 @@ async def test_foundationdb_render_manifests(mock_service_dependencies):
     manifests = await svc.render_manifests(model)
     assert "kind: Application" in manifests
     assert "name: fdb-shared" in manifests
-    assert "chart: doris-foundationdb" in manifests
+    assert "chart: foundationdb" in manifests
     assert "cluster_controller: 1" in manifests
     assert "log: 3" in manifests
     assert "storage: 2" in manifests
     assert "stateless: 1" in manifests
-    assert 'storage: "20Gi"' in manifests
+    assert 'storageSize: "20Gi"' in manifests
+    assert 'storageSize: "10Gi"' in manifests
+    assert "sidecarImage:" in manifests
+    assert "foundationdb-kubernetes-sidecar" in manifests
+
+
+@pytest.mark.asyncio
+async def test_foundationdb_render_manifests_locks_stack_versions(test_stack, test_stack_session):
+    """Test FoundationDB resolves chart and main/sidecar images from test_stack."""
+    request = MagicMock(spec=Request)
+    svc = FoundationDBPlatformService(request, test_stack_session)
+
+    model = FoundationDBPlatform(
+        id=10,
+        name="fdb-locked",
+        title="FDB Locked",
+        project_id=1,
+    )
+    mock_project = MagicMock(title="Analytics", ingress_domain="apps.example.com")
+    mock_project.name = "analytics"
+    svc.project = AsyncMock(return_value=mock_project)
+    svc._resolve_namespace = AsyncMock(return_value="analytics-ns")
+    svc._resolve_cluster_stack = AsyncMock(return_value=test_stack)
+    svc._resolve_trusted_certs_pem = AsyncMock(return_value=[])
+
+    manifests = await svc.render_manifests(model)
+    assert "repoURL: https://test.example.com/foundationdb" in manifests
+    assert "chart: foundationdb" in manifests
+    assert "targetRevision: 0.99.0" in manifests
+    assert 'repository: "test.registry/foundationdb"' in manifests
+    assert 'tag: "7.1.99"' in manifests
+    assert 'repository: "test.registry/foundationdb-kubernetes-sidecar"' in manifests
+    assert 'tag: "7.1.99-1"' in manifests
+
+
+@pytest.mark.asyncio
+async def test_foundationdb_restart_service_patches_cr(mock_service_dependencies):
+    """Test restart_service patches the FoundationDBCluster CR podTemplate annotation."""
+    request, session = mock_service_dependencies
+    svc = FoundationDBPlatformService(request, session)
+    model = FoundationDBPlatform(id=11, name="fdb-restart", title="FDB Restart", project_id=1)
+    svc.kubeconfig = AsyncMock(return_value=None)
+    svc._resolve_namespace = AsyncMock(return_value="analytics-ns")
+
+    mock_custom_api = MagicMock()
+    with (
+        patch.object(svc, "_build_k8s_client", return_value=MagicMock()),
+        patch(
+            "citadel.platform_service.foundationdb.service.client.CustomObjectsApi",
+            return_value=mock_custom_api,
+        ),
+    ):
+        result = await svc.restart_service(model)
+
+    assert result == {"status": "success", "restarted": ["FoundationDBCluster/fdb-restart"]}
+    mock_custom_api.patch_namespaced_custom_object.assert_called_once()
+    call_kwargs = mock_custom_api.patch_namespaced_custom_object.call_args.kwargs
+    assert call_kwargs["group"] == "apps.foundationdb.org"
+    assert call_kwargs["version"] == "v1beta2"
+    assert call_kwargs["plural"] == "foundationdbclusters"
+    assert call_kwargs["namespace"] == "analytics-ns"
+    assert call_kwargs["name"] == "fdb-restart"
+    annotations = call_kwargs["body"]["spec"]["processes"]["general"]["podTemplate"]["metadata"]["annotations"]
+    assert "kubectl.kubernetes.io/restartedAt" in annotations
 
 
 @pytest.mark.asyncio

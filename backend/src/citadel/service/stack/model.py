@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPLv3+
 
 import re
+from collections.abc import Sequence
 from typing import Any
 from sqlmodel import Field, Column
 from sqlalchemy import text
@@ -9,6 +10,18 @@ from sqlalchemy_utils import JSONType
 from citadel.fw.model import NamedBase
 
 _K8S_VERSION_SPEC_RE = re.compile(r"^v?(\d+)\.(\d+)(?:\.(\d+))?$")
+
+CLUSTER_INTEGRATION_COMPONENT_MAP: dict[str, str] = {
+    "argocd": "argocd",
+    "cert_manager": "cert-manager",
+    "cnpg": "cnpg",
+    "envoy_gateway": "envoy-gateway",
+    "kafka_operator": "kafka-operator",
+    "nifikop": "nifikop-operator",
+    "doris_operator": "doris-operator",
+    "fdb_operator": "fdb-operator",
+    "kube_prometheus_stack": "kube-prometheus-stack",
+}
 
 
 def parse_k8s_version(version_str: str | None) -> tuple[int, int, int | None] | None:
@@ -143,5 +156,66 @@ class Stack(NamedBase, table=True):
         if not chart_info:
             return None, None, None
         return chart_info.get("repo"), chart_info.get("chart"), chart_info.get("version")
+
+    def get_cluster_integrations(self, known_keys: Sequence[str] | None = None) -> list[str]:
+        """Return cluster integration keys supported by this stack.
+
+        Uses explicit ``configuration.cluster_integrations`` when present. For legacy
+        stacks that define ``configuration.components`` without an explicit list,
+        infers supported integrations from the component definitions. Returns an empty
+        list when neither is specified so callers can apply their default set.
+        """
+        config = self.configuration if isinstance(self.configuration, dict) else {}
+        explicit = config.get("cluster_integrations")
+        if isinstance(explicit, list):
+            cleaned = [str(item) for item in explicit if isinstance(item, str) and item.strip()]
+            if known_keys is not None:
+                allowed = set(cleaned)
+                return [key for key in known_keys if key in allowed]
+            return cleaned
+
+        components = config.get("components")
+        if isinstance(components, dict) and components:
+            inferred = [
+                key
+                for key, comp_name in CLUSTER_INTEGRATION_COMPONENT_MAP.items()
+                if comp_name in components
+            ]
+            if known_keys is not None:
+                allowed = set(inferred)
+                return [key for key in known_keys if key in allowed]
+            return inferred
+
+        return []
+
+    def supports_cluster_integration(self, key: str) -> bool:
+        """Return True if this stack supports the given cluster integration key."""
+        supported = self.get_cluster_integrations()
+        if not supported:
+            return key != "fdb_operator"
+        return key in supported
+
+    def get_project_integrations(self, known_keys: Sequence[str] | None = None) -> list[str]:
+        """Return project integration keys supported by this stack.
+
+        Uses explicit ``configuration.project_integrations`` when present. Returns an
+        empty list when unspecified so callers can apply the full default set.
+        """
+        config = self.configuration if isinstance(self.configuration, dict) else {}
+        explicit = config.get("project_integrations")
+        if isinstance(explicit, list):
+            cleaned = [str(item) for item in explicit if isinstance(item, str) and item.strip()]
+            if known_keys is not None:
+                allowed = set(cleaned)
+                return [key for key in known_keys if key in allowed]
+            return cleaned
+        return []
+
+    def supports_project_integration(self, key: str) -> bool:
+        """Return True if this stack supports the given project integration key."""
+        supported = self.get_project_integrations()
+        if not supported:
+            return True
+        return key in supported
 
 

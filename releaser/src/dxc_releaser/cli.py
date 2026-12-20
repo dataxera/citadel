@@ -10,6 +10,8 @@ from .airflow import AirflowReleaser
 from .kafka import KafkaReleaser
 from .pgsql import PgSqlReleaser
 from .custom_app import CustomAppReleaser
+from .fdb_operator import FdbOperatorReleaser
+from .foundationdb import FoundationDBReleaser
 from .project_integrations import ProjectIntegrationsReleaser
 
 
@@ -99,6 +101,18 @@ def custom_app():
 @cli.group(name="project-integrations")
 def project_integrations():
     """Project Integrations (citadel-probe & Helm chart) release commands"""
+    pass
+
+
+@cli.group(name="fdb-operator")
+def fdb_operator():
+    """FoundationDB Operator Helm chart release commands"""
+    pass
+
+
+@cli.group()
+def foundationdb():
+    """FoundationDB Helm chart release commands"""
     pass
 
 
@@ -241,6 +255,8 @@ create_command(kafka, KafkaReleaser)
 create_command(pgsql, PgSqlReleaser)
 create_command(custom_app, CustomAppReleaser)
 create_command(project_integrations, ProjectIntegrationsReleaser)
+create_command(fdb_operator, FdbOperatorReleaser)
+create_command(foundationdb, FoundationDBReleaser)
 
 
 def main():

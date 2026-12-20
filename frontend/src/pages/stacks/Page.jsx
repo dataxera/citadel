@@ -27,6 +27,7 @@ const COMPONENT_TITLES = {
     'kafka-operator': 'Strimzi Kafka Operator',
     'nifikop-operator': 'NiFiKop Operator',
     'doris-operator': 'Apache Doris Operator',
+    'fdb-operator': 'FoundationDB Operator',
 };
 
 const getPackageType = (comp) => {

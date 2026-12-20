@@ -55,16 +55,35 @@ class StackService(Service[Stack]):
                     message=f"Invalid Kubernetes version '{item}'. Expected format like '1.31' or '1.31.2'.",
                 )
 
+    def _validate_integration_lists(self, configuration: Any):
+        """Validate optional cluster_integrations and project_integrations lists in stack configuration."""
+        if not isinstance(configuration, dict):
+            return
+        for field_name in ("cluster_integrations", "project_integrations"):
+            if field_name not in configuration or configuration[field_name] is None:
+                continue
+            val = configuration[field_name]
+            if not isinstance(val, list) or not all(
+                isinstance(item, str) and item.strip() for item in val
+            ):
+                raise FieldValidationError(
+                    field_location=["configuration", field_name],
+                    message=f"configuration.{field_name} must be a list of non-empty integration key strings",
+                )
+
     @before_create
     async def _validate_on_create(self, model: Stack):
-        """Validate supported_k8s_versions before creating a Stack."""
+        """Validate supported_k8s_versions and integration metadata before creating a Stack."""
         self._validate_k8s_versions(model.supported_k8s_versions)
+        self._validate_integration_lists(model.configuration)
 
     @before_update
     async def _validate_on_update(self, model: Stack, data: Stack):
-        """Validate supported_k8s_versions before updating a Stack."""
+        """Validate supported_k8s_versions and integration metadata before updating a Stack."""
         if "supported_k8s_versions" in getattr(data, "model_fields_set", set()):
             self._validate_k8s_versions(data.supported_k8s_versions)
+        if "configuration" in getattr(data, "model_fields_set", set()):
+            self._validate_integration_lists(data.configuration)
 
     @classmethod
     def widgets(cls) -> dict[str, Any]:

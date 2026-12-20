@@ -226,13 +226,20 @@ class FoundationDBPlatformService(PlatformService[FoundationDBPlatform]):
         vars["image"], vars["image_tag"] = await self.resolve_image(
             model, "foundationdb", "foundationdb/foundationdb", "7.1.38"
         )
+        vars["sidecar_image"], vars["sidecar_image_tag"] = await self.resolve_image(
+            model,
+            "foundationdb",
+            "foundationdb/foundationdb-kubernetes-sidecar",
+            "7.1.38-1",
+            image_key="sidecar",
+        )
         chart_repo, chart_name, chart_version = await self.resolve_chart(
             model,
             "foundationdb",
             "main",
-            "https://charts.selectdb.com",
-            "doris-foundationdb",
-            "25.8.0",
+            "ghcr.io/dataxera/citadel/charts",
+            "foundationdb",
+            "0.1.0",
         )
         vars["chart_repo"] = chart_repo
         vars["chart_name"] = chart_name
@@ -284,31 +291,41 @@ class FoundationDBPlatformService(PlatformService[FoundationDBPlatform]):
         return vars
 
     async def restart_service(self, model: FoundationDBPlatform) -> dict:
-        """Trigger a rolling restart of the FoundationDB operator Deployment."""
+        """Trigger a rolling restart of FoundationDB pods via the FoundationDBCluster CR."""
         kubeconfig = await self.kubeconfig(model)
         namespace = await self._resolve_namespace(model)
         restarted_at = datetime.now(tz=timezone.utc).isoformat()
 
         def _restart() -> dict:
             k8s_client = self._build_k8s_client(kubeconfig)
-            apps_api = client.AppsV1Api(k8s_client)
-            restarted: list[str] = []
+            custom_api = client.CustomObjectsApi(k8s_client)
             try:
-                deployments = apps_api.list_namespaced_deployment(namespace=namespace)
-                for dep in deployments.items:
-                    if dep.metadata and dep.metadata.name and dep.metadata.name.startswith(f"{model.name}-"):
-                        self._patch_workload_restarted_at(
-                            apps_api, namespace, "Deployment", dep.metadata.name, restarted_at
-                        )
-                        restarted.append(f"Deployment/{dep.metadata.name}")
+                custom_api.patch_namespaced_custom_object(
+                    group="apps.foundationdb.org",
+                    version="v1beta2",
+                    namespace=namespace,
+                    plural="foundationdbclusters",
+                    name=model.name,
+                    body={
+                        "spec": {
+                            "processes": {
+                                "general": {
+                                    "podTemplate": {
+                                        "metadata": {
+                                            "annotations": {
+                                                "kubectl.kubernetes.io/restartedAt": restarted_at
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                )
             except client.exceptions.ApiException as e:
                 logger.error(f"Failed to restart FoundationDB {model.name}: {e}")
                 raise RuntimeError(f"Failed to restart {model.name}: {e.reason}")
-            if not restarted:
-                raise RuntimeError(
-                    f"No restartable workloads found for {model.name} in namespace {namespace}"
-                )
-            return {"status": "success", "restarted": restarted}
+            return {"status": "success", "restarted": [f"FoundationDBCluster/{model.name}"]}
 
         return await asyncio.to_thread(_restart)
 

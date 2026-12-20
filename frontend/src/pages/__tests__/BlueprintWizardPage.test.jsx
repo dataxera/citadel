@@ -191,6 +191,7 @@ const SYNCED_CLUSTER_STATE = {
     kafka_operator_installed: true,
     nifikop_installed: true,
     doris_operator_installed: true,
+    fdb_operator_installed: true,
     kube_prometheus_stack_installed: true,
     integrations_status: {
         argocd: { status: 'online' },
@@ -200,6 +201,7 @@ const SYNCED_CLUSTER_STATE = {
         kafka_operator: { status: 'online' },
         nifikop: { status: 'online' },
         doris_operator: { status: 'online' },
+        fdb_operator: { status: 'online' },
         kube_prometheus_stack: { status: 'online' },
     },
 };

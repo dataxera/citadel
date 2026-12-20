@@ -48,6 +48,32 @@ PROJECT_INTEGRATIONS = [
 ]
 
 
+def get_project_integrations_for_stack(stack: Stack | None) -> list[tuple[str, str]]:
+    """Return the subset of PROJECT_INTEGRATIONS supported by the given Stack.
+
+    When ``stack`` is ``None`` or does not declare ``project_integrations``,
+    returns all ``PROJECT_INTEGRATIONS``.
+    """
+    if stack is None:
+        return list(PROJECT_INTEGRATIONS)
+    known_keys = [key for key, _ in PROJECT_INTEGRATIONS]
+    supported_keys = stack.get_project_integrations(known_keys=known_keys)
+    if not supported_keys:
+        return list(PROJECT_INTEGRATIONS)
+    allowed = set(supported_keys)
+    return [item for item in PROJECT_INTEGRATIONS if item[0] in allowed]
+
+
+async def resolve_project_stack(session: AsyncSession, project: Project) -> Stack | None:
+    """Resolve the Stack linked to a project's Kubernetes cluster, if any."""
+    if not getattr(project, "k8s_cluster_id", None):
+        return None
+    cluster = await session.get(K8sCluster, project.k8s_cluster_id)
+    if not cluster or not getattr(cluster, "stack_id", None):
+        return None
+    return await session.get(Stack, cluster.stack_id)
+
+
 @functools.lru_cache(maxsize=32)
 def get_jinja_env() -> j2.Environment:
     """Return a cached Jinja2 environment for project manifest templates."""

@@ -14,7 +14,8 @@ from citadel.fw.exc import FieldValidationError, ModelValidationError
 from citadel.fw.model import ts_now
 from citadel.service import Service, after_create, before_create, before_delete, before_update
 from citadel.service.container_registry.model import ContainerRegistry
-from citadel.service.k8s_cluster.actions import CORE_INTEGRATIONS
+from citadel.service.k8s_cluster.actions import get_cluster_integrations_for_stack
+from citadel.service.stack.model import Stack
 from citadel.service.k8s_cluster.model import K8sCluster, K8sClusterStatus
 from citadel.service.trusted_certs.model import TrustedCert
 from citadel.tasks.poll_coordinator import schedule_k8s_cluster_poll
@@ -164,9 +165,16 @@ class ProjectService(Service[Project]):
         )
         if sync_status in ("in_progress", "error", "completed_with_errors"):
             return
+        cluster = await self.session.get(K8sCluster, model.k8s_cluster_id)
+        stack = (
+            await self.session.get(Stack, cluster.stack_id)
+            if cluster and getattr(cluster, "stack_id", None)
+            else None
+        )
+        active_core_integrations = get_cluster_integrations_for_stack(stack)
         if sync_status != "completed" and not all(
             getattr(cluster_status, installed_attr, False)
-            for _, _, installed_attr in CORE_INTEGRATIONS
+            for _, _, installed_attr in active_core_integrations
         ):
             return
         # Import inside hook to avoid circular import with citadel.tasks.project_tasks

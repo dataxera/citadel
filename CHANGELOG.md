@@ -12,6 +12,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.4.1-alpha] - Unreleased
 
+### Breaking Changes
+- **Cluster-Level FoundationDB Operator**: FoundationDB Operator (`fdb-operator`) is now deployed once per Kubernetes cluster as a Core Integration (watching all namespaces in Global Mode) instead of per-instance via `doris-foundationdb`. Clusters with existing `doris-foundationdb` deployments must decommission or migrate those deployments and clean up any orphaned CRDs from the older install before syncing the new cluster-level `fdb_operator` integration so two operators do not fight over the same `FoundationDBCluster` CR and conflicting-operator checks pass:
+  ```bash
+  # 1. Decommission existing doris-foundationdb services in Citadel (or remove old Helm releases),
+  #    and verify no FoundationDBCluster resources remain:
+  kubectl get foundationdbclusters -A
+
+  # 2. Remove orphaned FoundationDB CRDs left behind by older doris-foundationdb installs:
+  kubectl delete crd \
+    foundationdbclusters.apps.foundationdb.org \
+    foundationdbbackups.apps.foundationdb.org \
+    foundationdbrestores.apps.foundationdb.org
+  ```
+
+### Added
+- **`citadel-0.3.0` Stack**: Added the `citadel-0.3.0` stack definition with cluster-level `fdb-operator` and standalone `foundationdb` Helm charts.
+- **Cluster-Level `fdb-operator` & Standalone `foundationdb` Charts**: Added `charts/fdb-operator` (extracted from `selectdb/doris-foundationdb` `25.8.0` with `globalMode.enabled: true`) and `charts/foundationdb` (rendering standalone `FoundationDBCluster` CRs with per-component resources, storage sizes, and affinity), along with `dxc-releaser` commands.
+
+### Changed
+- **FoundationDB Platform Service**: Updated `FoundationDBPlatformService` to deploy standalone `FoundationDBCluster` resources via `charts/foundationdb` without per-deployment operators, and updated `restart_service` to patch the `FoundationDBCluster` CR directly.
+
 ## [0.4.0] - 2026-12-18
 
 ### Added

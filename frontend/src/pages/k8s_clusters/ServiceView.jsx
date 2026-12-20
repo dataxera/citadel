@@ -15,7 +15,7 @@ import NodeConfigModal from './NodeConfigModal';
 import RackTopologyModal from './RackTopologyModal';
 import TopologyPresetsModal from './TopologyPresetsModal';
 import NodeHierarchyView from './NodeHierarchyView';
-import { CORE_INTEGRATIONS_CONFIG, clusterNeedsIntegrationSync } from './coreIntegrations';
+import { getActiveCoreIntegrations, clusterNeedsIntegrationSync } from './coreIntegrations';
 import StatusBadge from '../../components/StatusBadge';
 import ServiceDetailHeader from '../../components/service_tabs/ServiceDetailHeader';
 import ServiceViewTabs from '../../components/service_tabs/ServiceViewTabs';
@@ -35,6 +35,7 @@ const INTEGRATION_ICONS = {
     'kafka-operator': Activity,
     'nifikop-operator': Workflow,
     'doris-operator': Layers,
+    'fdb-operator': Database,
     'kube-prometheus-stack': BarChart3,
 };
 
@@ -503,8 +504,9 @@ const ServiceView = ({
                                     );
                                     const syncStatus = syncState?.status;
                                     const syncTasks = syncState?.tasks || {};
+                                    const activeCoreIntegrations = getActiveCoreIntegrations(clusterState);
                                     const completedCount = syncState?.completed || 0;
-                                    const totalCount = syncState?.total || CORE_INTEGRATIONS_CONFIG.length;
+                                    const totalCount = syncState?.total || activeCoreIntegrations.length;
                                     const runningTasks = Object.values(syncTasks).filter(t => t.status === 'running');
                                     const syncTitle =
                                         syncStatus === 'in_progress'
@@ -514,7 +516,7 @@ const ServiceView = ({
                                             : syncStatus === 'completed'
                                                 ? 'All core integrations synced'
                                                 : 'Core integrations sync completed with errors';
-                                    const syncSteps = CORE_INTEGRATIONS_CONFIG.reduce((acc, { key, name }) => {
+                                    const syncSteps = activeCoreIntegrations.reduce((acc, { key, name }) => {
                                         const task = syncTasks[key];
                                         if (!task) return acc;
                                         acc.push({
@@ -571,7 +573,7 @@ const ServiceView = ({
 
                             {/* Integration Cards Grid */}
                             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-                                {CORE_INTEGRATIONS_CONFIG.map((item) => {
+                                {activeCoreIntegrations.map((item) => {
                                     const info = clusterState.integrations_status?.[item.key];
                                     const isInstalled = Boolean(clusterState[item.installedField]);
                                     const status = info?.status || (isInstalled ? 'online' : 'offline');

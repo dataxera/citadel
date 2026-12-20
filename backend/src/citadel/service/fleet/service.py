@@ -60,6 +60,7 @@ from citadel.platform_service.superset.model import (
     SupersetPlatformState,
 )
 from citadel.platform_service.trino.model import TrinoPlatform, TrinoPlatformState
+from citadel.service.k8s_cluster.actions import get_cluster_integrations_for_stack
 from citadel.service.k8s_cluster.model import K8sCluster, K8sClusterStatus
 from citadel.service.project.model import Project
 from citadel.tasks.poll_coordinator import schedule_k8s_cluster_poll
@@ -76,6 +77,7 @@ CORE_INTEGRATIONS: tuple[tuple[str, str, str], ...] = (
     ("kafka_operator", "Kafka Operator", "kafka_operator_installed"),
     ("nifikop", "NiFi Operator", "nifikop_installed"),
     ("doris_operator", "Doris Operator", "doris_operator_installed"),
+    ("fdb_operator", "FoundationDB Operator", "fdb_operator_installed"),
     ("kube_prometheus_stack", "Kube Prometheus Stack", "kube_prometheus_stack_installed"),
 )
 
@@ -153,7 +155,10 @@ PLATFORM_REGISTRY: tuple[dict[str, Any], ...] = (
 )
 
 
-def _evaluate_cluster_sync(status_model: Optional[K8sClusterStatus]) -> dict[str, Any]:
+def _evaluate_cluster_sync(
+    status_model: Optional[K8sClusterStatus],
+    stack: Any | None = None,
+) -> dict[str, Any]:
     """Evaluate core integration readiness and sync status for a cluster."""
     if not status_model or status_model.status != "online":
         return {
@@ -170,9 +175,10 @@ def _evaluate_cluster_sync(status_model: Optional[K8sClusterStatus]) -> dict[str
             "missing_or_errored": [],
         }
 
+    active_integrations = get_cluster_integrations_for_stack(stack)
     integrations_status = status_model.integrations_status or {}
     missing_or_errored: list[str] = []
-    for key, label, installed_field in CORE_INTEGRATIONS:
+    for key, label, installed_field in active_integrations:
         info = integrations_status.get(key) or {}
         st = info.get("status")
         if info.get("drifted") or st == "outdated":
@@ -577,8 +583,9 @@ async def collect_fleet_overview(
         ram_total += c_ram_tot
         ram_allocated += c_ram_alloc
 
-        sync_info = _evaluate_cluster_sync(st)
         stack = stack_by_id.get(cluster.stack_id) if cluster.stack_id else None
+        active_integrations = get_cluster_integrations_for_stack(stack)
+        sync_info = _evaluate_cluster_sync(st, stack=stack)
         k8s_ver = st.k8s_version if st else None
         stack_supported_versions = list(stack.supported_k8s_versions or []) if stack else []
         stack_k8s_compatible = (
@@ -587,7 +594,7 @@ async def collect_fleet_overview(
 
         pv_summary = _summarize_pvs(st)
         integrations_installed = (
-            sum(1 for _, _, field in CORE_INTEGRATIONS if getattr(st, field, False))
+            sum(1 for _, _, field in active_integrations if getattr(st, field, False))
             if st
             else 0
         )
@@ -617,7 +624,7 @@ async def collect_fleet_overview(
                 "sync_in_progress": sync_info["sync_in_progress"],
                 "missing_integrations": sync_info["missing_or_errored"],
                 "integrations_installed": integrations_installed,
-                "integrations_total": len(CORE_INTEGRATIONS),
+                "integrations_total": len(active_integrations),
                 "projects_count": projects_per_cluster.get(cluster.id, 0),
                 "services_total": 0,
                 "services_online": 0,

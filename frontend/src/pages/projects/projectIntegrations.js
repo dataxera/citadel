@@ -15,6 +15,21 @@ export const PROJECT_INTEGRATIONS_CONFIG = [
 ];
 
 /**
+ * Return the subset of PROJECT_INTEGRATIONS_CONFIG supported by the project's cluster stack.
+ *
+ * @param {Object|null} projectState - Project state from the backend _state endpoint.
+ * @returns {Array<Object>} Active project integration descriptors.
+ */
+export const getActiveProjectIntegrations = (projectState) => {
+    const supported = projectState?.supported_project_integrations;
+    if (Array.isArray(supported) && supported.length > 0) {
+        const allowed = new Set(supported);
+        return PROJECT_INTEGRATIONS_CONFIG.filter((item) => allowed.has(item.key));
+    }
+    return PROJECT_INTEGRATIONS_CONFIG;
+};
+
+/**
  * Determine whether a project on an online cluster requires integration syncing.
  *
  * @param {Object} project - Project record.
@@ -35,7 +50,7 @@ export const projectNeedsIntegrationSync = (
 
     const integrationsStatus = projectState.integrations_status;
     if (integrationsStatus && Object.keys(integrationsStatus).length > 0) {
-        return PROJECT_INTEGRATIONS_CONFIG.some((item) => {
+        return getActiveProjectIntegrations(projectState).some((item) => {
             if (item.requiresIngressDomain && !project.ingress_domain) {
                 return false;
             }

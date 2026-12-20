@@ -18,6 +18,7 @@ Use this skill whenever creating a new Citadel stack version (e.g., `citadel-0.1
    title: Citadel <new_version>
    version: <new_version>
    ```
+4. Ensure `configuration.cluster_integrations` and `configuration.project_integrations` explicitly list every cluster integration and project integration supported by this stack version (e.g., adding `fdb_operator` only to stacks that define `components.fdb-operator`).
 
 ---
 

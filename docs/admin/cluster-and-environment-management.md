@@ -50,6 +50,7 @@ Mindweaver relies on Kubernetes operators and ArgoCD to manage the lifecycle of 
 | **Kafka Operator** (`install_kafka_operator`) | ArgoCD `Application` | `strimzi` | Deploys Strimzi Kafka Operator for managing Kafka clusters and `KafkaNodePool` resources. |
 | **NiFiKop Operator** (`install_nifikop`) | ArgoCD `Application` | `nifikop` | Manages Apache NiFi clusters (`NifiCluster`). |
 | **Doris Operator** (`install_doris_operator`) | ArgoCD `Application` | `doris` | Manages Apache Doris FE/BE clusters (`DorisCluster`). |
+| **FoundationDB Operator** (`install_fdb_operator`) | ArgoCD `Application` | `fdb-operator` | Manages FoundationDB clusters (`FoundationDBCluster`) cluster-wide in Global Mode. |
 
 !!! tip
     Always install **ArgoCD** first (or use **Sync Core Integrations**, which installs ArgoCD as Step 1), because Cert-Manager, CNPG, Envoy Gateway, Strimzi, NiFiKop, and Doris Operator are deployed as ArgoCD `Application` resources.
@@ -63,7 +64,7 @@ A **Stack** defines the exact Helm chart repositories, chart names, chart versio
 ### Default Stack Configuration
 Mindweaver ships with stack definitions in `backend/src/mindweaver/resources/stacks/` (e.g., `mindweaver-0.1.0-alpha.1.yml`), defining versions for:
 - **Platform Services**: `pgsql`, `nifi`, `airflow`, `kafka`, `superset`, `hive_metastore`, `trino`, `doris`
-- **Core Integrations**: `argocd`, `cert-manager`, `cnpg`, `envoy-gateway`, `kafka-operator`, `nifikop-operator`, `dex`, `doris-operator`
+- **Core Integrations**: `argocd`, `cert-manager`, `cnpg`, `envoy-gateway`, `kafka-operator`, `nifikop-operator`, `dex`, `doris-operator`, `fdb-operator`
 
 ### Importing or Updating Stacks
 To load or refresh stacks from YAML files into the database:

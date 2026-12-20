@@ -8,7 +8,9 @@ from citadel.fw.state import BaseState
 from .k8s import (
     check_project_integrations as _check_project_integrations,
     check_project_k8s_status,
+    get_project_integrations_for_stack,
     render_project_integration_manifest,
+    resolve_project_stack,
 )
 from .service import ProjectService
 
@@ -96,6 +98,11 @@ class ProjectState(BaseState):
                 cluster_node_ips = getattr(status_model, "node_ips", None) or []
 
         # Dynamic check for project k8s integrations and ingress ports
+        stack = await resolve_project_stack(self.svc.session, self.model)
+        active_project_integrations = get_project_integrations_for_stack(stack)
+        supported_project_integration_keys = [key for key, _ in active_project_integrations]
+        allowed_project_keys = set(supported_project_integration_keys)
+
         ingress_ports = []
         integrations_status = {}
         namespace = self.model.k8s_namespace or self.model.name
@@ -106,28 +113,33 @@ class ProjectState(BaseState):
             cluster_model = res_c.one_or_none()
             if cluster_model:
                 expected_integrations_source = None
-                try:
-                    manifest, _ = await render_project_integration_manifest(
-                        self.svc.session,
-                        self.model,
-                        "citadel_project_integrations",
-                    )
-                    sources = extract_argo_app_sources(manifest)
-                    expected_integrations_source = sources.get(
-                        f"{self.model.name}-citadel-project-integrations"
-                    )
-                except Exception as e:
-                    logger.debug(
-                        f"Could not render expected project integrations manifest for {self.model.name}: {e}"
-                    )
+                if "citadel_project_integrations" in allowed_project_keys:
+                    try:
+                        manifest, _ = await render_project_integration_manifest(
+                            self.svc.session,
+                            self.model,
+                            "citadel_project_integrations",
+                        )
+                        sources = extract_argo_app_sources(manifest)
+                        expected_integrations_source = sources.get(
+                            f"{self.model.name}-citadel-project-integrations"
+                        )
+                    except Exception as e:
+                        logger.debug(
+                            f"Could not render expected project integrations manifest for {self.model.name}: {e}"
+                        )
 
-                ingress_ports, integrations_status = await check_project_k8s_status(
+                ingress_ports, raw_integrations_status = await check_project_k8s_status(
                     cluster_model,
                     project_name=self.model.name,
                     namespace=namespace,
                     ingress_domain=self.model.ingress_domain,
                     expected_integrations_source=expected_integrations_source,
                 )
+                integrations_status = {
+                    k: v for k, v in (raw_integrations_status or {}).items()
+                    if k in allowed_project_keys
+                }
 
         has_active_platforms = any(
             count > 0
@@ -167,6 +179,7 @@ class ProjectState(BaseState):
             "cluster_node_ips": cluster_node_ips,
             "ingress_ports": ingress_ports,
             "integrations_status": integrations_status,
+            "supported_project_integrations": supported_project_integration_keys,
             "sync_state": self.model.sync_state or {},
         }
 

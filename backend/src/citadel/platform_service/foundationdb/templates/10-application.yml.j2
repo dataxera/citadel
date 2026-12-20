@@ -26,27 +26,69 @@ spec:
       values: |
         name: {{ name }}
         redundancy_mode: "{{ redundancy_mode }}"
+        version: "{{ image_tag }}"
+        image:
+          repository: "{{ image }}"
+          tag: "{{ image_tag }}"
+        sidecarImage:
+          repository: "{{ sidecar_image }}"
+          tag: "{{ sidecar_image_tag }}"
         processCounts:
           cluster_controller: {{ cluster_controller_count }}
           log: {{ log_count }}
           storage: {{ storage_count }}
           stateless: {{ stateless_count }}
-        foundatinondbImage:
-          repository: "{{ image }}"
-          tag: "{{ image_tag }}"
-          version: "{{ image_tag }}"
-        resources:
-          requests:
-            cpu: "{{ cpu_request }}"
-            memory: "{{ mem_request }}Gi"
-          limits:
-            cpu: "{{ cpu_limit }}"
-            memory: "{{ mem_limit }}Gi"
-        volumeClaimTemplate:
-          spec:
+        processes:
+          cluster_controller:
             resources:
               requests:
-                storage: "{{ storage_size }}"
+                cpu: "{{ controller_cpu_request }}"
+                memory: "{{ controller_mem_request }}Gi"
+              limits:
+                cpu: "{{ controller_cpu_limit }}"
+                memory: "{{ controller_mem_limit }}Gi"
+            {% if controller_affinity_yaml %}
+            affinity:
+              {{ controller_affinity_yaml | indent(14) }}
+            {% endif %}
+          log:
+            resources:
+              requests:
+                cpu: "{{ log_cpu_request }}"
+                memory: "{{ log_mem_request }}Gi"
+              limits:
+                cpu: "{{ log_cpu_limit }}"
+                memory: "{{ log_mem_limit }}Gi"
+            storageSize: "{{ log_storage_size }}"
+            {% if log_affinity_yaml %}
+            affinity:
+              {{ log_affinity_yaml | indent(14) }}
+            {% endif %}
+          storage:
+            resources:
+              requests:
+                cpu: "{{ storage_cpu_request }}"
+                memory: "{{ storage_mem_request }}Gi"
+              limits:
+                cpu: "{{ storage_cpu_limit }}"
+                memory: "{{ storage_mem_limit }}Gi"
+            storageSize: "{{ storage_size }}"
+            {% if storage_affinity_yaml %}
+            affinity:
+              {{ storage_affinity_yaml | indent(14) }}
+            {% endif %}
+          stateless:
+            resources:
+              requests:
+                cpu: "{{ stateless_cpu_request }}"
+                memory: "{{ stateless_mem_request }}Gi"
+              limits:
+                cpu: "{{ stateless_cpu_limit }}"
+                memory: "{{ stateless_mem_limit }}Gi"
+            {% if stateless_affinity_yaml %}
+            affinity:
+              {{ stateless_affinity_yaml | indent(14) }}
+            {% endif %}
   destination:
     server: https://kubernetes.default.svc
     namespace: {{ namespace }}

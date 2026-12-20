@@ -127,6 +127,9 @@ class K8sClusterStatus(Base, table=True):
     doris_operator_installed: bool = Field(default=False)
     doris_operator_version: Optional[str] = Field(default=None)
 
+    fdb_operator_installed: bool = Field(default=False)
+    fdb_operator_version: Optional[str] = Field(default=None)
+
     kube_prometheus_stack_installed: bool = Field(default=False)
     kube_prometheus_stack_version: Optional[str] = Field(default=None)
 

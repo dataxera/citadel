@@ -93,6 +93,11 @@ def mock_k8s():
         mock_pod_doris.metadata.labels = {"app.kubernetes.io/version": "v25.8.0"}
         mock_pod_doris.spec.containers = [MagicMock(image="doris-operator:v25.8.0")]
 
+        # Mock Pods (FDB Operator version)
+        mock_pod_fdb = MagicMock()
+        mock_pod_fdb.metadata.labels = {"app.kubernetes.io/version": "2.3.0"}
+        mock_pod_fdb.spec.containers = [MagicMock(image="foundationdb/fdb-kubernetes-operator:v2.3.0")]
+
         # Mock Pods (kube-prometheus-stack version)
         mock_pod_prom = MagicMock()
         mock_pod_prom.metadata.labels = {"app.kubernetes.io/version": "v3.16.0-distroless"}
@@ -116,6 +121,8 @@ def mock_k8s():
                 m_list.items = [mock_pod_nifikop]
             elif "doris-operator" in label_selector:
                 m_list.items = [mock_pod_doris]
+            elif "fdb-operator" in label_selector or "fdb-kubernetes-operator" in label_selector:
+                m_list.items = [mock_pod_fdb]
             elif "prometheus" in label_selector:
                 m_list.items = [mock_pod_prom]
             else:
@@ -141,6 +148,8 @@ def mock_k8s():
         mock_secret_nifikop.metadata.name = "sh.helm.release.v1.nifikop.v1"
         mock_secret_doris = MagicMock()
         mock_secret_doris.metadata.name = "sh.helm.release.v1.doris-operator.v1"
+        mock_secret_fdb = MagicMock()
+        mock_secret_fdb.metadata.name = "sh.helm.release.v1.fdb-operator.v1"
         mock_secret_prom = MagicMock()
         mock_secret_prom.metadata.name = "sh.helm.release.v1.kube-prometheus-stack.v1"
 
@@ -152,6 +161,7 @@ def mock_k8s():
             mock_secret_eg,
             mock_secret_nifikop,
             mock_secret_doris,
+            mock_secret_fdb,
             mock_secret_prom,
         ]
         mock_core.return_value.list_secret_for_all_namespaces.return_value = (
@@ -203,6 +213,8 @@ def test_poll_k8s_cluster_status(client: TestClient, mock_k8s):
     assert data["cert_manager_version"] == "v1.20.0"
     assert data["cnpg_installed"] is True
     assert data["cnpg_version"] == "1.28.1"
+    assert data["fdb_operator_installed"] is True
+    assert data["fdb_operator_version"] == "2.3.0"
     assert data["envoy_gateway_installed"] is True
     assert data["envoy_gateway_version"] == "v1.0.0"
     assert data["kafka_operator_installed"] is True
@@ -1114,7 +1126,7 @@ def test_sync_core_integrations_initializes_sync_state(client: TestClient):
     sync_state = resp_state.json().get("sync_state")
     assert sync_state is not None
     assert sync_state["status"] == "in_progress"
-    assert sync_state["total"] == 8
+    assert sync_state["total"] == 9
     assert sync_state["completed"] == 0
     for key in [
         "argocd",
@@ -1124,6 +1136,7 @@ def test_sync_core_integrations_initializes_sync_state(client: TestClient):
         "kafka_operator",
         "nifikop",
         "doris_operator",
+        "fdb_operator",
         "kube_prometheus_stack",
     ]:
         assert key in sync_state["tasks"]
@@ -1169,6 +1182,7 @@ async def test_sync_core_integrations_orchestration_dispatches_tasks(client: Tes
             "kafka_operator",
             "nifikop",
             "doris_operator",
+            "fdb_operator",
             "kube_prometheus_stack",
         ]
         assert mock_sub_delay.call_count == len(expected_keys)
@@ -1288,13 +1302,13 @@ async def test_sync_core_integration_task_updates_progress_and_completes(client:
         assert state_mid["status"] == "in_progress"
         assert state_mid["tasks"]["cert_manager"]["status"] == "completed"
 
-        for key in ["cnpg", "envoy_gateway", "kafka_operator", "nifikop", "doris_operator", "kube_prometheus_stack"]:
+        for key in ["cnpg", "envoy_gateway", "kafka_operator", "nifikop", "doris_operator", "fdb_operator", "kube_prometheus_stack"]:
             await _sync_core_integration_task(p1["id"], key)
 
         mock_poll_delay.assert_called_once_with(p1["id"])
 
     state_end = client.get(f"/api/v1/k8s_clusters/{p1['id']}/_state").json()["sync_state"]
-    assert state_end["completed"] == 8
+    assert state_end["completed"] == 9
     assert state_end["status"] == "error"
     assert state_end["completed_at"] is not None
     assert state_end["tasks"]["doris_operator"]["status"] == "failed"
@@ -1618,8 +1632,228 @@ async def test_sync_core_integrations_resume_skips_completed_tasks(client: TestC
             "kafka_operator",
             "nifikop",
             "doris_operator",
+            "fdb_operator",
             "kube_prometheus_stack",
         ]
+
+
+@pytest.mark.asyncio
+async def test_install_fdb_operator_requires_supporting_stack():
+    """Verify InstallFdbOperatorAction refuses to run when stack does not support fdb_operator."""
+    from unittest.mock import AsyncMock
+    from citadel.service.k8s_cluster.model import K8sCluster, K8sClusterType
+    from citadel.service.k8s_cluster.actions import InstallFdbOperatorAction
+    from citadel.service.stack.model import Stack
+
+    cluster = K8sCluster(
+        name="test-cluster-fdb",
+        title="Test Cluster FDB",
+        type=K8sClusterType.REMOTE,
+        kubeconfig="fake-kubeconfig",
+    )
+
+    mock_svc = MagicMock()
+    mock_svc.kubeconfig = AsyncMock(return_value="fake-kubeconfig")
+
+    # No stack -> raises RuntimeError and _manifest_template returns None
+    action_no_stack = InstallFdbOperatorAction(cluster, mock_svc)
+    action_no_stack._resolve_stack = AsyncMock(return_value=None)
+    assert await action_no_stack._manifest_template() is None
+    with pytest.raises(RuntimeError, match="not supported"):
+        await action_no_stack.run()
+
+    # Older stack without fdb_operator -> raises RuntimeError and _manifest_template returns None
+    old_stack = Stack(
+        name="old-021",
+        title="Old 0.2.1",
+        version="0.2.1",
+        configuration={"cluster_integrations": ["argocd", "cnpg", "doris_operator"]},
+    )
+    action_old = InstallFdbOperatorAction(cluster, mock_svc)
+    action_old._resolve_stack = AsyncMock(return_value=old_stack)
+    assert await action_old._manifest_template() is None
+    with pytest.raises(RuntimeError, match="not supported"):
+        await action_old.run()
+
+
+def test_install_fdb_operator_action_respects_stack_support(client: TestClient):
+    """Verify install_fdb_operator and sync_core_integrations respect stack cluster_integrations."""
+    # Create an older stack without fdb_operator
+    old_stack = client.post(
+        "/api/v1/stacks",
+        json={
+            "name": "stack-no-fdb",
+            "title": "Stack No FDB",
+            "version": "0.2.1-nofdb",
+            "supported_k8s_versions": [],
+            "configuration": {
+                "cluster_integrations": [
+                    "argocd",
+                    "cert_manager",
+                    "cnpg",
+                    "envoy_gateway",
+                    "kafka_operator",
+                    "nifikop",
+                    "doris_operator",
+                    "kube_prometheus_stack",
+                ],
+                "components": {},
+            },
+        },
+    ).json()["data"]
+
+    # Create a newer stack with fdb_operator
+    new_stack = client.post(
+        "/api/v1/stacks",
+        json={
+            "name": "stack-with-fdb",
+            "title": "Stack With FDB",
+            "version": "0.3.0-fdb",
+            "supported_k8s_versions": [],
+            "configuration": {
+                "cluster_integrations": [
+                    "argocd",
+                    "cert_manager",
+                    "cnpg",
+                    "envoy_gateway",
+                    "kafka_operator",
+                    "nifikop",
+                    "doris_operator",
+                    "fdb_operator",
+                    "kube_prometheus_stack",
+                ],
+                "components": {
+                    "fdb-operator": {
+                        "package_type": "helm",
+                        "charts": {
+                            "main": {
+                                "repo": "https://test.example.com/fdb-operator",
+                                "chart": "fdb-operator",
+                                "version": "0.99.0",
+                            }
+                        },
+                        "images": {
+                            "main": {"repository": "test.registry/fdb-op", "tag": "v2.99.0"},
+                            "sidecar": {"repository": "test.registry/fdb-sc", "tag": "7.1.99-1"},
+                        },
+                    }
+                },
+            },
+        },
+    ).json()["data"]
+
+    c_old = client.post(
+        "/api/v1/k8s_clusters",
+        json={
+            "name": "cluster-old-stack",
+            "title": "Cluster Old Stack",
+            "type": "in-cluster",
+            "stack_id": old_stack["id"],
+        },
+    ).json()["data"]
+
+    # Old stack cluster should not expose fdb_operator in supported_cluster_integrations
+    old_state = client.get(f"/api/v1/k8s_clusters/{c_old['id']}/_state").json()
+    assert "fdb_operator" not in old_state["supported_cluster_integrations"]
+    assert len(old_state["supported_cluster_integrations"]) == 8
+
+    # Attempting install_fdb_operator on old stack is rejected (action unavailable -> 400)
+    resp_old = client.post(
+        f"/api/v1/k8s_clusters/{c_old['id']}/_actions",
+        json={"action": "install_fdb_operator"},
+    )
+    assert resp_old.status_code == 400
+
+    # New stack cluster includes fdb_operator in supported_cluster_integrations & sync_core_integrations
+    c_new = client.post(
+        "/api/v1/k8s_clusters",
+        json={
+            "name": "cluster-new-stack",
+            "title": "Cluster New Stack",
+            "type": "in-cluster",
+            "stack_id": new_stack["id"],
+        },
+    ).json()["data"]
+
+    new_state = client.get(f"/api/v1/k8s_clusters/{c_new['id']}/_state").json()
+    assert "fdb_operator" in new_state["supported_cluster_integrations"]
+    assert len(new_state["supported_cluster_integrations"]) == 9
+
+    with patch("citadel.tasks.k8s_cluster_status.sync_core_integrations_task.delay"):
+        resp_sync = client.post(
+            f"/api/v1/k8s_clusters/{c_new['id']}/_actions",
+            json={"action": "sync_core_integrations"},
+        )
+        assert resp_sync.status_code == 200
+        sync_state = client.get(f"/api/v1/k8s_clusters/{c_new['id']}/_state").json()["sync_state"]
+        assert sync_state["total"] == 9
+        assert "fdb_operator" in sync_state["tasks"]
+
+    with patch(
+        "citadel.tasks.k8s_cluster_status.install_fdb_operator_task.delay"
+    ) as mock_delay:
+        resp = client.post(
+            f"/api/v1/k8s_clusters/{c_new['id']}/_actions",
+            json={"action": "install_fdb_operator"},
+        )
+        assert resp.status_code == 200
+        assert (
+            resp.json()["message"]
+            == "FoundationDB Operator installation triggered and status being refreshed."
+        )
+        mock_delay.assert_called_once_with(c_new["id"])
+
+        resp_state = client.get(f"/api/v1/k8s_clusters/{c_new['id']}/_state")
+        assert resp_state.json()["fdb_operator_installed"] is True
+
+
+@pytest.mark.asyncio
+async def test_install_fdb_operator_locks_images(test_stack):
+    """Verify InstallFdbOperatorAction renders chart, main image, and sidecar image from test_stack."""
+    from unittest.mock import AsyncMock
+    from citadel.service.k8s_cluster.model import K8sCluster, K8sClusterType
+    from citadel.service.k8s_cluster.actions import InstallFdbOperatorAction
+    import os
+
+    cluster = K8sCluster(
+        name="test-cluster-fdb-lock",
+        title="Test Cluster FDB Lock",
+        type=K8sClusterType.REMOTE,
+        kubeconfig="fake-kubeconfig",
+    )
+
+    mock_svc = MagicMock()
+    mock_svc.kubeconfig = AsyncMock(return_value="fake-kubeconfig")
+    mock_svc.get_stack = AsyncMock(return_value=test_stack)
+
+    applied_manifests = []
+
+    def mock_subprocess(*args, **kwargs):
+        cmd = args
+        if len(cmd) > 0 and "kubectl" in cmd:
+            path = cmd[-1]
+            if os.path.exists(path):
+                with open(path, "r") as f:
+                    applied_manifests.append(f.read())
+        mock_proc = MagicMock()
+        mock_proc.communicate = AsyncMock(return_value=(b"ok", b""))
+        mock_proc.returncode = 0
+        return mock_proc
+
+    with patch("asyncio.create_subprocess_exec", side_effect=mock_subprocess):
+        action = InstallFdbOperatorAction(cluster, mock_svc)
+        action._resolve_stack = AsyncMock(return_value=test_stack)
+        await action.run()
+
+        assert len(applied_manifests) == 1
+        manifest = applied_manifests[0]
+        assert "repoURL: https://test.example.com/fdb-operator" in manifest
+        assert "chart: fdb-operator" in manifest
+        assert "targetRevision: 0.99.0" in manifest
+        assert "repository: test.registry/foundationdb/fdb-kubernetes-operator" in manifest
+        assert 'tag: "v2.99.0"' in manifest
+        assert "repository: test.registry/foundationdb/foundationdb-kubernetes-sidecar" in manifest
+        assert 'tag: "7.1.99-1"' in manifest
 
 
 @pytest.mark.asyncio
@@ -1914,7 +2148,7 @@ async def test_sync_core_integrations_resume_reconciles_all_done_state(client: T
 
     state = client.get(f"/api/v1/k8s_clusters/{p1['id']}/_state").json()["sync_state"]
     assert state["status"] == "completed"
-    assert state["completed"] == 8
+    assert state["completed"] == 9
     assert state["completed_at"] is not None
 
 

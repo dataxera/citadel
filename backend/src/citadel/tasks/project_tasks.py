@@ -241,9 +241,12 @@ def sync_project_integrations_task(project_id: int):
 async def _sync_project_integrations_task(project_id: int):
     """Orchestrate project integrations sync: ensure Namespace first, then dispatch subtasks."""
     from citadel.service.project.actions import (
-        PROJECT_INTEGRATIONS,
         SyncProjectIntegrationsAction,
         build_initial_project_sync_state,
+    )
+    from citadel.service.project.k8s import (
+        get_project_integrations_for_stack,
+        resolve_project_stack,
     )
 
     orch_lock_key = _project_sync_lock_key(project_id, "__orchestrator__")
@@ -270,8 +273,11 @@ async def _sync_project_integrations_task(project_id: int):
                     )
                     return
 
+                stack = await resolve_project_stack(session, model)
+                active_integrations = get_project_integrations_for_stack(stack)
+
                 if not sync_state or not sync_state.get("tasks"):
-                    model.sync_state = build_initial_project_sync_state()
+                    model.sync_state = build_initial_project_sync_state(active_integrations)
                     flag_modified(model, "sync_state")
                     await session.commit()
                     sync_state = model.sync_state
@@ -324,8 +330,10 @@ async def _sync_project_integrations_task(project_id: int):
                 )
 
                 dispatched = 0
-                for key, _ in PROJECT_INTEGRATIONS:
+                for key, _ in active_integrations:
                     if key == "namespace":
+                        continue
+                    if latest_tasks and key not in latest_tasks:
                         continue
                     task_status = latest_tasks.get(key, {}).get("status", "pending")
                     if task_status in ("completed", "failed"):

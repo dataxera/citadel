@@ -453,9 +453,10 @@ def sync_core_integrations_task(k8s_cluster_id: int):
 async def _sync_core_integrations_task(k8s_cluster_id: int):
     """Orchestrate core integrations sync: ensure ArgoCD first, then dispatch incomplete integration tasks."""
     from citadel.service.k8s_cluster.actions import (
-        CORE_INTEGRATIONS,
         InstallArgoCDAction,
+        get_cluster_integrations_for_stack,
     )
+    from citadel.service.stack.model import Stack
 
     orch_lock_key = _sync_lock_key(k8s_cluster_id, "__orchestrator__")
     if not await acquire_task_lock(orch_lock_key, ttl=120):
@@ -559,9 +560,18 @@ async def _sync_core_integrations_task(k8s_cluster_id: int):
                     else {}
                 )
 
+                stack = (
+                    await session.get(Stack, model.stack_id)
+                    if getattr(model, "stack_id", None)
+                    else None
+                )
+                active_integrations = get_cluster_integrations_for_stack(stack)
+
                 dispatched = 0
-                for key, _, _ in CORE_INTEGRATIONS:
+                for key, _, _ in active_integrations:
                     if key == "argocd":
+                        continue
+                    if latest_tasks and key not in latest_tasks:
                         continue
                     task_status = latest_tasks.get(key, {}).get("status", "pending")
                     if task_status in ("completed", "failed"):
@@ -930,6 +940,39 @@ async def _install_doris_operator_task(k8s_cluster_id: int):
         except Exception as e:
             logger.error(
                 f"Error installing Doris Operator for cluster {k8s_cluster_id}: {e}"
+            )
+
+
+@app.task
+def install_fdb_operator_task(k8s_cluster_id: int):
+    """Trigger FoundationDB Operator installation for a cluster."""
+    logger.info(f"Triggering FoundationDB Operator installation for cluster {k8s_cluster_id}")
+    run_async(_install_fdb_operator_task(k8s_cluster_id))
+
+
+async def _install_fdb_operator_task(k8s_cluster_id: int):
+    """Async task implementation to deploy the FoundationDB Operator via its install action."""
+    engine = get_engine()
+    async with AsyncSession(engine, expire_on_commit=False) as session:
+
+        class MockRequest:
+            headers = {}
+
+        svc = K8sClusterService(MockRequest(), session)
+        try:
+            model = await svc.get(k8s_cluster_id)
+            from citadel.service.k8s_cluster.actions import InstallFdbOperatorAction
+
+            action = InstallFdbOperatorAction(model, svc)
+            await action.run()
+            await svc.poll_status(model)
+            await session.commit()
+            logger.info(
+                f"Successfully installed FoundationDB Operator for cluster {k8s_cluster_id}"
+            )
+        except Exception as e:
+            logger.error(
+                f"Error installing FoundationDB Operator for cluster {k8s_cluster_id}: {e}"
             )
 
 

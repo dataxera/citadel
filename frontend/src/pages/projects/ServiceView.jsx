@@ -14,7 +14,7 @@ import apiClient from '../../services/api';
 import { useVisibilityPolling } from '../../hooks/useStatePolling';
 import { useResourcePermissions } from '../../hooks/usePermissions';
 import { cn } from '../../utils/cn';
-import { PROJECT_INTEGRATIONS_CONFIG, projectNeedsIntegrationSync } from './projectIntegrations';
+import { getActiveProjectIntegrations, projectNeedsIntegrationSync } from './projectIntegrations';
 import StatusBadge from '../../components/StatusBadge';
 import ServiceDetailHeader from '../../components/service_tabs/ServiceDetailHeader';
 import ServiceViewTabs from '../../components/service_tabs/ServiceViewTabs';
@@ -441,8 +441,9 @@ const ServiceView = ({
                     syncState &&
                     syncState.total > 0
                 );
+                const activeProjectIntegrations = getActiveProjectIntegrations(projectState);
                 const completedCount = syncState?.completed || 0;
-                const totalCount = syncState?.total || PROJECT_INTEGRATIONS_CONFIG.length;
+                const totalCount = syncState?.total || activeProjectIntegrations.length;
                 const runningTasks = Object.values(syncTasks).filter(t => t.status === 'running');
 
                 return (
@@ -475,7 +476,7 @@ const ServiceView = ({
                                 }
                                 completedCount={completedCount}
                                 totalCount={totalCount}
-                                steps={PROJECT_INTEGRATIONS_CONFIG.reduce((acc, { key, name }) => {
+                                steps={activeProjectIntegrations.reduce((acc, { key, name }) => {
                                     const task = syncTasks[key];
                                     if (!task) return acc;
                                     acc.push({
@@ -509,7 +510,7 @@ const ServiceView = ({
                         />
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
-                            {PROJECT_INTEGRATIONS_CONFIG.map((item) => {
+                            {activeProjectIntegrations.map((item) => {
                                 const info = projectState?.integrations_status?.[item.key];
                                 const status = info?.status || 'offline';
                                 const version = info?.version;

@@ -7,8 +7,8 @@ import React, { useMemo, useState } from 'react';
 import { AlertCircle, ArrowLeft, ArrowRight, Briefcase, Check, Globe, Loader2, Plus } from 'lucide-react';
 import DynamicForm from '../../components/DynamicForm';
 import { cn } from '../../utils/cn';
-import { CORE_INTEGRATIONS_CONFIG, clusterNeedsIntegrationSync } from '../k8s_clusters/coreIntegrations';
-import { PROJECT_INTEGRATIONS_CONFIG, projectNeedsIntegrationSync } from '../projects/projectIntegrations';
+import { getActiveCoreIntegrations, clusterNeedsIntegrationSync } from '../k8s_clusters/coreIntegrations';
+import { getActiveProjectIntegrations, projectNeedsIntegrationSync } from '../projects/projectIntegrations';
 import ClusterSetupStep from './ClusterSetupStep';
 import LdapSetupStep from './LdapSetupStep';
 import ProjectBasicsStep from './ProjectBasicsStep';
@@ -401,7 +401,7 @@ const ProjectSetupStep = ({
                                 isSyncInProgress={isClusterSyncInProgress}
                                 isReady={isClusterReady}
                                 syncState={clusterSyncState}
-                                configList={CORE_INTEGRATIONS_CONFIG}
+                                configList={getActiveCoreIntegrations(targetClusterState)}
                                 syncButtonLabel="Sync Core Integrations"
                                 needsSyncTitle="Cluster Core Integrations Need Sync"
                                 needsSyncDescription="This project's Kubernetes cluster has unsynchronized core integrations. Sync them before deploying services."
@@ -481,7 +481,7 @@ const ProjectSetupStep = ({
                                 isSyncInProgress={isSyncInProgress}
                                 isReady={isReady}
                                 syncState={syncState}
-                                configList={PROJECT_INTEGRATIONS_CONFIG}
+                                configList={getActiveProjectIntegrations(projectState)}
                                 syncButtonLabel="Sync Project Integrations"
                                 needsSyncTitle="Project Integrations Need Sync"
                                 needsSyncDescription="Provision the Kubernetes namespace, ArgoCD AppProject, issuers, and gateway before deploying services."

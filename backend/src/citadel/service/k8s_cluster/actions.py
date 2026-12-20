@@ -38,8 +38,37 @@ CORE_INTEGRATIONS = [
     ("kafka_operator", "Kafka Operator", "kafka_operator_installed"),
     ("nifikop", "NiFi Operator", "nifikop_installed"),
     ("doris_operator", "Doris Operator", "doris_operator_installed"),
+    ("fdb_operator", "FoundationDB Operator", "fdb_operator_installed"),
     ("kube_prometheus_stack", "Kube Prometheus Stack", "kube_prometheus_stack_installed"),
 ]
+
+# Cluster integrations that require explicit stack support (no hardcoded fallback version).
+STACK_REQUIRED_CLUSTER_INTEGRATIONS: frozenset[str] = frozenset({"fdb_operator"})
+
+
+def get_cluster_integrations_for_stack(stack: Any | None) -> list[tuple[str, str, str]]:
+    """Return the subset of CORE_INTEGRATIONS supported by the given Stack.
+
+    When ``stack`` is ``None``, returns all base integrations that do not require
+    explicit stack support. When ``stack`` is provided, filters ``CORE_INTEGRATIONS``
+    by ``stack.get_cluster_integrations(...)``, preserving canonical order.
+    """
+    if stack is None:
+        return [
+            item
+            for item in CORE_INTEGRATIONS
+            if item[0] not in STACK_REQUIRED_CLUSTER_INTEGRATIONS
+        ]
+    known_keys = [key for key, _, _ in CORE_INTEGRATIONS]
+    supported_keys = stack.get_cluster_integrations(known_keys=known_keys)
+    if not supported_keys:
+        return [
+            item
+            for item in CORE_INTEGRATIONS
+            if item[0] not in STACK_REQUIRED_CLUSTER_INTEGRATIONS
+        ]
+    allowed = set(supported_keys)
+    return [item for item in CORE_INTEGRATIONS if item[0] in allowed]
 
 # Operators that conflict if already installed outside Citadel's ArgoCD management.
 # kube_prometheus_stack is intentionally excluded because it skips install if Prometheus already exists.
@@ -137,6 +166,20 @@ CONFLICTING_OPERATOR_CHECKS: list[dict[str, Any]] = [
             "control-plane=doris-operator",
         ),
     },
+    {
+        "key": "fdb_operator",
+        "label": "FoundationDB Operator",
+        "argo_app_name": "fdb-operator",
+        "stack_component": "fdb-operator",
+        "default_chart_version": "0.1.0",
+        "default_image_tag": "v2.3.0",
+        "helm_prefixes": ("sh.helm.release.v1.fdb-operator",),
+        "crds": ("foundationdbclusters.apps.foundationdb.org",),
+        "pod_selectors": (
+            "app.kubernetes.io/name=fdb-operator",
+            "app=fdb-kubernetes-operator-controller-manager",
+        ),
+    },
 ]
 
 
@@ -205,15 +248,22 @@ def _extract_pod_version(pod: Any) -> str | None:
     return None
 
 
-def build_initial_sync_state() -> dict:
+def build_initial_sync_state(
+    integrations: list[tuple[str, str, str]] | None = None,
+) -> dict:
     """Build the initial persistent sync_state payload for core integrations sync."""
+    active_integrations = (
+        integrations
+        if integrations is not None
+        else get_cluster_integrations_for_stack(None)
+    )
     now_iso = ts_now().isoformat()
     return {
         "status": "in_progress",
         "started_at": now_iso,
         "updated_at": now_iso,
         "completed_at": None,
-        "total": len(CORE_INTEGRATIONS),
+        "total": len(active_integrations),
         "completed": 0,
         "tasks": {
             key: {
@@ -224,7 +274,7 @@ def build_initial_sync_state() -> dict:
                 "updated_at": now_iso,
                 "attempts": 0,
             }
-            for key, label, _ in CORE_INTEGRATIONS
+            for key, label, _ in active_integrations
         },
     }
 
@@ -239,6 +289,7 @@ def get_integration_action_class(key: str):
         "kafka_operator": InstallKafkaOperatorAction,
         "nifikop": InstallNifikopAction,
         "doris_operator": InstallDorisOperatorAction,
+        "fdb_operator": InstallFdbOperatorAction,
         "kube_prometheus_stack": InstallKubePrometheusStackAction,
     }
     if key not in mapping:
@@ -1065,6 +1116,8 @@ class SyncCoreIntegrationsAction(InstallArgoCDAction):
             logger.debug(f"Could not list Helm secrets during conflict check: {e}")
 
         for spec in CONFLICTING_OPERATOR_CHECKS:
+            if expected_versions is not None and spec["key"] not in expected_versions:
+                continue
             app_obj = argo_apps_by_name.get(spec["argo_app_name"])
             labels = (app_obj.get("metadata", {}) or {}).get("labels") if app_obj else None
             manager = labels.get("manager") if isinstance(labels, dict) else None
@@ -1151,15 +1204,20 @@ class SyncCoreIntegrationsAction(InstallArgoCDAction):
         return conflicts
 
     async def _resolve_expected_versions(self) -> dict[str, tuple[str, str]]:
-        """Resolve expected (chart_version, image_tag) from the cluster's stack for all checked components."""
+        """Resolve expected (chart_version, image_tag) from the cluster's stack for supported components."""
+        stack = await self._resolve_stack()
+        allowed_keys = {key for key, _, _ in get_cluster_integrations_for_stack(stack)}
         expected: dict[str, tuple[str, str]] = {}
-        _, _, argo_chart_ver = await self.resolve_integration_chart(
-            "argocd", "main", "https://argoproj.github.io/argo-helm", "argo/argo-cd", ""
-        )
-        _, argo_img_tag = await self.resolve_integration_image("argocd", "main")
-        expected["argocd"] = (argo_chart_ver, argo_img_tag)
+        if "argocd" in allowed_keys:
+            _, _, argo_chart_ver = await self.resolve_integration_chart(
+                "argocd", "main", "https://argoproj.github.io/argo-helm", "argo/argo-cd", ""
+            )
+            _, argo_img_tag = await self.resolve_integration_image("argocd", "main")
+            expected["argocd"] = (argo_chart_ver, argo_img_tag)
 
         for spec in CONFLICTING_OPERATOR_CHECKS:
+            if spec["key"] not in allowed_keys:
+                continue
             comp = spec["stack_component"]
             _, _, chart_ver = await self.resolve_integration_chart(
                 comp, "main", "", "", spec["default_chart_version"]
@@ -1216,7 +1274,9 @@ class SyncCoreIntegrationsAction(InstallArgoCDAction):
         if not status_model:
             status_model = K8sClusterStatus(k8s_cluster_id=self.model.id)
             self.session.add(status_model)
-        initial_sync_state = build_initial_sync_state()
+        stack = await self._resolve_stack()
+        active_integrations = get_cluster_integrations_for_stack(stack)
+        initial_sync_state = build_initial_sync_state(active_integrations)
         triggered_by = None
         if self.svc and hasattr(self.svc.request, "state") and hasattr(self.svc.request.state, "user"):
             user = self.svc.request.state.user
@@ -1258,7 +1318,8 @@ class SyncCoreIntegrationsAction(InstallArgoCDAction):
         if not status:
             return
 
-        for key, label, installed_attr in CORE_INTEGRATIONS:
+        stack = await self._resolve_stack()
+        for key, label, installed_attr in get_cluster_integrations_for_stack(stack):
             action_cls = get_integration_action_class(key)
             action = action_cls(self.model, self.svc)
             action.session = self.session
@@ -1529,6 +1590,91 @@ class InstallDorisOperatorAction(InstallArgoCDAction):
     async def run(self):
         """Install Doris Operator to the cluster using ArgoCD Application"""
         logger.info(f"Installing Doris Operator for cluster {self.model.name}")
+        await self._apply_manifest_template()
+
+
+@K8sClusterService.register_action("install_fdb_operator")
+class InstallFdbOperatorAction(InstallArgoCDAction):
+    """Action to install FoundationDB Operator on the cluster."""
+
+    integration_key: str = "fdb_operator"
+    installed_attr: str = "fdb_operator_installed"
+
+    async def available(self) -> bool:
+        """Check if FoundationDB Operator action is available for the cluster's stack."""
+        stack = await self._resolve_stack()
+        if stack is None or not stack.supports_cluster_integration("fdb_operator"):
+            return False
+        stmt = select(K8sClusterStatus).where(
+            K8sClusterStatus.k8s_cluster_id == self.model.id
+        )
+        result = await self.session.exec(stmt)
+        status = result.one_or_none()
+        return not (status and status.fdb_operator_installed)
+
+    async def __call__(self, **kwargs):
+        """Queue FoundationDB Operator installation task asynchronously."""
+        from citadel.tasks.k8s_cluster_status import install_fdb_operator_task
+
+        stack = await self._resolve_stack()
+        if stack is None or not stack.supports_cluster_integration("fdb_operator"):
+            raise HTTPException(
+                status_code=400,
+                detail="FoundationDB Operator is not supported by this cluster's stack.",
+            )
+
+        stmt = select(K8sClusterStatus).where(
+            K8sClusterStatus.k8s_cluster_id == self.model.id
+        )
+        result = await self.session.exec(stmt)
+        status_model = result.one_or_none()
+        if not status_model:
+            status_model = K8sClusterStatus(k8s_cluster_id=self.model.id)
+            self.session.add(status_model)
+        status_model.fdb_operator_installed = True
+        await self.session.flush()
+
+        install_fdb_operator_task.delay(self.model.id)
+        return {
+            "status": "success",
+            "message": "FoundationDB Operator installation triggered and status being refreshed.",
+        }
+
+    async def _manifest_template(self) -> tuple[str, dict[str, Any]] | None:
+        """Return template name and kwargs for the FoundationDB Operator ArgoCD Application."""
+        stack = await self._resolve_stack()
+        if stack is None or not stack.supports_cluster_integration("fdb_operator"):
+            return None
+        chart_repo, chart_name, chart_version = await self.resolve_integration_chart(
+            "fdb-operator", "main", "ghcr.io/dataxera/citadel/charts", "fdb-operator", ""
+        )
+        if not chart_version:
+            return None
+        image, image_tag = await self.resolve_integration_image("fdb-operator", "main")
+        sidecar_image, sidecar_image_tag = await self.resolve_integration_image(
+            "fdb-operator", "sidecar"
+        )
+        return (
+            "fdb-operator.yml.j2",
+            {
+                "chart_repo": chart_repo,
+                "chart_name": chart_name,
+                "chart_version": chart_version,
+                "image": image,
+                "image_tag": image_tag,
+                "sidecar_image": sidecar_image,
+                "sidecar_image_tag": sidecar_image_tag,
+            },
+        )
+
+    async def run(self):
+        """Install FoundationDB Operator to the cluster using ArgoCD Application."""
+        stack = await self._resolve_stack()
+        if stack is None or not stack.supports_cluster_integration("fdb_operator"):
+            raise RuntimeError(
+                f"FoundationDB Operator is not supported by the stack configured on cluster {self.model.name}"
+            )
+        logger.info(f"Installing FoundationDB Operator for cluster {self.model.name}")
         await self._apply_manifest_template()
 
 

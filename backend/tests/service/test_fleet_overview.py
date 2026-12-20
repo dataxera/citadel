@@ -66,6 +66,7 @@ def test_fleet_overview_healthy_fleet(
             kafka_operator_installed=True,
             nifikop_installed=True,
             doris_operator_installed=True,
+            fdb_operator_installed=True,
             kube_prometheus_stack_installed=True,
             integrations_status={
                 "argocd": {"status": "online"},
@@ -75,6 +76,7 @@ def test_fleet_overview_healthy_fleet(
                 "kafka_operator": {"status": "online"},
                 "nifikop": {"status": "online"},
                 "doris_operator": {"status": "online"},
+                "fdb_operator": {"status": "online"},
                 "kube_prometheus_stack": {"status": "online"},
             },
             sync_state={"status": "completed"},
@@ -128,8 +130,8 @@ def test_fleet_overview_healthy_fleet(
     assert cluster_card["pv_bound"] == 1
     assert cluster_card["storage_total_gib"] == 150.0
     assert cluster_card["storage_used_gib"] == 32.5
-    assert cluster_card["integrations_installed"] == 8
-    assert cluster_card["integrations_total"] == 8
+    assert cluster_card["integrations_installed"] == 9
+    assert cluster_card["integrations_total"] == 9
     assert cluster_card["projects_count"] == 1
     assert cluster_card["services_total"] == 1
     assert cluster_card["services_online"] == 1
@@ -363,6 +365,7 @@ def test_fleet_overview_project_scoping(
                 kafka_operator_installed=True,
                 nifikop_installed=True,
                 doris_operator_installed=True,
+                fdb_operator_installed=True,
                 kube_prometheus_stack_installed=True,
             )
         )
@@ -461,6 +464,7 @@ def test_fleet_overview_unsynced_project_on_online_cluster_needs_sync(
                 kafka_operator_installed=True,
                 nifikop_installed=True,
                 doris_operator_installed=True,
+                fdb_operator_installed=True,
                 kube_prometheus_stack_installed=True,
                 integrations_status={
                     "argocd": {"status": "online"},
@@ -470,6 +474,7 @@ def test_fleet_overview_unsynced_project_on_online_cluster_needs_sync(
                     "kafka_operator": {"status": "online"},
                     "nifikop": {"status": "online"},
                     "doris_operator": {"status": "online"},
+                    "fdb_operator": {"status": "online"},
                     "kube_prometheus_stack": {"status": "online"},
                 },
                 sync_state={"status": "completed"},
@@ -605,6 +610,7 @@ def test_fleet_overview_outdated_cluster_integration_needs_sync(
                 kafka_operator_installed=True,
                 nifikop_installed=True,
                 doris_operator_installed=True,
+                fdb_operator_installed=True,
                 kube_prometheus_stack_installed=True,
                 integrations_status={
                     "argocd": {"status": "outdated", "drifted": True},
@@ -614,6 +620,7 @@ def test_fleet_overview_outdated_cluster_integration_needs_sync(
                     "kafka_operator": {"status": "online"},
                     "nifikop": {"status": "online"},
                     "doris_operator": {"status": "online"},
+                    "fdb_operator": {"status": "online"},
                     "kube_prometheus_stack": {"status": "online"},
                 },
                 sync_state={"status": "completed"},
@@ -658,6 +665,7 @@ def test_fleet_overview_drifted_project_integration_needs_sync(
                 kafka_operator_installed=True,
                 nifikop_installed=True,
                 doris_operator_installed=True,
+                fdb_operator_installed=True,
                 kube_prometheus_stack_installed=True,
                 integrations_status={
                     "argocd": {"status": "online"},
@@ -667,6 +675,7 @@ def test_fleet_overview_drifted_project_integration_needs_sync(
                     "kafka_operator": {"status": "online"},
                     "nifikop": {"status": "online"},
                     "doris_operator": {"status": "online"},
+                    "fdb_operator": {"status": "online"},
                     "kube_prometheus_stack": {"status": "online"},
                 },
                 sync_state={"status": "completed"},

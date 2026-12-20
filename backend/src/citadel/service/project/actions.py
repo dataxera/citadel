@@ -31,7 +31,9 @@ from citadel.service.ldap_config.service import LdapConfigService
 from citadel.service.project.k8s import (
     PROJECT_INTEGRATIONS,
     get_jinja_env as _get_jinja_env,
+    get_project_integrations_for_stack,
     render_project_integration_manifest,
+    resolve_project_stack,
 )
 
 logger = logging.getLogger(__name__)
@@ -40,15 +42,20 @@ _apply_log_callback: contextvars.ContextVar[Callable[[str], Awaitable[None]] | N
 )
 
 
-def build_initial_project_sync_state() -> dict[str, Any]:
+def build_initial_project_sync_state(
+    integrations: list[tuple[str, str]] | None = None,
+) -> dict[str, Any]:
     """Build the initial persistent sync_state payload for project integrations sync."""
+    active_integrations = (
+        integrations if integrations is not None else list(PROJECT_INTEGRATIONS)
+    )
     now_iso = ts_now().isoformat()
     return {
         "status": "in_progress",
         "started_at": now_iso,
         "updated_at": now_iso,
         "completed_at": None,
-        "total": len(PROJECT_INTEGRATIONS),
+        "total": len(active_integrations),
         "completed": 0,
         "tasks": {
             key: {
@@ -59,7 +66,7 @@ def build_initial_project_sync_state() -> dict[str, Any]:
                 "updated_at": now_iso,
                 "attempts": 0,
             }
-            for key, label in PROJECT_INTEGRATIONS
+            for key, label in active_integrations
         },
     }
 
@@ -195,7 +202,7 @@ async def _update_project_sync_task_state(
 
     sync_state["tasks"] = tasks
     sync_state["completed"] = completed_count
-    sync_state["total"] = len(PROJECT_INTEGRATIONS)
+    sync_state["total"] = len(tasks) if tasks else len(PROJECT_INTEGRATIONS)
     sync_state["updated_at"] = now_iso
 
     if has_failed and mark_remaining_failed_on_error:
@@ -230,7 +237,9 @@ class SyncProjectIntegrationsAction(BaseAction):
     async def __call__(self, **kwargs):
         from citadel.tasks.project_tasks import sync_project_integrations_task
 
-        initial_sync_state = build_initial_project_sync_state()
+        stack = await resolve_project_stack(self.session, self.model)
+        active_integrations = get_project_integrations_for_stack(stack)
+        initial_sync_state = build_initial_project_sync_state(active_integrations)
         triggered_by = None
         if self.svc and hasattr(self.svc.request, "state") and hasattr(self.svc.request.state, "user"):
             user = self.svc.request.state.user
@@ -413,8 +422,11 @@ class SyncProjectIntegrationsAction(BaseAction):
         """Execute all project integration sync steps sequentially with persistent progress."""
         logger.info(f"Syncing integrations for project {self.model.name}")
 
+        stack = await resolve_project_stack(self.session, self.model)
+        active_integrations = get_project_integrations_for_stack(stack)
+
         if not isinstance(self.model.sync_state, dict) or self.model.sync_state.get("status") != "in_progress":
-            self.model.sync_state = build_initial_project_sync_state()
+            self.model.sync_state = build_initial_project_sync_state(active_integrations)
             flag_modified(self.model, "sync_state")
             await self.session.commit()
 
@@ -422,7 +434,7 @@ class SyncProjectIntegrationsAction(BaseAction):
         res_cluster = await self.session.exec(stmt_cluster)
         cluster = res_cluster.one()
 
-        for key, _ in PROJECT_INTEGRATIONS:
+        for key, _ in active_integrations:
             manifest, skip_message = await self._render_integration_manifest(key)
             if (
                 skip_message is None

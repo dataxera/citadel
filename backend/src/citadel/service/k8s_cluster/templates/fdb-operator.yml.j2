@@ -1,0 +1,60 @@
+# SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
+# SPDX-License-Identifier: AGPLv3+
+
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: fdb-operator
+  namespace: argocd
+  labels:
+    {% if project_title %}
+    project: "{{ project_title }}"
+    {% endif %}
+    {% if service_title %}
+    service: "{{ service_title }}"
+    {% endif %}
+    manager: citadel
+  finalizers:
+  - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: {{ chart_repo }}
+    chart: {{ chart_name }}
+    targetRevision: {{ chart_version }}
+    helm:
+      values: |
+        globalMode:
+          enabled: true
+        {% if image or image_tag %}
+        image:
+          {% if image %}
+          repository: {{ image }}
+          {% endif %}
+          {% if image_tag %}
+          tag: "{{ image_tag }}"
+          {% endif %}
+        {% endif %}
+        {% if sidecar_image or sidecar_image_tag %}
+        initContainers:
+          "7.1":
+            image:
+              {% if sidecar_image %}
+              repository: {{ sidecar_image }}
+              {% endif %}
+              {% if sidecar_image_tag %}
+              tag: "{{ sidecar_image_tag }}"
+              {% endif %}
+              pullPolicy: IfNotPresent
+        {% endif %}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: fdb-operator
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
+    - RespectIgnoreDifferences=true
+    - ServerSideApply=true

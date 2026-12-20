@@ -296,6 +296,7 @@ def test_default_stack_file_versions_locked():
         "hive_metastore",
         "trino",
         "doris",
+        "foundationdb",
         "custom_app",
         "argocd",
         "cert-manager",
@@ -304,6 +305,7 @@ def test_default_stack_file_versions_locked():
         "kafka-operator",
         "nifikop-operator",
         "doris-operator",
+        "fdb-operator",
         "kube-prometheus-stack",
         "citadel_project_integrations",
     ]
@@ -328,6 +330,9 @@ def test_default_stack_file_versions_locked():
             )
 
     assert components["doris-operator"]["images"]["main"]["tag"] == "operator-26.99.1"
+    assert components["fdb-operator"]["images"]["main"]["tag"] == "v2.99.0"
+    assert components["fdb-operator"]["images"]["sidecar"]["tag"] == "7.1.99-1"
+    assert components["foundationdb"]["images"]["sidecar"]["tag"] == "7.1.99-1"
     assert components["doris"]["images"]["fe"]["repository"] == "test.registry/doris.fe-ubuntu"
     assert components["doris"]["images"]["fe"]["tag"] == "2.99.8"
     assert components["doris"]["images"]["be"]["repository"] == "test.registry/doris.be-ubuntu"
@@ -422,6 +427,77 @@ def test_stack_listing_sorted_new_to_old(client):
         "0.1.1",
         "0.1.0",
     ]
+
+
+def test_stack_integration_metadata_and_inference():
+    """Verify explicit integration lists, legacy component inference, and empty defaults on Stack."""
+    explicit_stack = Stack(
+        name="explicit",
+        title="Explicit",
+        version="0.3.0",
+        configuration={
+            "cluster_integrations": ["argocd", "cnpg", "fdb_operator"],
+            "project_integrations": ["namespace", "argocd_project"],
+        },
+    )
+    assert explicit_stack.get_cluster_integrations() == ["argocd", "cnpg", "fdb_operator"]
+    assert explicit_stack.supports_cluster_integration("fdb_operator") is True
+    assert explicit_stack.supports_cluster_integration("doris_operator") is False
+    assert explicit_stack.get_project_integrations() == ["namespace", "argocd_project"]
+    assert explicit_stack.supports_project_integration("namespace") is True
+    assert explicit_stack.supports_project_integration("envoy_gateway") is False
+
+    # Legacy stack without explicit cluster_integrations infers from components
+    legacy_stack = Stack(
+        name="legacy-021",
+        title="Legacy 0.2.1",
+        version="0.2.1",
+        configuration={
+            "components": {
+                "argocd": {},
+                "cnpg": {},
+                "doris-operator": {},
+            }
+        },
+    )
+    assert legacy_stack.get_cluster_integrations() == ["argocd", "cnpg", "doris_operator"]
+    assert legacy_stack.supports_cluster_integration("doris_operator") is True
+    assert legacy_stack.supports_cluster_integration("fdb_operator") is False
+    assert legacy_stack.get_project_integrations() == []
+    assert legacy_stack.supports_project_integration("namespace") is True
+
+    # Empty configuration falls back gracefully
+    empty_stack = Stack(name="empty", title="Empty", version="0.0.1", configuration={})
+    assert empty_stack.get_cluster_integrations() == []
+    assert empty_stack.supports_cluster_integration("argocd") is True
+    assert empty_stack.supports_cluster_integration("fdb_operator") is False
+
+
+def test_stack_integration_metadata_validation(client):
+    """Verify invalid configuration.cluster_integrations / project_integrations are rejected."""
+    resp_bad_cluster = client.post(
+        "/api/v1/stacks",
+        json={
+            "name": "bad-cluster-ints",
+            "title": "Bad Cluster Ints",
+            "version": "9.1.0",
+            "supported_k8s_versions": [],
+            "configuration": {"cluster_integrations": "argocd"},
+        },
+    )
+    assert resp_bad_cluster.status_code == 422
+
+    resp_bad_project = client.post(
+        "/api/v1/stacks",
+        json={
+            "name": "bad-project-ints",
+            "title": "Bad Project Ints",
+            "version": "9.1.1",
+            "supported_k8s_versions": [],
+            "configuration": {"project_integrations": [123]},
+        },
+    )
+    assert resp_bad_project.status_code == 422
 
 
 

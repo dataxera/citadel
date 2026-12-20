@@ -43,9 +43,15 @@ class K8sClusterState(BaseState):
                         "argocd": argocd_copy,
                     }
 
+        from .actions import get_cluster_integrations_for_stack
+
         stack = None
         if getattr(self.model, "stack_id", None):
             stack = await self.svc.session.get(Stack, self.model.stack_id)
+
+        status_data["supported_cluster_integrations"] = [
+            key for key, _, _ in get_cluster_integrations_for_stack(stack)
+        ]
 
         if stack:
             supported_versions = list(stack.supported_k8s_versions or [])
