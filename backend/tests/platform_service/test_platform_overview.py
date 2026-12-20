@@ -26,16 +26,24 @@ def _make_pod(
     ready: bool = True,
     restarts: int = 0,
     deletion_timestamp: datetime | None = None,
+    namespace: str = "proj-ns",
+    pvc_names: list[str] | None = None,
 ):
     """Build a mock Kubernetes Pod object."""
+    volumes = [
+        SimpleNamespace(persistent_volume_claim=SimpleNamespace(claim_name=claim))
+        for claim in (pvc_names or [])
+    ]
     return SimpleNamespace(
         metadata=SimpleNamespace(
             name=name,
+            namespace=namespace,
             creation_timestamp=datetime(2026, 12, 1, 10, 0, 0, tzinfo=timezone.utc),
             deletion_timestamp=deletion_timestamp,
         ),
         spec=SimpleNamespace(
             node_name="worker-1",
+            volumes=volumes,
             containers=[
                 SimpleNamespace(
                     resources=SimpleNamespace(
@@ -80,11 +88,20 @@ def _make_service(name: str, svc_type: str = "ClusterIP", port: int = 5432):
     )
 
 
-def _make_pvc(name: str, capacity: str = "10Gi"):
+def _make_pvc(
+    name: str,
+    capacity: str = "10Gi",
+    namespace: str = "proj-ns",
+    storage_class: str = "local-path",
+    volume_name: str = "pv-pg1-1",
+):
     """Build a mock Kubernetes PersistentVolumeClaim object."""
     return SimpleNamespace(
-        metadata=SimpleNamespace(name=name),
+        metadata=SimpleNamespace(name=name, namespace=namespace),
         spec=SimpleNamespace(
+            storage_class_name=storage_class,
+            volume_name=volume_name,
+            access_modes=["ReadWriteOnce"],
             resources=SimpleNamespace(requests={"storage": capacity}),
         ),
         status=SimpleNamespace(
@@ -154,11 +171,31 @@ async def test_collect_platform_overview_with_probe_prometheus_and_alertmanager(
         }
     }
     mock_core_v1.list_namespaced_pod.return_value = SimpleNamespace(
-        items=[_make_pod("pg1-1", phase="Running", ready=True, restarts=1)]
+        items=[_make_pod("pg1-1", phase="Running", ready=True, restarts=1, pvc_names=["pg1-1"])]
     )
     mock_core_v1.read_namespaced_service.side_effect = lambda name, namespace: _make_service(name)
     mock_core_v1.list_namespaced_persistent_volume_claim.return_value = SimpleNamespace(
         items=[_make_pvc("pg1-1", "10Gi")]
+    )
+    mock_core_v1.read_persistent_volume.return_value = SimpleNamespace(
+        metadata=SimpleNamespace(name="pv-pg1-1", creation_timestamp=None),
+        spec=SimpleNamespace(
+            persistent_volume_reclaim_policy="Retain",
+            storage_class_name="local-path",
+            access_modes=["ReadWriteOnce"],
+            capacity={"storage": "10Gi"},
+            claim_ref=SimpleNamespace(namespace="proj-ns", name="pg1-1"),
+        ),
+        status=SimpleNamespace(phase="Bound"),
+    )
+    mock_storage_v1 = MagicMock()
+    mock_storage_v1.list_storage_class.return_value = SimpleNamespace(
+        items=[
+            SimpleNamespace(
+                metadata=SimpleNamespace(name="local-path"),
+                allow_volume_expansion=True,
+            )
+        ]
     )
 
     # Alertmanager + Prometheus service discovery
@@ -266,6 +303,7 @@ async def test_collect_platform_overview_with_probe_prometheus_and_alertmanager(
         patch("citadel.platform_service.overview._build_k8s_client", return_value=mock_api_client),
         patch("citadel.platform_service.overview.client.CoreV1Api", return_value=mock_core_v1),
         patch("citadel.platform_service.overview.client.CustomObjectsApi", return_value=mock_custom_api),
+        patch("citadel.platform_service.overview.client.StorageV1Api", return_value=mock_storage_v1),
         patch("citadel.platform_service.overview.probe_tcp", side_effect=_mock_probe_tcp),
     ):
         result = await collect_platform_overview(
@@ -292,6 +330,34 @@ async def test_collect_platform_overview_with_probe_prometheus_and_alertmanager(
     assert result["resources"]["memory"]["used_gib"] == 0.5
     assert result["resources"]["storage"]["used_gib"] == 2.0
     assert result["resources"]["storage"]["capacity_gib"] == 10.0
+    assert len(result["resources"]["storage"]["pvcs"]) == 1
+    pvc_detail = result["resources"]["storage"]["pvcs"][0]
+    assert pvc_detail["name"] == "pg1-1"
+    assert pvc_detail["namespace"] == "proj-ns"
+    assert pvc_detail["status"] == "Bound"
+    assert pvc_detail["phase"] == "Bound"
+    assert pvc_detail["storage_class"] == "local-path"
+    assert pvc_detail["volume_name"] == "pv-pg1-1"
+    assert pvc_detail["reclaim_policy"] == "Retain"
+    assert pvc_detail["attached_pods"] == ["pg1-1"]
+    assert pvc_detail["is_attached"] is True
+    assert pvc_detail["allow_volume_expansion"] is True
+    assert pvc_detail["used_gib"] == 2.0
+    assert pvc_detail["capacity_gib"] == 10.0
+    assert pvc_detail["utilization_pct"] == 20.0
+    assert result["resources"]["storage"]["cluster_id"] == 99
+    assert len(result["resources"]["storage"]["pvs"]) == 1
+    pv_detail = result["resources"]["storage"]["pvs"][0]
+    assert pv_detail["name"] == "pv-pg1-1"
+    assert pv_detail["status"] == "Bound"
+    assert pv_detail["reclaim_policy"] == "Retain"
+    assert pv_detail["storage_class"] == "local-path"
+    assert pv_detail["claim_namespace"] == "proj-ns"
+    assert pv_detail["claim_name"] == "pg1-1"
+    assert pv_detail["allow_volume_expansion"] is True
+    assert pv_detail["used_gib"] == 2.0
+    assert pv_detail["capacity_gib"] == 10.0
+    assert pv_detail["utilization_pct"] == 20.0
 
     assert result["alertmanager_available"] is True
     assert result["prometheus_available"] is True

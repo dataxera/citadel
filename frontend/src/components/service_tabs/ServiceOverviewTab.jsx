@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: AGPLv3+
 
 import React, { useState, useCallback } from 'react';
+import { useOutletContext } from 'react-router-dom';
 import {
     Activity,
     AlertTriangle,
     Bell,
     CheckCircle2,
     Cpu,
-    HardDrive,
     Loader2,
     MemoryStick,
     Network,
@@ -17,9 +17,11 @@ import {
     Zap,
 } from 'lucide-react';
 import apiClient from '../../services/api';
+import { useResourcePermissions } from '../../hooks/usePermissions';
 import { useVisibilityPolling } from '../../hooks/useStatePolling';
 import { cn } from '../../utils/cn';
 import PageLayout from '../PageLayout';
+import StoragePanel from '../StoragePanel';
 
 const formatAge = (isoTimestamp) => {
     if (!isoTimestamp) return '—';
@@ -78,45 +80,6 @@ const AlertSeverityBadge = ({ severity }) => {
               ? 'dxc-badge-warning'
               : 'dxc-badge-neutral';
     return <span className={cls}>{norm.toUpperCase()}</span>;
-};
-
-const PvcPhaseBadge = ({ phase }) => {
-    const norm = (phase || 'unknown').toLowerCase();
-    const cls =
-        norm === 'bound'
-            ? 'dxc-badge-success'
-            : norm === 'pending'
-              ? 'dxc-badge-warning'
-              : norm === 'lost' || norm === 'failed'
-                ? 'dxc-badge-danger'
-                : 'dxc-badge-neutral';
-    return <span className={cls}>{(phase || 'Unknown').toUpperCase()}</span>;
-};
-
-const PvcUtilizationCell = ({ pvc }) => {
-    const cap = typeof pvc.capacity_gib === 'number' ? pvc.capacity_gib : 0;
-    const hasTelemetry = typeof pvc.used_gib === 'number';
-    if (!hasTelemetry) {
-        return <span className="text-xs text-slate-400">No live telemetry</span>;
-    }
-    const pct = cap > 0 ? Math.min(100, Math.round((pvc.used_gib / cap) * 100)) : 0;
-    const barClass = pct >= 90 ? 'bg-red-500' : pct >= 80 ? 'bg-amber-500' : 'bg-emerald-500';
-    return (
-        <div className="min-w-[160px] space-y-1">
-            <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">
-                    {pvc.used_gib.toFixed(2)} / {cap.toFixed(2)} GiB
-                </span>
-                <span className="text-[11px] font-bold text-slate-400 tabular-nums">{pct}%</span>
-            </div>
-            <div className="h-1.5 w-full bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
-                <div
-                    className={cn('h-full transition-all duration-500', barClass)}
-                    style={{ width: `${pct}%` }}
-                />
-            </div>
-        </div>
-    );
 };
 
 const ResourceCard = ({ title, icon, used, total, requested, unit, barColor, subtitle }) => {
@@ -184,9 +147,15 @@ const ServiceOverviewTab = ({
     deployButtonText = 'DEPLOY CLUSTER',
     headerContent = null,
 }) => {
+    const { darkMode = true } = useOutletContext() || {};
     const [overview, setOverview] = useState(null);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
+    const storageClusterId = overview?.resources?.storage?.cluster_id || null;
+    const { canUpdate: canUpdateCluster, canDelete: canDeleteCluster } = useResourcePermissions(
+        '/k8s_clusters',
+        { resourceId: storageClusterId },
+    );
 
     const fetchOverview = useCallback(
         async (refresh = false) => {
@@ -262,6 +231,7 @@ const ServiceOverviewTab = ({
     const cpu = resources.cpu || {};
     const mem = resources.memory || {};
     const pvcs = resources.storage?.pvcs || [];
+    const pvs = resources.storage?.pvs || [];
 
     return (
         <div className="dxc-overview-tab space-y-6 animate-in fade-in duration-500">
@@ -329,51 +299,52 @@ const ServiceOverviewTab = ({
                 />
             </div>
 
-            {/* 2. Storage (Persistent Volume Claims) */}
-            <div className="dxc-overview-pvcs-card rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 overflow-hidden">
-                <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                        <HardDrive size={18} className="text-emerald-500" />
-                        <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                            Storage / PVCs ({pvcs.length})
-                        </h3>
-                    </div>
-                </div>
-                {pvcs.length === 0 ? (
-                    <div className="p-6 text-sm text-slate-500 text-center">No persistent volume claims found for this service.</div>
-                ) : (
-                    <div className="overflow-x-auto">
-                        <table className="w-full text-left text-sm">
-                            <thead className="bg-slate-50 dark:bg-slate-800/50 text-xs uppercase text-slate-500">
-                                <tr>
-                                    <th className="px-5 py-3">PVC Name</th>
-                                    <th className="px-5 py-3">Status</th>
-                                    <th className="px-5 py-3">Capacity</th>
-                                    <th className="px-5 py-3">Usage</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                                {pvcs.map((pvc) => (
-                                    <tr key={pvc.name} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
-                                        <td className="px-5 py-3 font-mono text-xs font-semibold text-slate-800 dark:text-slate-200">
-                                            {pvc.name}
-                                        </td>
-                                        <td className="px-5 py-3">
-                                            <PvcPhaseBadge phase={pvc.phase} />
-                                        </td>
-                                        <td className="px-5 py-3 font-mono text-xs text-slate-500 tabular-nums">
-                                            {typeof pvc.capacity_gib === 'number' ? `${pvc.capacity_gib.toFixed(2)} GiB` : '—'}
-                                        </td>
-                                        <td className="px-5 py-3">
-                                            <PvcUtilizationCell pvc={pvc} />
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                )}
-            </div>
+            {/* 2. Storage (PVCs & PVs) */}
+            <StoragePanel
+                darkMode={darkMode}
+                pvcs={pvcs}
+                pvs={pvs}
+                defaultNamespace={overview?.namespace || ''}
+                emptyPvcsMessage="No persistent volume claims found for this service."
+                emptyPvsMessage="No persistent volumes found for this service."
+                canUpdate={Boolean(storageClusterId && canUpdateCluster)}
+                canDelete={Boolean(storageClusterId && canDeleteCluster)}
+                onResizePvc={
+                    storageClusterId
+                        ? (ns, name, newSizeGib) =>
+                              apiClient.put(
+                                  `/k8s_clusters/${storageClusterId}/_pvcs/${encodeURIComponent(ns)}/${encodeURIComponent(name)}/resize`,
+                                  { new_size_gib: newSizeGib },
+                              )
+                        : null
+                }
+                onResizeVolume={
+                    storageClusterId
+                        ? (name, newSizeGib) =>
+                              apiClient.put(
+                                  `/k8s_clusters/${storageClusterId}/_volumes/${encodeURIComponent(name)}/resize`,
+                                  { new_size_gib: newSizeGib },
+                              )
+                        : null
+                }
+                onDeletePvc={
+                    storageClusterId
+                        ? (ns, name) =>
+                              apiClient.delete(
+                                  `/k8s_clusters/${storageClusterId}/_pvcs/${encodeURIComponent(ns)}/${encodeURIComponent(name)}`,
+                              )
+                        : null
+                }
+                onDeleteVolume={
+                    storageClusterId
+                        ? (name) =>
+                              apiClient.delete(
+                                  `/k8s_clusters/${storageClusterId}/_volumes/${encodeURIComponent(name)}`,
+                              )
+                        : null
+                }
+                onAfterChange={() => fetchOverview(true)}
+            />
 
             {/* 2. Pods */}
             <div className="dxc-overview-pods-card rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 overflow-hidden">

@@ -12,7 +12,6 @@ from kubernetes import client, config
 from pydantic import BaseModel, Field
 
 from citadel.fw.k8s_metrics import (
-    BYTES_PER_GIB,
     find_alertmanager_service,
     find_prometheus_service,
     proxy_json_get,
@@ -22,6 +21,10 @@ from citadel.fw.k8s_metrics import (
 )
 from citadel.service.k8s_cluster.model import K8sCluster, K8sClusterType
 from citadel.service.k8s_cluster.service import (
+    build_pvc_node_map,
+    build_pvc_pod_map,
+    build_pvcs_details,
+    build_pvs_details,
     parse_k8s_bytes_to_gib,
     parse_k8s_cpu,
 )
@@ -313,6 +316,7 @@ def _collect_k8s_overview_sync(
 
     # 1. Pods
     pods_by_name: dict[str, dict[str, Any]] = {}
+    raw_pods_by_name: dict[str, Any] = {}
     pod_selectors = spec.pod_label_selectors or [f"app.kubernetes.io/instance={service_name}"]
     for selector in pod_selectors:
         try:
@@ -322,6 +326,7 @@ def _collect_k8s_overview_sync(
             for pod in getattr(pod_list, "items", None) or []:
                 info = _extract_pod_info(pod)
                 pods_by_name[info["name"]] = info
+                raw_pods_by_name[info["name"]] = pod
         except Exception as e:
             logger.debug(f"Failed listing pods with selector '{selector}': {e}")
 
@@ -409,46 +414,62 @@ def _collect_k8s_overview_sync(
         if prom_info and pvcs_by_name
         else {}
     )
-    pvc_usage = {
-        pvc_name: {
-            out_key: entry[src_key] / BYTES_PER_GIB
-            for out_key, src_key in (
-                ("used_gib", "used_bytes"),
-                ("capacity_gib", "capacity_bytes"),
-            )
-            if src_key in entry
-        }
-        for (ns, pvc_name), entry in raw_pvc_stats.items()
-        if ns == namespace and pvc_name in pvcs_by_name
-    }
+    ordered_pvcs = [pvcs_by_name[name] for name in sorted(pvcs_by_name.keys())]
+    pvs_items: list[Any] = []
+    seen_pv_names: set[str] = set()
+    for pvc in ordered_pvcs:
+        vol_name = getattr(getattr(pvc, "spec", None), "volume_name", None)
+        if not vol_name or vol_name in seen_pv_names:
+            continue
+        seen_pv_names.add(vol_name)
+        try:
+            pv = core_v1.read_persistent_volume(name=vol_name)
+            if pv:
+                pvs_items.append(pv)
+        except Exception as e:
+            logger.debug(f"Failed reading PV '{vol_name}': {e}")
 
-    pvc_items: list[dict[str, Any]] = []
+    storage_classes: dict[str, bool] = {}
+    if ordered_pvcs:
+        try:
+            storage_v1 = client.StorageV1Api(k8s_client)
+            sc_res = storage_v1.list_storage_class()
+            for sc in getattr(sc_res, "items", None) or []:
+                sc_meta = getattr(sc, "metadata", None)
+                sc_name = getattr(sc_meta, "name", None) if sc_meta else None
+                if sc_name:
+                    storage_classes[sc_name] = bool(
+                        getattr(sc, "allow_volume_expansion", False)
+                    )
+        except Exception as e:
+            logger.debug(f"Failed listing storage classes: {e}")
+
+    raw_pods = list(raw_pods_by_name.values())
+    pvc_pods = build_pvc_pod_map(raw_pods)
+    pvc_nodes = build_pvc_node_map(raw_pods)
+    pvc_items = build_pvcs_details(
+        pvcs_items=ordered_pvcs,
+        pvs_items=pvs_items,
+        volume_stats=raw_pvc_stats,
+        pvc_pods=pvc_pods,
+        storage_classes=storage_classes,
+    )
+    pv_items = build_pvs_details(
+        pvs_items=pvs_items,
+        volume_stats=raw_pvc_stats,
+        pvc_pods=pvc_pods,
+        storage_classes=storage_classes,
+        pvc_nodes=pvc_nodes,
+    )
     storage_capacity_total = 0.0
     storage_used_total = 0.0
     has_storage_telemetry = False
-    for pvc_name in sorted(pvcs_by_name.keys()):
-        pvc = pvcs_by_name[pvc_name]
-        status_cap = (getattr(getattr(pvc, "status", None), "capacity", None) or {}).get("storage")
-        spec_req = (
-            getattr(getattr(getattr(pvc, "spec", None), "resources", None), "requests", None) or {}
-        ).get("storage")
-        cap_gib = parse_k8s_bytes_to_gib(status_cap or spec_req)
-        usage_entry = pvc_usage.get(pvc_name, {})
-        if "capacity_gib" in usage_entry and usage_entry["capacity_gib"] > 0:
-            cap_gib = usage_entry["capacity_gib"]
-        used_gib = usage_entry.get("used_gib")
-        if used_gib is not None:
+    for item in pvc_items:
+        item["phase"] = item["status"]
+        storage_capacity_total += float(item.get("capacity_gib") or 0.0)
+        if item.get("used_gib") is not None:
             has_storage_telemetry = True
-            storage_used_total += used_gib
-        storage_capacity_total += cap_gib
-        pvc_items.append(
-            {
-                "name": pvc_name,
-                "phase": getattr(getattr(pvc, "status", None), "phase", None) or "Unknown",
-                "capacity_gib": round(cap_gib, 3),
-                "used_gib": round(used_gib, 3) if used_gib is not None else None,
-            }
-        )
+            storage_used_total += float(item["used_gib"])
 
     resources = {
         "cpu": {
@@ -464,7 +485,9 @@ def _collect_k8s_overview_sync(
         "storage": {
             "used_gib": round(storage_used_total, 3) if has_storage_telemetry else None,
             "capacity_gib": round(storage_capacity_total, 3),
+            "cluster_id": cluster.id,
             "pvcs": pvc_items,
+            "pvs": pv_items,
         },
     }
 
