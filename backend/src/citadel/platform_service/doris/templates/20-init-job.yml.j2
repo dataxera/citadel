@@ -42,7 +42,7 @@ spec:
             - -c
             - |
               set -e
-              FE_HOST="{{ name }}-fe-service.{{ namespace }}.svc.cluster.local"
+              FE_HOST="{{ fe_service_name }}.{{ namespace }}.svc.cluster.local"
               FE_PORT="9030"
 
               echo "Waiting for Doris FE at ${FE_HOST}:${FE_PORT}..."

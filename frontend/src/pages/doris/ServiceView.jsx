@@ -134,23 +134,26 @@ const ServiceView = ({
         const ns = platformState?.extra_data?.namespace || 'default';
         const isDecoupled = selectedPlatform?.deployment_mode === 'decoupled';
         if (selectedPlatform) {
+            const feServiceName = isDecoupled
+                ? `${selectedPlatform.name}-fe`
+                : `${selectedPlatform.name}-fe-service`;
             endpoints.push({
                 title: 'MySQL Protocol (Direct)',
                 subtitle: 'Internal Only',
-                code: `${selectedPlatform.name}-fe-service.${ns}.svc.cluster.local:9030`,
+                code: `${feServiceName}.${ns}.svc.cluster.local:9030`,
                 description: 'Internal MySQL query port (9030) for connecting applications and analytics engines.'
             });
             endpoints.push({
                 title: 'Frontend Web UI / REST',
                 subtitle: 'Internal Only',
-                code: `http://${selectedPlatform.name}-fe-service.${ns}.svc.cluster.local:8030`,
+                code: `http://${feServiceName}.${ns}.svc.cluster.local:8030`,
                 description: 'Internal HTTP endpoint for Web Console and Stream Load operations.'
             });
             if (isDecoupled) {
                 endpoints.push({
                     title: 'MetaService (MS)',
                     subtitle: 'Internal Only',
-                    code: `${selectedPlatform.name}-ms-service.${ns}.svc.cluster.local:5000`,
+                    code: `${selectedPlatform.name}-ms.${ns}.svc.cluster.local:5000`,
                     description: 'Internal MetaService gRPC endpoint backed by FoundationDB.'
                 });
             }

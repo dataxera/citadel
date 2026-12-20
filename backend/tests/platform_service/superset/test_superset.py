@@ -12,6 +12,7 @@ from citadel.config import settings
 from citadel.crypto import encrypt_password
 from citadel.platform_service.superset.model import SupersetPlatform, SupersetPlatformState, SupersetRoleMapping
 from citadel.platform_service.superset.service import SupersetPlatformService
+from citadel.platform_service.doris.service import DorisPlatformService
 from citadel.platform_service.pgsql import PgSqlPlatformState
 from citadel.fw.model import AsyncSession
 from citadel.service.ldap_config.model import LdapConfig
@@ -234,6 +235,7 @@ async def test_superset_template_rendering(mock_service_dependencies):
     mock_doris_svc = MagicMock()
     mock_doris_model = MagicMock()
     mock_doris_model.name = "mydoris"
+    mock_doris_model.deployment_mode = "coupled"
     mock_doris_model.admin_password = "doris_pass"
     mock_doris_svc.get = AsyncMock(return_value=mock_doris_model)
     mock_doris_state = MagicMock()
@@ -253,6 +255,7 @@ async def test_superset_template_rendering(mock_service_dependencies):
         mock_ds_class.get_service = AsyncMock(return_value=mock_ds_svc)
         mock_trino_class.get_service = AsyncMock(return_value=mock_trino_svc)
         mock_doris_class.get_service = AsyncMock(return_value=mock_doris_svc)
+        mock_doris_class.fe_service_name.side_effect = DorisPlatformService.fe_service_name
         
         # Mock project relationship
         mock_project = MagicMock()
@@ -718,11 +721,13 @@ async def test_superset_doris_datasource_handling(mock_service_dependencies):
     doris_active = MagicMock()
     doris_active.id = 101
     doris_active.name = "doris-prod"
+    doris_active.deployment_mode = "coupled"
     doris_active.admin_password = "p@ss:word/123"
 
     doris_inactive = MagicMock()
     doris_inactive.id = 102
     doris_inactive.name = "doris-dev"
+    doris_inactive.deployment_mode = "coupled"
     doris_inactive.admin_password = "simplepassword"
 
     async def get_doris(doris_id):
@@ -747,6 +752,7 @@ async def test_superset_doris_datasource_handling(mock_service_dependencies):
 
         mock_pg_class.get_service = AsyncMock(return_value=mock_pgsql_svc)
         mock_doris_class.get_service = AsyncMock(return_value=mock_doris_svc)
+        mock_doris_class.fe_service_name.side_effect = DorisPlatformService.fe_service_name
 
         mock_project = MagicMock()
         mock_project.ldap_config_id = None
@@ -763,6 +769,67 @@ async def test_superset_doris_datasource_handling(mock_service_dependencies):
         assert doris_entry["expose_in_sqllab"] is True
         # Verify URL escaping for special characters in password
         assert "mysql+pymysql://root:p%40ss%3Aword%2F123@doris-prod-fe-service.doris-ns.svc.cluster.local:9030/" == doris_entry["sqlalchemy_uri"]
+
+
+@pytest.mark.asyncio
+async def test_superset_decoupled_doris_datasource_host(mock_service_dependencies):
+    """Test Superset uses <name>-fe hostname when referencing a decoupled Doris cluster."""
+    request, session = mock_service_dependencies
+    svc = SupersetPlatformService(request, session)
+
+    model = SupersetPlatform(
+        name="superset-doris-dec",
+        title="Superset Decoupled Doris",
+        project_id=1,
+        platform_pgsql_id=1,
+        doris_ids=[201],
+        sqllab_enabled=True,
+    )
+
+    mock_pgsql_svc = MagicMock()
+    mock_pgsql_model = MagicMock()
+    mock_pgsql_model.name = "mypsql"
+    mock_pgsql_svc.get = AsyncMock(return_value=mock_pgsql_model)
+    mock_pgsql_state = MagicMock()
+    mock_pgsql_state.extra_data = {"namespace": "superset-ns"}
+    mock_pgsql_state.db_user = "usr"
+    mock_pgsql_state.db_pass = "pass"
+    mock_pgsql_state.db_name = "superset"
+    mock_pgsql_state.host = "pg-host"
+    mock_pgsql_state.port = 5432
+    mock_pgsql_svc.platform_state = AsyncMock(return_value=mock_pgsql_state)
+    mock_pgsql_svc._resolve_namespace = AsyncMock(return_value="superset-ns")
+
+    doris_decoupled = MagicMock()
+    doris_decoupled.id = 201
+    doris_decoupled.name = "doris-cloud"
+    doris_decoupled.deployment_mode = "decoupled"
+    doris_decoupled.admin_password = "secret"
+
+    mock_doris_svc = MagicMock()
+    mock_doris_svc.get = AsyncMock(return_value=doris_decoupled)
+    mock_doris_svc.platform_state = AsyncMock(return_value=MagicMock(active=True))
+    mock_doris_svc._resolve_namespace = AsyncMock(return_value="doris-ns")
+
+    with patch("citadel.platform_service.superset.service.PgSqlPlatformService") as mock_pg_class, \
+         patch("citadel.platform_service.superset.service.DorisPlatformService") as mock_doris_class, \
+         patch("citadel.platform_service.superset.service.decrypt_password", side_effect=lambda x: x):
+        mock_pg_class.get_service = AsyncMock(return_value=mock_pgsql_svc)
+        mock_doris_class.get_service = AsyncMock(return_value=mock_doris_svc)
+        mock_doris_class.fe_service_name.side_effect = DorisPlatformService.fe_service_name
+
+        mock_project = MagicMock()
+        mock_project.ldap_config_id = None
+        mock_project.ingress_domain = None
+        mock_project.name = "myproject"
+        svc.project = AsyncMock(return_value=mock_project)
+
+        vars = await svc.template_vars(model)
+        assert len(vars["datasources"]) == 1
+        assert (
+            vars["datasources"][0]["sqlalchemy_uri"]
+            == "mysql+pymysql://root:secret@doris-cloud-fe.doris-ns.svc.cluster.local:9030/"
+        )
 
 
 def test_superset_none_list_fields_validation():

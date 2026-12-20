@@ -510,7 +510,7 @@ class SupersetPlatformService(PlatformService[SupersetPlatform]):
                         "drivername": "mysql+pymysql",
                         "username": "root",
                         "password": admin_pass,
-                        "host": f"{doris_model.name}-fe-service.{doris_namespace}.svc.cluster.local",
+                        "host": f"{DorisPlatformService.fe_service_name(doris_model)}.{doris_namespace}.svc.cluster.local",
                         "port": 9030,
                         "database": "",
                     }

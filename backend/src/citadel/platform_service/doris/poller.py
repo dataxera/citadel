@@ -220,17 +220,18 @@ class DorisPoller:
 
         # Derive Query and HTTP URIs
         if status == "online":
+            fe_svc = DorisPlatformService.fe_service_name(self.model)
             lb_ips = extra_data.get("load_balancer_ips", [])
             if lb_ips:
                 state.query_uri = f"mysql://root:{admin_pass}@{lb_ips[0]}:3306"
             else:
-                state.query_uri = f"mysql://root:{admin_pass}@{self.model.name}-fe-service.{namespace}.svc.cluster.local:9030"
+                state.query_uri = f"mysql://root:{admin_pass}@{fe_svc}.{namespace}.svc.cluster.local:9030"
 
             # HTTP URI (Ingress when configured, otherwise internal ClusterIP service)
             if project.ingress_domain:
                 state.fe_http_uri = f"https://{self.model.name}.{project.ingress_domain}"
             else:
-                state.fe_http_uri = f"http://{self.model.name}-fe-service.{namespace}.svc.cluster.local:8030"
+                state.fe_http_uri = f"http://{fe_svc}.{namespace}.svc.cluster.local:8030"
 
         state.admin_user = "root"
         state.admin_password = admin_pass

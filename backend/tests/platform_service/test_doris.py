@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPLv3+
 
 import pytest
+import yaml
 from unittest.mock import MagicMock, AsyncMock, patch
 from fastapi import Request
 from pydantic import ValidationError
@@ -257,6 +258,7 @@ async def test_doris_render_manifests(mock_service_dependencies):
     svc.project = AsyncMock(return_value=mock_project)
 
     manifests = await svc.render_manifests(model)
+    docs = [d for d in yaml.safe_load_all(manifests) if d]
     assert "kind: Application" in manifests
     assert "kind: Secret" in manifests
     assert "kind: Service" in manifests
@@ -270,6 +272,36 @@ async def test_doris_render_manifests(mock_service_dependencies):
     assert "port: 3306" in manifests
     assert "targetPort: 9030" in manifests
     assert "type: NodePort" not in manifests
+    assert not any(d.get("kind") == "ConfigMap" for d in docs)
+
+    route = next(d for d in docs if d.get("kind") == "HTTPRoute")
+    assert route["spec"]["rules"][0]["backendRefs"][0] == {
+        "name": "doris-main-fe-service",
+        "port": 8030,
+    }
+
+    lb_svc = next(
+        d for d in docs if d.get("kind") == "Service" and d["metadata"]["name"] == "doris-main-mysql-lb"
+    )
+    assert lb_svc["spec"]["selector"] == {
+        "app.doris.ownerreference/name": "doris-main-fe",
+        "app.kubernetes.io/component": "fe",
+    }
+    assert "app.kubernetes.io/instance" not in lb_svc["spec"]["selector"]
+
+    job = next(d for d in docs if d.get("kind") == "Job")
+    job_script = job["spec"]["template"]["spec"]["containers"][0]["command"][2]
+    assert 'FE_HOST="doris-main-fe-service.proj1.svc.cluster.local"' in job_script
+
+    app = next(d for d in docs if d.get("kind") == "Application")
+    vals = yaml.safe_load(app["spec"]["source"]["helm"]["values"])
+    fe_conf = vals["feSpec"]["configMap"]["fe.conf"]
+    assert "JAVA_OPTS_FOR_JDK_17" in fe_conf
+    assert "-Xms3072m" in fe_conf
+    assert "-Xmx3072m" in fe_conf
+    be_conf = vals["beSpec"]["configMap"]["be.conf"]
+    assert "mem_limit = 80%" in be_conf
+    assert "max_compaction_threads = 4" in be_conf
 
 
 @pytest.mark.asyncio
@@ -617,8 +649,10 @@ async def test_doris_decoupled_template_vars_and_manifests(mock_service_dependen
         assert vars_dict["ms_image"] == "apache/doris"
         assert vars_dict["ms_image_tag"] == "ms-4.1.5"
         assert vars_dict["disaggregated_chart_name"] == "doris-disaggregated"
+        assert vars_dict["fe_service_name"] == "doris-cloud-fe"
 
         manifests = await svc.render_manifests(model)
+        docs = [d for d in yaml.safe_load_all(manifests) if d]
         assert "chart: doris-disaggregated" in manifests
         assert "fdbClusterName: \"fdb-shared\"" in manifests
         assert "namespace: \"fdb-ns\"" in manifests
@@ -628,6 +662,46 @@ async def test_doris_decoupled_template_vars_and_manifests(mock_service_dependen
         assert "computeSpec:" in manifests
         assert "CREATE STORAGE VAULT IF NOT EXISTS" in manifests
         assert "SET ${STORAGE_VAULT_NAME} AS DEFAULT STORAGE VAULT" in manifests
+
+        route = next(d for d in docs if d.get("kind") == "HTTPRoute")
+        assert route["spec"]["rules"][0]["backendRefs"][0] == {
+            "name": "doris-cloud-fe",
+            "port": 8030,
+        }
+
+        lb_svc = next(
+            d for d in docs if d.get("kind") == "Service" and d["metadata"]["name"] == "doris-cloud-mysql-lb"
+        )
+        assert lb_svc["spec"]["selector"] == {
+            "app.doris.disaggregated.cluster": "doris-cloud",
+            "app.doris.disaggregated.ownerreference/name": "doris-cloud",
+            "app.doris.disaggregated.type": "fe",
+        }
+        assert "app.kubernetes.io/instance" not in lb_svc["spec"]["selector"]
+        assert "app.kubernetes.io/component" not in lb_svc["spec"]["selector"]
+
+        job = next(d for d in docs if d.get("kind") == "Job")
+        job_script = job["spec"]["template"]["spec"]["containers"][0]["command"][2]
+        assert 'FE_HOST="doris-cloud-fe.analytics-ns.svc.cluster.local"' in job_script
+
+        fe_cm = next(
+            d for d in docs if d.get("kind") == "ConfigMap" and d["metadata"]["name"] == "fe-configmap"
+        )
+        assert fe_cm["metadata"]["namespace"] == "analytics-ns"
+        fe_conf = fe_cm["data"]["fe.conf"]
+        assert "JAVA_OPTS_FOR_JDK_17" in fe_conf
+        assert "-Xms3072m" in fe_conf
+        assert "-Xmx3072m" in fe_conf
+        assert "enable_fqdn_mode=true" in fe_conf
+        assert "-Xmx8192m" not in fe_conf
+
+        app = next(d for d in docs if d.get("kind") == "Application")
+        assert {
+            "group": "",
+            "kind": "ConfigMap",
+            "name": "fe-configmap",
+            "jsonPointers": ["/data"],
+        } in app["spec"]["ignoreDifferences"]
 
 
 @pytest.mark.asyncio
@@ -697,6 +771,141 @@ async def test_doris_poller_decoupled_counts(mock_service_dependencies):
 
 
 @pytest.mark.asyncio
+async def test_doris_poller_decoupled_fallback_uris(mock_service_dependencies):
+    """Test DorisPoller uses decoupled -fe service name for internal fallback URIs."""
+    request, session = mock_service_dependencies
+    svc = DorisPlatformService(request, session)
+
+    model = DorisPlatform(
+        id=24,
+        name="doris-cloud",
+        title="Doris Cloud",
+        project_id=1,
+        deployment_mode="decoupled",
+        platform_fdb_id=3,
+        s3_storage_id=5,
+        s3_location="s3://my-doris-bucket/cluster-1",
+        admin_password=encrypt_password("supersecret123"),
+    )
+
+    state = DorisPlatformState(platform_id=24, active=True)
+    svc.platform_state = AsyncMock(return_value=state)
+    svc.kubeconfig = AsyncMock(return_value=None)
+    svc._resolve_namespace = AsyncMock(return_value="default")
+    svc.project = AsyncMock(return_value=MagicMock(ingress_domain=None))
+
+    with patch("asyncio.to_thread") as mock_thread:
+        mock_thread.return_value = (
+            "online",
+            "Sync: Synced, Health: Healthy | Pods: FE 3/3, MS 1/1, CG 3/3",
+            {"sync": {"status": "Synced"}, "health": {"status": "Healthy"}, "load_balancer_ips": []},
+            [],
+            [],
+        )
+        poller = DorisPoller(svc, model)
+        await poller.poll()
+
+    assert state.query_uri == "mysql://root:supersecret123@doris-cloud-fe.default.svc.cluster.local:9030"
+    assert state.fe_http_uri == "http://doris-cloud-fe.default.svc.cluster.local:8030"
+
+
+@pytest.mark.asyncio
+async def test_doris_overview_spec_coupled_and_decoupled(mock_service_dependencies):
+    """Test overview_spec returns accurate service names for coupled and decoupled modes."""
+    request, session = mock_service_dependencies
+    svc = DorisPlatformService(request, session)
+
+    coupled = DorisPlatform(name="doris-coupled", title="Coupled", project_id=1, deployment_mode="coupled")
+    coupled_spec = await svc.overview_spec(coupled)
+    assert "doris-coupled-fe-service" in coupled_spec.service_names
+    assert "doris-coupled-fe-internal" in coupled_spec.service_names
+    assert "doris-coupled-be-service" in coupled_spec.service_names
+    assert "doris-coupled-be-internal" in coupled_spec.service_names
+    assert "doris-coupled-mysql-lb" in coupled_spec.service_names
+
+    decoupled = DorisPlatform(
+        name="doris-dec",
+        title="Decoupled",
+        project_id=1,
+        deployment_mode="decoupled",
+        platform_fdb_id=1,
+        s3_storage_id=1,
+        s3_location="s3://bucket/prefix",
+        compute_group_name="cg1",
+    )
+    dec_spec = await svc.overview_spec(decoupled)
+    assert "doris-dec-fe" in dec_spec.service_names
+    assert "doris-dec-fe-internal" in dec_spec.service_names
+    assert "doris-dec-ms" in dec_spec.service_names
+    assert "doris-dec-cg1" in dec_spec.service_names
+    assert "doris-dec-cg1-external" in dec_spec.service_names
+    assert "doris-dec-mysql-lb" in dec_spec.service_names
+    assert "doris-dec-fe-service" not in dec_spec.service_names
+    assert "doris-dec-ms-service" not in dec_spec.service_names
+
+
+@pytest.mark.asyncio
+async def test_doris_nullable_orm_fields_render_manifests(mock_service_dependencies):
+    """Test manifest rendering backfills legacy NULL ORM columns for both modes."""
+    request, session = mock_service_dependencies
+    svc = DorisPlatformService(request, session)
+
+    mock_project = MagicMock(title="P1", ingress_domain="apps.example.com")
+    mock_project.name = "p1"
+    svc.project = AsyncMock(return_value=mock_project)
+    svc._resolve_namespace = AsyncMock(return_value="p1-ns")
+
+    coupled = DorisPlatform(name="doris-null-c", title="Null C", project_id=1, deployment_mode="coupled")
+    coupled.fe_jvm_xms_gb = None
+    coupled.fe_jvm_xmx_gb = None
+    coupled.fe_jvm_extra_opts = None
+    coupled.be_mem_limit_pct = None
+    coupled.be_max_compaction_threads = None
+    coupled_manifests = await svc.render_manifests(coupled)
+    assert "-Xms3072m" in coupled_manifests
+    assert "-Xmx3072m" in coupled_manifests
+    assert "mem_limit = 80%" in coupled_manifests
+    assert "max_compaction_threads = 4" in coupled_manifests
+
+    decoupled = DorisPlatform(
+        name="doris-null-d",
+        title="Null D",
+        project_id=1,
+        deployment_mode="decoupled",
+        platform_fdb_id=1,
+        s3_storage_id=1,
+        s3_location="s3://bucket/prefix",
+    )
+    decoupled.fe_jvm_xms_gb = None
+    decoupled.fe_jvm_xmx_gb = None
+    decoupled.fe_jvm_extra_opts = None
+    decoupled.be_mem_limit_pct = None
+    decoupled.be_max_compaction_threads = None
+
+    mock_s3 = MagicMock(
+        endpoint_url="https://s3.example.com",
+        region="us-east-1",
+        access_key="AKIA",
+        secret_key=encrypt_password("SEC"),
+        verify_ssl=True,
+    )
+    mock_s3_svc = MagicMock(get=AsyncMock(return_value=mock_s3))
+    mock_fdb_model = MagicMock()
+    mock_fdb_model.name = "fdb-1"
+    mock_fdb_svc = MagicMock(
+        get=AsyncMock(return_value=mock_fdb_model),
+        _resolve_namespace=AsyncMock(return_value="p1-ns"),
+    )
+    with (
+        patch("citadel.platform_service.doris.service.S3StorageService.get_service", new=AsyncMock(return_value=mock_s3_svc)),
+        patch("citadel.platform_service.doris.service.FoundationDBPlatformService.get_service", new=AsyncMock(return_value=mock_fdb_svc)),
+    ):
+        decoupled_manifests = await svc.render_manifests(decoupled)
+    assert "-Xms3072m" in decoupled_manifests
+    assert "-Xmx3072m" in decoupled_manifests
+
+
+@pytest.mark.asyncio
 async def test_doris_decoupled_requires_stack_0_2_0(mock_service_dependencies):
     """Test that decoupled mode is rejected on stack < 0.2.0 and allowed on >= 0.2.0."""
     from citadel.fw.exc import FieldValidationError
@@ -763,7 +972,56 @@ async def test_doris_per_component_affinity(mock_service_dependencies):
 
     vars_dict = await svc.template_vars(model)
     assert "node-role.kubernetes.io/fe-nodes" in vars_dict["fe_affinity_yaml"]
-    assert "app.kubernetes.io/component: fe" in vars_dict["fe_affinity_yaml"]
+    assert "app.doris.cluster" in vars_dict["fe_affinity_yaml"]
+    assert "app.kubernetes.io/component" in vars_dict["fe_affinity_yaml"]
+    assert "fe" in vars_dict["fe_affinity_yaml"]
+    assert "app.kubernetes.io/instance" not in vars_dict["fe_affinity_yaml"]
     assert "node-role.kubernetes.io/be-nodes" in vars_dict["be_affinity_yaml"]
-    assert "app.kubernetes.io/component: be" in vars_dict["be_affinity_yaml"]
+    assert "app.doris.cluster" in vars_dict["be_affinity_yaml"]
+    assert "app.kubernetes.io/component" in vars_dict["be_affinity_yaml"]
+    assert "be" in vars_dict["be_affinity_yaml"]
+    assert "app.kubernetes.io/instance" not in vars_dict["be_affinity_yaml"]
     assert "fe-nodes" not in vars_dict["be_affinity_yaml"]
+
+    decoupled = DorisPlatform.model_validate(
+        {
+            "id": 26,
+            "name": "doris-dec-aff",
+            "title": "Doris Dec Aff",
+            "project_id": 1,
+            "deployment_mode": "decoupled",
+            "platform_fdb_id": 1,
+            "s3_storage_id": 1,
+            "s3_location": "s3://bucket/prefix",
+            "compute_group_name": "cg_fast",
+            "fe_deployment_method": "require_different_nodes",
+            "be_deployment_method": "prefer_different_nodes",
+            "ms_deployment_method": "prefer_different_nodes",
+        }
+    )
+    mock_s3 = MagicMock(
+        endpoint_url="https://s3.example.com",
+        region="us-east-1",
+        access_key="AKIA",
+        secret_key=encrypt_password("SEC"),
+        verify_ssl=True,
+    )
+    mock_s3_svc = MagicMock(get=AsyncMock(return_value=mock_s3))
+    mock_fdb_model = MagicMock()
+    mock_fdb_model.name = "fdb-1"
+    mock_fdb_svc = MagicMock(
+        get=AsyncMock(return_value=mock_fdb_model),
+        _resolve_namespace=AsyncMock(return_value="p1-ns"),
+    )
+    with (
+        patch("citadel.platform_service.doris.service.S3StorageService.get_service", new=AsyncMock(return_value=mock_s3_svc)),
+        patch("citadel.platform_service.doris.service.FoundationDBPlatformService.get_service", new=AsyncMock(return_value=mock_fdb_svc)),
+    ):
+        dec_vars = await svc.template_vars(decoupled)
+    assert "app.doris.disaggregated.cluster" in dec_vars["fe_affinity_yaml"]
+    assert "app.doris.disaggregated.type" in dec_vars["fe_affinity_yaml"]
+    assert "app.doris.disaggregated.cluster" in dec_vars["be_affinity_yaml"]
+    assert "app.doris.disaggregated.cg-uniqueid" in dec_vars["be_affinity_yaml"]
+    assert "cg_fast" in dec_vars["be_affinity_yaml"]
+    assert "app.doris.disaggregated.type" in dec_vars["ms_affinity_yaml"]
+    assert "app.kubernetes.io/instance" not in dec_vars["fe_affinity_yaml"]

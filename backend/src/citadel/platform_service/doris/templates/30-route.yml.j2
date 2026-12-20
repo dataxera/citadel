@@ -26,6 +26,6 @@ spec:
             type: PathPrefix
             value: /
       backendRefs:
-        - name: {{ name }}-fe-service
+        - name: {{ fe_service_name }}
           port: 8030
 {% endif %}

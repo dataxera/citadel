@@ -39,6 +39,18 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
         return "/platform/doris"
 
     @classmethod
+    def fe_service_name(cls, model: DorisPlatform) -> str:
+        """Return the Kubernetes Service name for Doris FE based on deployment mode."""
+        if model.deployment_mode == "decoupled":
+            return f"{model.name}-fe"
+        return f"{model.name}-fe-service"
+
+    @classmethod
+    def ms_service_name(cls, model: DorisPlatform) -> str:
+        """Return the Kubernetes Service name for Doris MetaService (decoupled mode)."""
+        return f"{model.name}-ms"
+
+    @classmethod
     def internal_fields(cls) -> list[str]:
         """Fields not exposed in standard resource representations."""
         return super().internal_fields() + [
@@ -369,6 +381,18 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
         """Resolves template variables required to render Doris manifests."""
         vars = model.model_dump()
 
+        # Backfill nullable ORM fields for legacy DB rows
+        vars.update(DorisPlatform._compute_memory_defaults(vars))
+        if vars.get("fe_jvm_extra_opts") is None:
+            vars["fe_jvm_extra_opts"] = "-XX:+UseG1GC"
+        if vars.get("be_mem_limit_pct") is None:
+            vars["be_mem_limit_pct"] = 80
+        if vars.get("be_max_compaction_threads") is None:
+            vars["be_max_compaction_threads"] = 4
+        vars["fe_jvm_xms_mb"] = int(round((vars.get("fe_jvm_xms_gb") or 3.0) * 1024))
+        vars["fe_jvm_xmx_mb"] = int(round((vars.get("fe_jvm_xmx_gb") or 3.0) * 1024))
+        vars["fe_service_name"] = self.fe_service_name(model)
+
         if model.admin_password:
             try:
                 vars["admin_password"] = decrypt_password(model.admin_password)
@@ -454,15 +478,26 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
         vars["ingress_domain"] = project.ingress_domain
 
         # Per-component scheduling / affinity
-        self.populate_component_scheduling_vars(
-            model,
-            vars,
-            [
-                ("fe", {"app.kubernetes.io/instance": model.name, "app.kubernetes.io/component": "fe"}),
-                ("be", {"app.kubernetes.io/instance": model.name, "app.kubernetes.io/component": "be"}),
-                ("ms", {"app.kubernetes.io/instance": model.name, "app.kubernetes.io/component": "ms"}),
-            ],
-        )
+        if model.deployment_mode == "decoupled":
+            component_labels = [
+                ("fe", {"app.doris.disaggregated.cluster": model.name, "app.doris.disaggregated.type": "fe"}),
+                (
+                    "be",
+                    {
+                        "app.doris.disaggregated.cluster": model.name,
+                        "app.doris.disaggregated.type": "compute",
+                        "app.doris.disaggregated.cg-uniqueid": model.compute_group_name,
+                    },
+                ),
+                ("ms", {"app.doris.disaggregated.cluster": model.name, "app.doris.disaggregated.type": "ms"}),
+            ]
+        else:
+            component_labels = [
+                ("fe", {"app.doris.cluster": model.name, "app.kubernetes.io/component": "fe"}),
+                ("be", {"app.doris.cluster": model.name, "app.kubernetes.io/component": "be"}),
+                ("ms", {"app.doris.cluster": model.name, "app.kubernetes.io/component": "ms"}),
+            ]
+        self.populate_component_scheduling_vars(model, vars, component_labels)
 
         return vars
 
@@ -533,15 +568,15 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
 
     async def overview_spec(self, model: DorisPlatform) -> ServiceOverviewSpec:
         """Return Doris operator selectors for Doris overview."""
-        service_names = [
-            f"{model.name}-fe-service",
-            f"{model.name}-fe-internal",
-        ]
         if model.deployment_mode == "decoupled":
-            service_names.extend([
-                f"{model.name}-ms-service",
-                f"{model.name}-{model.compute_group_name}-service",
-            ])
+            service_names = [
+                f"{model.name}-fe",
+                f"{model.name}-fe-internal",
+                f"{model.name}-ms",
+                f"{model.name}-{model.compute_group_name}",
+                f"{model.name}-{model.compute_group_name}-external",
+                f"{model.name}-mysql-lb",
+            ]
             pod_selectors = [
                 f"app.doris.disaggregated.cluster={model.name}",
                 f"job-name={model.name}-auth-init",
@@ -549,10 +584,13 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
             svc_selectors = [f"app.doris.disaggregated.cluster={model.name}"]
             pvc_selectors = [f"app.doris.disaggregated.cluster={model.name}"]
         else:
-            service_names.extend([
+            service_names = [
+                f"{model.name}-fe-service",
+                f"{model.name}-fe-internal",
                 f"{model.name}-be-service",
                 f"{model.name}-be-internal",
-            ])
+                f"{model.name}-mysql-lb",
+            ]
             pod_selectors = [
                 f"app.doris.cluster={model.name}",
                 f"job-name={model.name}-auth-init",
@@ -563,8 +601,6 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
                 f"app.doris.ownerreference/name={model.name}-be",
                 f"app.doris.ownerreference/name={model.name}-fe",
             ]
-        if getattr(model, "enable_loadbalancer", False):
-            service_names.append(f"{model.name}-mysql-lb")
 
         return ServiceOverviewSpec(
             pod_label_selectors=pod_selectors,

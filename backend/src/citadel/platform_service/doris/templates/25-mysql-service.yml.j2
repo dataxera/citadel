@@ -23,6 +23,12 @@ spec:
       targetPort: 9030
       protocol: TCP
   selector:
+    {% if deployment_mode == "decoupled" %}
+    app.doris.disaggregated.cluster: {{ name }}
+    app.doris.disaggregated.ownerreference/name: {{ name }}
+    app.doris.disaggregated.type: fe
+    {% else %}
+    app.doris.ownerreference/name: {{ name }}-fe
     app.kubernetes.io/component: fe
-    app.kubernetes.io/instance: {{ name }}
+    {% endif %}
 {% endif %}
