@@ -4,7 +4,7 @@ SPDX-License-Identifier: AGPLv3+
 */
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { HardDrive } from 'lucide-react';
+import { HardDrive, ShieldCheck, Network, ScrollText, Database, Layers } from 'lucide-react';
 import { useNotification } from '../../providers/NotificationProvider';
 import PlatformServiceView from '../../components/PlatformServiceView';
 import { InternalNetworkAccessBlock, CredentialBlock } from '../../components/ServiceBlocks';
@@ -129,6 +129,97 @@ const ServiceView = ({
         }
     };
 
+    const renderOverviewHeader = () => {
+        if (!selectedPlatform) return null;
+
+        const redundancyMode = selectedPlatform.redundancy_mode || 'double';
+        const statelessValue = selectedPlatform.stateless_count === -1
+            ? 'Auto'
+            : (selectedPlatform.stateless_count ?? '—');
+        const statelessSubtitle = selectedPlatform.stateless_count === -1
+            ? 'Managed by operator (-1)'
+            : 'Proxies & resolvers';
+
+        const stats = [
+            {
+                id: 'fdb-stat-redundancy',
+                label: 'Redundancy Mode',
+                value: redundancyMode.charAt(0).toUpperCase() + redundancyMode.slice(1),
+                subtitle: 'Replication policy',
+                icon: <ShieldCheck size={16} />,
+                iconClass: 'bg-emerald-500/10 text-emerald-500',
+            },
+            {
+                id: 'fdb-stat-controllers',
+                label: 'Cluster Controllers',
+                value: selectedPlatform.cluster_controller_count ?? '—',
+                subtitle: 'Control plane',
+                icon: <Network size={16} />,
+                iconClass: 'bg-blue-500/10 text-blue-500',
+            },
+            {
+                id: 'fdb-stat-logs',
+                label: 'Log Processes',
+                value: selectedPlatform.log_count ?? '—',
+                subtitle: selectedPlatform.log_storage_size
+                    ? `Tx logs · ${selectedPlatform.log_storage_size}`
+                    : 'Transaction logs',
+                icon: <ScrollText size={16} />,
+                iconClass: 'bg-amber-500/10 text-amber-500',
+            },
+            {
+                id: 'fdb-stat-storage',
+                label: 'Storage Processes',
+                value: selectedPlatform.storage_count ?? '—',
+                subtitle: selectedPlatform.storage_size
+                    ? `Key-value · ${selectedPlatform.storage_size}`
+                    : 'Key-value storage',
+                icon: <Database size={16} />,
+                iconClass: 'bg-purple-500/10 text-purple-500',
+            },
+            {
+                id: 'fdb-stat-stateless',
+                label: 'Stateless Processes',
+                value: statelessValue,
+                subtitle: statelessSubtitle,
+                icon: <Layers size={16} />,
+                iconClass: 'bg-cyan-500/10 text-cyan-500',
+            },
+        ];
+
+        return (
+            <div
+                id="foundationdb-cluster-topology-overview"
+                className="dxc-fdb-overview-topology grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4"
+            >
+                {stats.map(({ id, label, value, subtitle, icon, iconClass }) => (
+                    <div
+                        key={id}
+                        id={id}
+                        className="dxc-fdb-stat-card p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 flex flex-col justify-between gap-3"
+                    >
+                        <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                {label}
+                            </span>
+                            <div className={`p-2 rounded-xl shrink-0 ${iconClass}`}>
+                                {icon}
+                            </div>
+                        </div>
+                        <div>
+                            <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums leading-tight">
+                                {value}
+                            </div>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 truncate">
+                                {subtitle}
+                            </p>
+                        </div>
+                    </div>
+                ))}
+            </div>
+        );
+    };
+
     const renderConnectTab = () => {
         const ns = platformState?.namespace || platformState?.extra_data?.namespace || 'default';
         const cmName = platformState?.config_map_name || (selectedPlatform ? `${selectedPlatform.name}-config` : '');
@@ -140,14 +231,6 @@ const ServiceView = ({
                 code: `${ns}/${cmName}`,
                 description: 'ConfigMap containing the fdb.cluster file for Kubernetes clients and Doris MetaService.'
             });
-            if (platformState?.connection_string) {
-                endpoints.push({
-                    title: 'FDB Connection String',
-                    subtitle: 'Internal Only',
-                    code: platformState.connection_string,
-                    description: 'FoundationDB coordinator connection string.'
-                });
-            }
         }
 
         return (
@@ -159,14 +242,14 @@ const ServiceView = ({
                         endpoints={endpoints}
                     />
                 )}
-                {selectedPlatform && (
+                {platformState?.connection_string && (
                     <CredentialBlock
                         darkMode={darkMode}
                         credentials={[
-                            { label: 'Redundancy Mode', value: selectedPlatform.redundancy_mode || 'double' },
                             {
-                                label: 'Process Counts (CC / Log / Storage / Stateless)',
-                                value: `${selectedPlatform.cluster_controller_count} / ${selectedPlatform.log_count} / ${selectedPlatform.storage_count} / ${selectedPlatform.stateless_count}`
+                                label: 'FDB Connection String',
+                                value: platformState.connection_string,
+                                isMasked: true,
                             },
                         ]}
                     />
@@ -195,6 +278,7 @@ const ServiceView = ({
             iconClassName="text-amber-400"
             entityPath="/platform/foundationdb"
             fetchPlatforms={fetchPlatforms}
+            overviewHeaderContent={renderOverviewHeader()}
             renderConnectTab={renderConnectTab}
             initialTab={initialTab}
             decommissionWarningText="Permanently delete all associated Kubernetes resources and data for this FoundationDB cluster. This action cannot be undone."

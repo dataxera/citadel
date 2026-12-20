@@ -5,6 +5,7 @@ import asyncio
 import logging
 import tempfile
 from kubernetes import client, config
+from citadel.crypto import encrypt_password
 from citadel.fw.model import ts_now
 from citadel.platform_service.base import evaluate_argocd_app_status
 from .model import FoundationDBPlatform
@@ -112,6 +113,6 @@ class FoundationDBPoller:
         state.namespace = namespace
         state.config_map_name = f"{self.model.name}-config"
         if conn_str:
-            state.connection_string = conn_str
+            state.connection_string = encrypt_password(conn_str)
         state.last_heartbeat = ts_now()
         await self.service.session.flush()

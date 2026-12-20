@@ -5,6 +5,8 @@ import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 from fastapi import Request
 from pydantic import ValidationError
+from citadel.config import settings
+from citadel.crypto import decrypt_password, encrypt_password, generate_fernet_key
 from citadel.fw.model import AsyncSession
 from citadel.platform_service.foundationdb import (
     FoundationDBPlatform,
@@ -12,6 +14,7 @@ from citadel.platform_service.foundationdb import (
     FoundationDBPlatformState,
     FoundationDBPoller,
 )
+from citadel.platform_service.foundationdb.state import FoundationDBState
 
 
 @pytest.fixture
@@ -214,8 +217,9 @@ async def test_foundationdb_restart_service_patches_cr(mock_service_dependencies
 
 
 @pytest.mark.asyncio
-async def test_foundationdb_poller(mock_service_dependencies):
-    """Test FoundationDBPoller reads FoundationDBCluster health and connectionString."""
+async def test_foundationdb_poller(mock_service_dependencies, monkeypatch):
+    """Test FoundationDBPoller reads FoundationDBCluster health and encrypts connectionString."""
+    monkeypatch.setattr(settings, "fernet_key", generate_fernet_key())
     request, session = mock_service_dependencies
     svc = FoundationDBPlatformService(request, session)
 
@@ -253,8 +257,39 @@ async def test_foundationdb_poller(mock_service_dependencies):
     assert state.status == "online"
     assert state.config_map_name == "fdb-shared-config"
     assert state.namespace == "analytics-ns"
-    assert state.connection_string == "fdb_shared:secret@fdb-shared-log:4501"
+    assert state.connection_string is not None
+    assert state.connection_string != "fdb_shared:secret@fdb-shared-log:4501"
+    assert "secret" not in state.connection_string
+    assert decrypt_password(state.connection_string) == "fdb_shared:secret@fdb-shared-log:4501"
     assert "ProcessGroups: 7/7" in state.message
+
+
+@pytest.mark.asyncio
+async def test_foundationdb_state_decrypts_connection_string(mock_service_dependencies, monkeypatch):
+    """Test FoundationDBState.get decrypts connection_string and handles legacy plaintext."""
+    monkeypatch.setattr(settings, "fernet_key", generate_fernet_key())
+    request, session = mock_service_dependencies
+    svc = FoundationDBPlatformService(request, session)
+    model = FoundationDBPlatform(id=2, name="fdb-shared", title="FDB Shared", project_id=1)
+
+    encrypted = encrypt_password("fdb_shared:secret@fdb-shared-log:4501")
+    state = FoundationDBPlatformState(
+        platform_id=2,
+        active=True,
+        namespace="analytics-ns",
+        config_map_name="fdb-shared-config",
+        connection_string=encrypted,
+    )
+    svc.platform_state = AsyncMock(return_value=state)
+    svc.get_argocd_url = AsyncMock(return_value=None)
+
+    result = await FoundationDBState(model, svc).get()
+    assert result["connection_string"] == "fdb_shared:secret@fdb-shared-log:4501"
+
+    # Legacy/plaintext fallback should not raise
+    state.connection_string = "legacy_plain:pw@fdb:4501"
+    legacy_result = await FoundationDBState(model, svc).get()
+    assert legacy_result["connection_string"] == "legacy_plain:pw@fdb:4501"
 
 
 @pytest.mark.asyncio
