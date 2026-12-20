@@ -7,7 +7,8 @@ from pathlib import Path
 import time
 from typing import Optional
 
-from fastapi import HTTPException, Request
+from fastapi import HTTPException, Request, WebSocketException
+from starlette.requests import HTTPConnection
 import httpx
 import jwt
 from sqlmodel import select
@@ -114,15 +115,21 @@ async def get_superadmin(request: Request, session: AsyncSession) -> Optional[Us
 
 
 async def verify_token(
-    request: Request,
+    request: HTTPConnection,
     session: AsyncSession,
 ):
     """Verify bearer token for incoming requests unless exempt or auth is disabled."""
     if not settings.enable_auth:
         return
 
-    # Exemptions
     path = request.url.path
+    # WebSocket upgrades do not carry Authorization headers; exempt only ticket-authenticated exec sockets.
+    if request.scope.get("type") == "websocket":
+        if path.startswith("/api/v1/k8s_clusters/") and path.endswith("/_exec"):
+            return
+        raise WebSocketException(code=4401, reason="Not authenticated")
+
+    # Exemptions
     if path in ["/health", "/feature-flags", "/api/v1/_brand"]:
         return
     if (

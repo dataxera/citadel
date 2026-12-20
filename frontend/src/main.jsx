@@ -12,6 +12,8 @@ const LoginPage = lazy(() => import('./pages/LoginPage'))
 const CallbackPage = lazy(() => import('./pages/CallbackPage'))
 const ProjectsPage = lazy(() => import('./pages/projects/Page'))
 const K8sClustersPage = lazy(() => import('./pages/k8s_clusters/Page'))
+const PodTerminalPage = lazy(() => import('./pages/k8s_clusters/PodTerminalPage'))
+const PodLogsPage = lazy(() => import('./pages/k8s_clusters/PodLogsPage'))
 const DatabaseSourcesPage = lazy(() => import('./pages/data_sources/DatabaseSourcesPage'))
 const PgSqlPage = lazy(() => import('./pages/pgsql/Page'))
 const S3StoragePage = lazy(() => import('./pages/s3_storage/Page'))
@@ -90,6 +92,14 @@ const router = createBrowserRouter([
       {
         path: 'k8s-clusters/:id',
         element: <K8sClustersPage />,
+      },
+      {
+        path: 'k8s-clusters/:id/pods/:namespace/:podName/terminal',
+        element: <PodTerminalPage />,
+      },
+      {
+        path: 'k8s-clusters/:id/pods/:namespace/:podName/logs',
+        element: <PodLogsPage />,
       },
 
       {

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { useOutletContext } from 'react-router-dom';
+import { useLocation, useNavigate, useOutletContext } from 'react-router-dom';
 import {
     Activity, Monitor, Server, RefreshCw, CheckCircle2, AlertCircle, AlertTriangle, Loader2, Clock, Copy, Check,
     Network, SlidersHorizontal, Cpu, Layers, Table2, GitBranch, ExternalLink, Eye, EyeOff, ChevronDown,
@@ -26,6 +26,7 @@ import AdministrativeTab from '../../components/service_tabs/AdministrativeTab';
 import PanelCard from '../../components/PanelCard';
 import MultiStepTaskWidget from '../../components/MultiStepTaskWidget';
 import BackgroundTaskHistoryCard from '../../components/BackgroundTaskHistoryCard';
+import PodsTable from '../../components/PodsTable';
 import StoragePanel from '../../components/StoragePanel';
 
 const IntegrationStatusBadge = ({ status }) => <StatusBadge status={status} />;
@@ -87,9 +88,11 @@ const ServiceView = ({
     clustersHook
 }) => {
     const { darkMode = true } = useOutletContext() || {};
+    const navigate = useNavigate();
+    const location = useLocation();
     const {
-        getClusterState, refreshClusterState, updateNodeLabels, getClusterTopology, updateClusterTopology,
-        fetchClusters, deleteCluster, deleteClusterVolume, resizeClusterVolume, deleteClusterPvc, resizeClusterPvc
+        getClusterState, refreshClusterState, updateNodeLabels, getClusterTopology, updateClusterTopology, getClusterPods,
+        deleteClusterPod, fetchClusters, deleteCluster, deleteClusterVolume, resizeClusterVolume, deleteClusterPvc, resizeClusterPvc
     } = clustersHook;
     const { canUpdate, canDelete, canExecute } = useResourcePermissions('/k8s_clusters', {
         resourceId: selectedClusterId,
@@ -112,7 +115,34 @@ const ServiceView = ({
     const [nodeTopologyTab, setNodeTopologyTab] = useState('table');
     const [nodePageSize, setNodePageSize] = useState(10);
     const [nodePage, setNodePage] = useState(1);
+    const [clusterPods, setClusterPods] = useState([]);
+    const [clusterNamespaces, setClusterNamespaces] = useState([]);
+    const [selectedPodNamespace, setSelectedPodNamespace] = useState('');
+    const [podsLoading, setPodsLoading] = useState(false);
+    const [podsError, setPodsError] = useState(null);
     const { showSuccess, showError } = useNotification();
+
+    const loadClusterPods = useCallback(async (namespace = '') => {
+        if (!selectedClusterId || typeof getClusterPods !== 'function') return;
+        setPodsLoading(true);
+        try {
+            const data = await getClusterPods(selectedClusterId, namespace);
+            setClusterPods(Array.isArray(data?.pods) ? data.pods : []);
+            if (Array.isArray(data?.namespaces)) {
+                setClusterNamespaces(data.namespaces);
+            }
+            setPodsError(null);
+        } catch (err) {
+            setPodsError(err.response?.data?.detail || err.message || 'Failed to load pods');
+        } finally {
+            setPodsLoading(false);
+        }
+    }, [selectedClusterId, getClusterPods]);
+
+    useEffect(() => {
+        setSelectedPodNamespace('');
+        loadClusterPods('');
+    }, [loadClusterPods]);
 
     const refreshAfterStorageChange = async () => {
         if (refreshClusterState) {
@@ -1073,6 +1103,73 @@ const ServiceView = ({
                                     )}
                                 </div>
                             </PanelCard>
+                        ),
+                    },
+                    {
+                        id: 'pods',
+                        label: 'Pods',
+                        content: (
+                            <div className="space-y-4">
+                                {podsError && (
+                                    <div className="p-4 rounded-xl border border-red-500/30 bg-red-500/10 text-red-500 text-sm flex items-center gap-2">
+                                        <AlertTriangle size={16} />
+                                        <span>{podsError}</span>
+                                    </div>
+                                )}
+                                <PodsTable
+                                    id="cluster-pods-table"
+                                    pods={clusterPods}
+                                    namespaces={clusterNamespaces}
+                                    showNamespace
+                                    selectedNamespace={selectedPodNamespace}
+                                    onNamespaceChange={(ns) => {
+                                        setSelectedPodNamespace(ns);
+                                        loadClusterPods(ns);
+                                    }}
+                                    darkMode={darkMode}
+                                    canExec={canExecute}
+                                    canViewLogs
+                                    canDelete={canDelete}
+                                    onOpenTerminal={(pod, container, shell) => {
+                                        const params = new URLSearchParams({ container, shell: shell || 'auto' });
+                                        navigate(
+                                            `/k8s-clusters/${selectedClusterId}/pods/${encodeURIComponent(pod.namespace)}/${encodeURIComponent(pod.name)}/terminal?${params.toString()}`,
+                                            { state: { from: `${location.pathname}${location.search}` } },
+                                        );
+                                    }}
+                                    onViewLogs={(pod, container) => {
+                                        const params = new URLSearchParams({ container });
+                                        navigate(
+                                            `/k8s-clusters/${selectedClusterId}/pods/${encodeURIComponent(pod.namespace)}/${encodeURIComponent(pod.name)}/logs?${params.toString()}`,
+                                            { state: { from: `${location.pathname}${location.search}` } },
+                                        );
+                                    }}
+                                    onDeletePod={async (pod) => {
+                                        await deleteClusterPod(selectedClusterId, pod.namespace, pod.name);
+                                        showSuccess(`Deleted pod ${pod.namespace}/${pod.name}`);
+                                        await loadClusterPods(selectedPodNamespace);
+                                    }}
+                                    emptyMessage={
+                                        podsLoading
+                                            ? 'Loading pods...'
+                                            : selectedPodNamespace
+                                                ? `No pods found in namespace "${selectedPodNamespace}".`
+                                                : 'No pods found in this cluster.'
+                                    }
+                                    headerActions={
+                                        <button
+                                            id="cluster-pods-refresh-btn"
+                                            type="button"
+                                            onClick={() => loadClusterPods(selectedPodNamespace)}
+                                            disabled={podsLoading}
+                                            className="dxc-btn-secondary h-9 px-3 text-xs flex items-center gap-1.5"
+                                        >
+                                            <RefreshCw size={13} className={podsLoading ? 'animate-spin' : ''} />
+                                            <span>Refresh</span>
+                                        </button>
+                                    }
+                                />
+                            </div>
                         ),
                     },
                     {

@@ -3,13 +3,24 @@
 
 import logging
 from typing import Literal
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Query, Request, WebSocket
+from fastapi.responses import StreamingResponse
 from kubernetes.client.rest import ApiException
 from pydantic import BaseModel, Field
+from citadel.fw.auth.model import User
+from citadel.fw.auth.service import get_current_user
+from citadel.fw.model import AsyncSession
 from citadel.fw.permission import require
+from .model import K8sCluster
+from .pod_exec import (
+    authorize_pod_action,
+    bridge_pod_exec_websocket,
+    consume_exec_ticket,
+    create_exec_ticket,
+)
 from .service import K8sClusterService, VolumeInUseError, _UNSET
 from .state import K8sClusterState
-from .permission import ConfigureNodes, Delete, Refresh, Update, View
+from .permission import ConfigureNodes, Delete, Execute, Refresh, Update, View
 
 logger = logging.getLogger(__name__)
 
@@ -173,6 +184,187 @@ async def update_node_labels_view(
     except ApiException as e:
         status = e.status if e.status in (400, 404, 409, 422) else 502
         raise HTTPException(status_code=status, detail=e.reason or str(e)) from e
+
+
+class PodExecTicketRequest(BaseModel):
+    """Payload for requesting a short-lived single-use pod exec WebSocket ticket."""
+
+    container: str = Field(..., min_length=1)
+    shell: str | None = Field(default="auto")
+
+
+@K8sClusterService.model_view("GET", "/_pods", dependencies=[require(View)])
+async def list_pods_view(
+    id: int,
+    namespace: str | None = None,
+    svc: K8sClusterService = Depends(K8sClusterService.get_service),
+):
+    """List pods in the cluster, optionally filtered by namespace."""
+    model = await svc.get(id)
+    try:
+        return await svc.list_pods(model=model, namespace=namespace)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except ApiException as e:
+        status = e.status if e.status in (400, 404, 409, 422) else 502
+        raise HTTPException(status_code=status, detail=e.reason or str(e)) from e
+
+
+@K8sClusterService.model_view(
+    "DELETE", "/_pods/{namespace}/{pod_name}", dependencies=[require(Delete)]
+)
+async def delete_pod_view(
+    id: int,
+    namespace: str,
+    pod_name: str,
+    session: AsyncSession,
+    svc: K8sClusterService = Depends(K8sClusterService.get_service),
+    user: User = Depends(get_current_user),
+):
+    """Delete a pod from the specified cluster namespace."""
+    model = await svc.get(id)
+    await authorize_pod_action(user, session, model, namespace, "delete")
+    try:
+        return await svc.delete_pod(model=model, namespace=namespace, pod_name=pod_name)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except ApiException as e:
+        status = e.status if e.status in (400, 403, 404, 409, 422) else 502
+        raise HTTPException(status_code=status, detail=e.reason or str(e)) from e
+
+
+@K8sClusterService.model_view(
+    "GET", "/_pods/{namespace}/{pod_name}/_logs", dependencies=[require(View)]
+)
+async def stream_pod_logs_view(
+    id: int,
+    namespace: str,
+    pod_name: str,
+    request: Request,
+    session: AsyncSession,
+    container: str | None = None,
+    tail_lines: int = Query(default=500, ge=1, le=5000),
+    follow: bool = True,
+    timestamps: bool = False,
+    svc: K8sClusterService = Depends(K8sClusterService.get_service),
+    user: User = Depends(get_current_user),
+):
+    """Stream logs for a pod container over chunked HTTP text/plain."""
+    model = await svc.get(id)
+    await authorize_pod_action(user, session, model, namespace, "logs")
+    try:
+        log_resp = await svc.open_pod_log_stream(
+            model=model,
+            namespace=namespace,
+            pod_name=pod_name,
+            container=container,
+            tail_lines=tail_lines,
+            follow=follow,
+            timestamps=timestamps,
+        )
+        # Release the DB session before starting a potentially long-lived stream.
+        if hasattr(session, "close"):
+            await session.close()
+        return StreamingResponse(
+            svc.iter_pod_log_stream(
+                log_resp, is_disconnected=request.is_disconnected
+            ),
+            media_type="text/plain; charset=utf-8",
+            headers={
+                "Cache-Control": "no-cache",
+                "X-Accel-Buffering": "no",
+            },
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except ApiException as e:
+        status = e.status if e.status in (400, 403, 404, 409, 422) else 502
+        raise HTTPException(status_code=status, detail=e.reason or str(e)) from e
+    except Exception as e:
+        logger.exception("Failed to open pod log stream for %s/%s: %s", namespace, pod_name, e)
+        raise HTTPException(status_code=502, detail=str(e)) from e
+
+
+@K8sClusterService.model_view(
+    "POST",
+    "/_pods/{namespace}/{pod_name}/_exec-ticket",
+    dependencies=[require(Execute)],
+)
+async def create_pod_exec_ticket_view(
+    id: int,
+    namespace: str,
+    pod_name: str,
+    payload: PodExecTicketRequest,
+    session: AsyncSession,
+    svc: K8sClusterService = Depends(K8sClusterService.get_service),
+    user: User = Depends(get_current_user),
+):
+    """Issue a short-lived single-use ticket for opening a pod exec WebSocket."""
+    model = await svc.get(id)
+    await authorize_pod_action(user, session, model, namespace, "exec")
+    try:
+        return await create_exec_ticket(
+            cluster_id=model.id,
+            namespace=namespace,
+            pod_name=pod_name,
+            container=payload.container,
+            shell=payload.shell,
+            user_id=getattr(user, "id", None),
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+async def pod_exec_websocket_view(
+    websocket: WebSocket,
+    id: int,
+    namespace: str,
+    pod_name: str,
+    session: AsyncSession,
+    ticket: str = "",
+):
+    """Open an interactive WebSocket terminal session inside a pod container."""
+    payload = await consume_exec_ticket(
+        ticket, cluster_id=id, namespace=namespace, pod_name=pod_name
+    )
+    if not payload:
+        await websocket.close(code=4401, reason="Invalid or expired exec ticket")
+        return
+
+    await websocket.accept()
+    cluster = await session.get(K8sCluster, id)
+    if not cluster:
+        await websocket.send_json({"type": "error", "message": "Cluster not found"})
+        await websocket.close(code=4404, reason="Cluster not found")
+        return
+
+    svc = K8sClusterService(request=None, session=session)
+    try:
+        core_v1 = svc._get_core_v1_client(cluster)
+        # Release the DB session before starting the long-lived interactive exec loop.
+        if hasattr(session, "close"):
+            await session.close()
+        await bridge_pod_exec_websocket(
+            websocket,
+            core_v1,
+            namespace=namespace,
+            pod_name=pod_name,
+            container=payload["container"],
+            shell=payload.get("shell"),
+        )
+    except ApiException as exc:
+        try:
+            await websocket.send_json({"type": "error", "message": exc.reason or str(exc)})
+            await websocket.close(code=1011)
+        except Exception:
+            pass
+    except Exception as exc:
+        logger.debug("Pod exec WebSocket failed for %s/%s: %s", namespace, pod_name, exc)
+        try:
+            await websocket.send_json({"type": "error", "message": str(exc)})
+            await websocket.close(code=1011)
+        except Exception:
+            pass
 
 
 @K8sClusterService.model_view("GET", "/_topology", dependencies=[require(View)])

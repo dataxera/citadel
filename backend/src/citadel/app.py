@@ -9,7 +9,10 @@ from .service.s3_storage import router as s3_router
 from .service.ldap_config import router as ldap_config_router
 from .service.smtp_config import router as smtp_config_router
 from .service.project import router as project_router
-from .service.k8s_cluster import router as k8s_cluster_router
+from .service.k8s_cluster import (
+    router as k8s_cluster_router,
+    ws_router as k8s_cluster_ws_router,
+)
 from .service.project_user import router as project_user_router
 from .service.user import router as user_router
 from .datasource_service import (
@@ -62,6 +65,7 @@ from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError, HTTPException
 from fastapi import Depends
 from fastapi.security import HTTPBearer
+from starlette.requests import HTTPConnection
 from .fw.service import Error, ValidationErrorDetail
 from .fw.exc import CitadelError
 
@@ -90,12 +94,22 @@ async def lifespan(app: fastapi.FastAPI):
         yield
 
 
+class OptionalHTTPBearer(HTTPBearer):
+    """HTTPBearer security dependency that skips WebSocket scopes while keeping OpenAPI metadata."""
+
+    async def __call__(self, request: HTTPConnection):
+        """Return bearer credentials for HTTP requests and None for WebSocket connections."""
+        if request.scope.get("type") == "websocket":
+            return None
+        return await super().__call__(request)
+
+
 app = fastapi.FastAPI(
     title="Citadel",
     lifespan=lifespan,
     dependencies=[
         Depends(verify_token),
-        Depends(HTTPBearer(auto_error=False)),
+        Depends(OptionalHTTPBearer(auto_error=False)),
     ],
 )
 
@@ -246,6 +260,7 @@ async def get_brand():
 
 app.include_router(project_router, prefix="/api/v1")
 app.include_router(k8s_cluster_router, prefix="/api/v1")
+app.include_router(k8s_cluster_ws_router, prefix="/api/v1")
 app.include_router(project_user_router, prefix="/api/v1")
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(user_router, prefix="/api/v1")

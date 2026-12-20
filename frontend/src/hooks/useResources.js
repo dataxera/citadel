@@ -374,6 +374,27 @@ export const useK8sClusters = () => {
         return response.data;
     }, []);
 
+    const getClusterPods = useCallback(async (id, namespace = '') => {
+        const params = namespace ? { namespace } : undefined;
+        const response = await apiClient.get(`/k8s_clusters/${id}/_pods`, { params });
+        return response.data;
+    }, []);
+
+    const deleteClusterPod = useCallback(async (id, namespace, podName) => {
+        const response = await apiClient.delete(
+            `/k8s_clusters/${id}/_pods/${encodeURIComponent(namespace)}/${encodeURIComponent(podName)}`
+        );
+        return response.data;
+    }, []);
+
+    const createPodExecTicket = useCallback(async (id, namespace, podName, payload) => {
+        const response = await apiClient.post(
+            `/k8s_clusters/${id}/_pods/${encodeURIComponent(namespace)}/${encodeURIComponent(podName)}/_exec-ticket`,
+            payload
+        );
+        return response.data;
+    }, []);
+
     const updateClusterTopology = useCallback(async (id, payload) => {
         const response = await apiClient.put(`/k8s_clusters/${id}/_topology`, payload);
         return response.data;
@@ -417,7 +438,8 @@ export const useK8sClusters = () => {
         clusters, loading, error,
         fetchClusters, createCluster, updateCluster, deleteCluster,
         getClusterState, refreshClusterState, fetchActions, executeAction,
-        updateNodeLabels, getClusterTopology, updateClusterTopology,
+        updateNodeLabels, getClusterTopology, updateClusterTopology, getClusterPods,
+        deleteClusterPod, createPodExecTicket,
         deleteClusterVolume, resizeClusterVolume, deleteClusterPvc, resizeClusterPvc
     };
 };

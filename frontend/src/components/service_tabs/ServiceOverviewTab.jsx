@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPLv3+
 
 import React, { useState, useCallback } from 'react';
-import { useOutletContext } from 'react-router-dom';
+import { useLocation, useNavigate, useOutletContext } from 'react-router-dom';
 import {
     Activity,
     AlertTriangle,
@@ -13,7 +13,6 @@ import {
     MemoryStick,
     Network,
     RefreshCw,
-    Server,
     Zap,
 } from 'lucide-react';
 import apiClient from '../../services/api';
@@ -21,34 +20,8 @@ import { useResourcePermissions } from '../../hooks/usePermissions';
 import { useVisibilityPolling } from '../../hooks/useStatePolling';
 import { cn } from '../../utils/cn';
 import PageLayout from '../PageLayout';
+import PodsTable from '../PodsTable';
 import StoragePanel from '../StoragePanel';
-
-const formatAge = (isoTimestamp) => {
-    if (!isoTimestamp) return '—';
-    const ms = new Date(isoTimestamp).getTime();
-    if (Number.isNaN(ms)) return '—';
-    const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
-    if (diffSec < 60) return `${diffSec}s`;
-    const diffMin = Math.floor(diffSec / 60);
-    if (diffMin < 60) return `${diffMin}m`;
-    const diffHr = Math.floor(diffMin / 60);
-    if (diffHr < 48) return `${diffHr}h`;
-    return `${Math.floor(diffHr / 24)}d`;
-};
-
-const PodPhaseBadge = ({ phase, reason }) => {
-    const label = reason && reason !== phase ? `${phase} (${reason})` : (phase || 'Unknown');
-    const normalized = (phase || '').toLowerCase();
-    const cls =
-        normalized === 'running'
-            ? 'dxc-badge-success'
-            : normalized === 'pending'
-              ? 'dxc-badge-warning'
-              : normalized === 'failed' || normalized === 'unknown' || normalized === 'terminating'
-                ? 'dxc-badge-danger'
-                : 'dxc-badge-neutral';
-    return <span className={cls}>{label}</span>;
-};
 
 const ProbeBadge = ({ probe }) => {
     const status = (probe?.status || 'unknown').toLowerCase();
@@ -148,13 +121,20 @@ const ServiceOverviewTab = ({
     headerContent = null,
 }) => {
     const { darkMode = true } = useOutletContext() || {};
+    const navigate = useNavigate();
+    const location = useLocation();
     const [overview, setOverview] = useState(null);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
+    const clusterId = overview?.cluster_id || overview?.resources?.storage?.cluster_id || null;
     const storageClusterId = overview?.resources?.storage?.cluster_id || null;
-    const { canUpdate: canUpdateCluster, canDelete: canDeleteCluster } = useResourcePermissions(
+    const {
+        canUpdate: canUpdateCluster,
+        canDelete: canDeleteCluster,
+        canExecute: canExecuteCluster,
+    } = useResourcePermissions(
         '/k8s_clusters',
-        { resourceId: storageClusterId },
+        { resourceId: clusterId },
     );
 
     const fetchOverview = useCallback(
@@ -347,52 +327,51 @@ const ServiceOverviewTab = ({
             />
 
             {/* 2. Pods */}
-            <div className="dxc-overview-pods-card rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 overflow-hidden">
-                <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                        <Server size={18} className="text-blue-500" />
-                        <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                            Pods ({pods.length})
-                        </h3>
-                    </div>
-                </div>
-                {pods.length === 0 ? (
-                    <div className="p-6 text-sm text-slate-500 text-center">No pods found for this service.</div>
-                ) : (
-                    <div className="overflow-x-auto">
-                        <table className="w-full text-left text-sm">
-                            <thead className="bg-slate-50 dark:bg-slate-800/50 text-xs uppercase text-slate-500">
-                                <tr>
-                                    <th className="px-5 py-3">Name</th>
-                                    <th className="px-5 py-3">Status</th>
-                                    <th className="px-5 py-3">Ready</th>
-                                    <th className="px-5 py-3">Restarts</th>
-                                    <th className="px-5 py-3">Node</th>
-                                    <th className="px-5 py-3">Pod IP</th>
-                                    <th className="px-5 py-3">Age</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                                {pods.map((pod) => (
-                                    <tr key={pod.name} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
-                                        <td className="px-5 py-3 font-mono text-xs font-semibold text-slate-800 dark:text-slate-200">
-                                            {pod.name}
-                                        </td>
-                                        <td className="px-5 py-3">
-                                            <PodPhaseBadge phase={pod.phase} reason={pod.status_reason} />
-                                        </td>
-                                        <td className="px-5 py-3 font-mono text-xs">{pod.ready}</td>
-                                        <td className="px-5 py-3 font-mono text-xs">{pod.restarts}</td>
-                                        <td className="px-5 py-3 font-mono text-xs text-slate-500">{pod.node_name || '—'}</td>
-                                        <td className="px-5 py-3 font-mono text-xs text-slate-500">{pod.pod_ip || '—'}</td>
-                                        <td className="px-5 py-3 font-mono text-xs text-slate-500">{formatAge(pod.created_at)}</td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                )}
-            </div>
+            <PodsTable
+                pods={pods}
+                showNamespace={false}
+                emptyMessage="No pods found for this service."
+                id="overview-pods-table"
+                darkMode={darkMode}
+                canExec={Boolean(clusterId && canExecuteCluster)}
+                canViewLogs={Boolean(clusterId)}
+                canDelete={Boolean(clusterId && canDeleteCluster)}
+                onOpenTerminal={
+                    clusterId
+                        ? (pod, container, shell) => {
+                              const ns = pod.namespace || overview?.namespace || '';
+                              const params = new URLSearchParams({ container, shell: shell || 'auto' });
+                              navigate(
+                                  `/k8s-clusters/${clusterId}/pods/${encodeURIComponent(ns)}/${encodeURIComponent(pod.name)}/terminal?${params.toString()}`,
+                                  { state: { from: `${location.pathname}${location.search}` } },
+                              );
+                          }
+                        : null
+                }
+                onViewLogs={
+                    clusterId
+                        ? (pod, container) => {
+                              const ns = pod.namespace || overview?.namespace || '';
+                              const params = new URLSearchParams({ container });
+                              navigate(
+                                  `/k8s-clusters/${clusterId}/pods/${encodeURIComponent(ns)}/${encodeURIComponent(pod.name)}/logs?${params.toString()}`,
+                                  { state: { from: `${location.pathname}${location.search}` } },
+                              );
+                          }
+                        : null
+                }
+                onDeletePod={
+                    clusterId
+                        ? async (pod) => {
+                              const ns = pod.namespace || overview?.namespace || '';
+                              await apiClient.delete(
+                                  `/k8s_clusters/${clusterId}/_pods/${encodeURIComponent(ns)}/${encodeURIComponent(pod.name)}`,
+                              );
+                              await fetchOverview(true);
+                          }
+                        : null
+                }
+            />
 
             {/* 3. Services & Port Health */}
             <div className="dxc-overview-services-card rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 overflow-hidden">

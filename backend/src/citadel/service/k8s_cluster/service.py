@@ -8,6 +8,8 @@ import logging
 import math
 import re
 import tempfile
+import threading
+from collections.abc import AsyncIterator
 from typing import Any
 
 import yaml
@@ -581,6 +583,73 @@ def build_pvs_details(
         )
 
     return details
+
+
+def extract_pod_info(pod: Any) -> dict[str, Any]:
+    """Normalize a Kubernetes Pod object into a summary dictionary."""
+    meta = getattr(pod, "metadata", None)
+    spec = getattr(pod, "spec", None)
+    status = getattr(pod, "status", None)
+
+    containers = getattr(spec, "containers", None) or []
+    init_containers = getattr(spec, "init_containers", None) or []
+    container_statuses = getattr(status, "container_statuses", None) or []
+    total_containers = len(containers) or len(container_statuses)
+    ready_containers = sum(1 for cs in container_statuses if getattr(cs, "ready", False))
+    restarts = sum(int(getattr(cs, "restart_count", 0) or 0) for cs in container_statuses)
+
+    phase = getattr(status, "phase", None) or "Unknown"
+    if getattr(meta, "deletion_timestamp", None) is not None:
+        phase = "Terminating"
+    status_reason = phase
+    for cs in container_statuses:
+        state = getattr(cs, "state", None)
+        waiting = getattr(state, "waiting", None)
+        terminated = getattr(state, "terminated", None)
+        if waiting and getattr(waiting, "reason", None):
+            status_reason = waiting.reason
+            break
+        if terminated and getattr(terminated, "reason", None) and phase != "Running":
+            status_reason = terminated.reason
+            break
+
+    cpu_req = 0.0
+    cpu_lim = 0.0
+    mem_req = 0.0
+    mem_lim = 0.0
+    for c in containers:
+        res = getattr(c, "resources", None)
+        reqs = getattr(res, "requests", None) or {}
+        lims = getattr(res, "limits", None) or {}
+        cpu_req += parse_k8s_cpu(reqs.get("cpu"))
+        cpu_lim += parse_k8s_cpu(lims.get("cpu"))
+        mem_req += parse_k8s_bytes_to_gib(reqs.get("memory"))
+        mem_lim += parse_k8s_bytes_to_gib(lims.get("memory"))
+
+    created_at = getattr(meta, "creation_timestamp", None)
+    return {
+        "name": getattr(meta, "name", "unknown"),
+        "namespace": getattr(meta, "namespace", None),
+        "phase": phase,
+        "status_reason": status_reason,
+        "ready": f"{ready_containers}/{total_containers}",
+        "ready_containers": ready_containers,
+        "total_containers": total_containers,
+        "restarts": restarts,
+        "node_name": getattr(spec, "node_name", None),
+        "pod_ip": getattr(status, "pod_ip", None),
+        "created_at": created_at.isoformat() if hasattr(created_at, "isoformat") else created_at,
+        "cpu_requested_cores": round(cpu_req, 4),
+        "cpu_limit_cores": round(cpu_lim, 4),
+        "memory_requested_gib": round(mem_req, 4),
+        "memory_limit_gib": round(mem_lim, 4),
+        "containers": [
+            getattr(c, "name", "") for c in containers if getattr(c, "name", None)
+        ],
+        "init_containers": [
+            getattr(c, "name", "") for c in init_containers if getattr(c, "name", None)
+        ],
+    }
 
 
 def build_pvcs_details(
@@ -2098,6 +2167,210 @@ class K8sClusterService(Service[K8sCluster]):
             await self.poll_status(model)
 
         return await self.get_topology(model)
+
+    async def list_pods(
+        self, model: K8sCluster, namespace: str | None = None
+    ) -> dict[str, Any]:
+        """List pods across the cluster with optional namespace filtering."""
+        target_ns = namespace.strip() if namespace and namespace.strip() else None
+
+        def _fetch() -> dict[str, Any]:
+            core_v1 = self._get_core_v1_client(model)
+            all_pods = core_v1.list_pod_for_all_namespaces()
+            pod_items = getattr(all_pods, "items", None) or []
+
+            ns_set: set[str] = set()
+            pods: list[dict[str, Any]] = []
+            for pod in pod_items:
+                info = extract_pod_info(pod)
+                pod_ns = info.get("namespace") or ""
+                if pod_ns:
+                    ns_set.add(pod_ns)
+                if target_ns is None or pod_ns == target_ns:
+                    pods.append(info)
+
+            try:
+                ns_resp = core_v1.list_namespace()
+                for ns_obj in getattr(ns_resp, "items", None) or []:
+                    ns_name = getattr(getattr(ns_obj, "metadata", None), "name", None)
+                    if ns_name:
+                        ns_set.add(ns_name)
+            except ApiException as e:
+                logger.debug(
+                    f"Could not list namespaces for cluster '{model.name}': {e}"
+                )
+
+            pods.sort(key=lambda p: (p.get("namespace") or "", p.get("name") or ""))
+            return {
+                "pods": pods,
+                "namespaces": sorted(ns_set),
+            }
+
+        return await asyncio.to_thread(_fetch)
+
+    async def delete_pod(
+        self, model: K8sCluster, namespace: str, pod_name: str
+    ) -> dict[str, Any]:
+        """Delete a pod in the specified cluster namespace."""
+        if not namespace or not pod_name:
+            raise ValueError("namespace and pod_name are required")
+
+        def _delete() -> None:
+            core_v1 = self._get_core_v1_client(model)
+            core_v1.delete_namespaced_pod(name=pod_name, namespace=namespace)
+
+        await asyncio.to_thread(_delete)
+        return {"status": "deleted", "namespace": namespace, "name": pod_name}
+
+    async def open_pod_log_stream(
+        self,
+        model: K8sCluster,
+        namespace: str,
+        pod_name: str,
+        *,
+        container: str | None = None,
+        tail_lines: int = 500,
+        follow: bool = True,
+        timestamps: bool = False,
+    ) -> Any:
+        """Open a raw Kubernetes pod log stream before starting the HTTP response."""
+        if not namespace or not pod_name:
+            raise ValueError("namespace and pod_name are required")
+        bounded_tail = max(1, min(int(tail_lines), 5000))
+
+        core_v1 = self._get_core_v1_client(model)
+        kwargs: dict[str, Any] = {
+            "name": pod_name,
+            "namespace": namespace,
+            "follow": bool(follow),
+            "tail_lines": bounded_tail,
+            "timestamps": bool(timestamps),
+            "_preload_content": False,
+            "_request_timeout": (10, None) if follow else 30,
+        }
+        if container:
+            kwargs["container"] = container
+
+        return await asyncio.to_thread(core_v1.read_namespaced_pod_log, **kwargs)
+
+    @staticmethod
+    def _force_close_log_response(resp: Any) -> None:
+        """Close a Kubernetes streaming response and abort its underlying socket if possible."""
+        try:
+            fp = getattr(resp, "_fp", None)
+            if fp is not None:
+                fp_inner = getattr(fp, "fp", None)
+                raw = getattr(fp_inner, "raw", None)
+                sock = getattr(raw, "_sock", None)
+                if sock is not None and hasattr(sock, "shutdown"):
+                    try:
+                        sock.shutdown(2)
+                    except OSError:
+                        pass
+        except Exception:
+            pass
+        try:
+            if hasattr(resp, "close"):
+                resp.close()
+        except Exception:
+            pass
+
+    @staticmethod
+    async def iter_pod_log_stream(
+        resp: Any,
+        *,
+        is_disconnected: Any = None,
+        disconnect_check_interval: float = 1.0,
+    ) -> AsyncIterator[str]:
+        """Asynchronously yield UTF-8 chunks from an opened Kubernetes log response."""
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue[str | Exception | None] = asyncio.Queue(maxsize=128)
+        stop_event = threading.Event()
+
+        def _put(item: str | Exception | None) -> None:
+            if stop_event.is_set() and item is not None:
+                return
+            try:
+                asyncio.run_coroutine_threadsafe(queue.put(item), loop).result(timeout=2)
+            except Exception:
+                pass
+
+        def _reader() -> None:
+            """Read log chunks from the Kubernetes HTTP response stream."""
+            try:
+                if hasattr(resp, "stream"):
+                    iterator = resp.stream(amt=4096, decode_content=True)
+                elif hasattr(resp, "iter_content"):
+                    iterator = resp.iter_content(chunk_size=4096)
+                else:
+                    raw_text = resp.read()
+                    iterator = [raw_text] if raw_text else []
+
+                for chunk in iterator:
+                    if stop_event.is_set():
+                        break
+                    if not chunk:
+                        continue
+                    text = (
+                        chunk.decode("utf-8", errors="replace")
+                        if isinstance(chunk, (bytes, bytearray))
+                        else str(chunk)
+                    )
+                    _put(text)
+            except Exception as exc:
+                if not stop_event.is_set():
+                    logger.warning("Pod log stream reader error: %s", exc)
+                    _put(exc)
+            finally:
+                _put(None)
+                K8sClusterService._force_close_log_response(resp)
+
+        thread = threading.Thread(target=_reader, daemon=True)
+        thread.start()
+
+        try:
+            while True:
+                try:
+                    item = await asyncio.wait_for(
+                        queue.get(), timeout=disconnect_check_interval
+                    )
+                except asyncio.TimeoutError:
+                    if callable(is_disconnected) and await is_disconnected():
+                        break
+                    continue
+                if item is None:
+                    break
+                if isinstance(item, Exception):
+                    yield f"\n[log stream error: {item}]\n"
+                    break
+                yield item
+        finally:
+            stop_event.set()
+            K8sClusterService._force_close_log_response(resp)
+
+    async def stream_pod_logs(
+        self,
+        model: K8sCluster,
+        namespace: str,
+        pod_name: str,
+        *,
+        container: str | None = None,
+        tail_lines: int = 500,
+        follow: bool = True,
+        timestamps: bool = False,
+    ) -> AsyncIterator[str]:
+        """Open and stream pod container logs asynchronously."""
+        resp = await self.open_pod_log_stream(
+            model,
+            namespace,
+            pod_name,
+            container=container,
+            tail_lines=tail_lines,
+            follow=follow,
+            timestamps=timestamps,
+        )
+        async for chunk in self.iter_pod_log_stream(resp):
+            yield chunk
 
     @classmethod
     def widgets(cls) -> dict[str, Any]:
