@@ -10,6 +10,9 @@ from citadel.config import settings
 from citadel.platform_service.airflow.model import AirflowPlatform
 from citadel.platform_service.base import PlatformService
 from citadel.platform_service.doris.model import DorisPlatform
+from citadel.platform_service.doris_disaggregated.model import (
+    DorisDisaggregatedPlatform,
+)
 from citadel.platform_service.foundationdb.model import FoundationDBPlatform
 from citadel.platform_service.hive_metastore.model import HiveMetastorePlatform
 from citadel.platform_service.pgsql.model import PgSqlPlatform
@@ -64,7 +67,7 @@ def test_list_blueprints(client: TestClient):
     decoupled_dw = next(bp for bp in data if bp["id"] == "analytical-warehouse-decoupled")
     assert [s["step_key"] for s in decoupled_dw["steps"]] == [
         "foundationdb",
-        "doris",
+        "doris_disaggregated",
         "pgsql_superset",
         "superset",
     ]
@@ -643,8 +646,8 @@ def test_blueprint_presets_explicit_resources_and_sizing_baselines(client: TestC
         for preset_name in ("dev", "standard"):
             for step in bp["steps"]:
                 preset = step["presets"][preset_name]
-                if step["service_key"] == "doris":
-                    prefixes = ("fe_", "be_", "ms_") if preset.get("deployment_mode") == "decoupled" else ("fe_", "be_")
+                if step["service_key"] in ("doris", "doris_disaggregated"):
+                    prefixes = ("fe_", "be_", "ms_") if step["service_key"] == "doris_disaggregated" else ("fe_", "be_")
                     for prefix in prefixes:
                         for field in ("cpu_request", "cpu_limit", "mem_request", "mem_limit"):
                             assert f"{prefix}{field}" in preset, (
@@ -670,7 +673,7 @@ def test_blueprint_presets_explicit_resources_and_sizing_baselines(client: TestC
 
                 # Verify dev 3-developer stability baselines
                 if preset_name == "dev":
-                    if step["service_key"] == "doris":
+                    if step["service_key"] in ("doris", "doris_disaggregated"):
                         assert preset["fe_mem_limit"] >= 4.0
                         assert preset["be_mem_limit"] >= 4.0
                         assert _parse_gi(preset["be_storage_size"]) >= 30
@@ -681,7 +684,7 @@ def test_blueprint_presets_explicit_resources_and_sizing_baselines(client: TestC
 
                 # Verify standard 1-year small-org baselines
                 if preset_name == "standard":
-                    if step["service_key"] == "doris":
+                    if step["service_key"] in ("doris", "doris_disaggregated"):
                         assert _parse_gi(preset["fe_storage_size"]) >= 20
                         assert _parse_gi(preset["be_storage_size"]) >= 200
                         assert preset["be_mem_limit"] >= 8.0
@@ -783,28 +786,28 @@ def test_provision_blueprint_analytical_warehouse_decoupled_wires_fks_and_s3(
     body = resp.json()["data"]
     assert body["blueprint_id"] == "analytical-warehouse-decoupled"
     services = {s["step_key"]: s for s in body["services"]}
-    assert list(services.keys()) == ["foundationdb", "doris", "pgsql_superset", "superset"]
+    assert list(services.keys()) == ["foundationdb", "doris_disaggregated", "pgsql_superset", "superset"]
     assert services["foundationdb"]["route"] == f"/platform/foundationdb/{services['foundationdb']['id']}"
+    assert services["doris_disaggregated"]["route"] == f"/platform/doris-disaggregated/{services['doris_disaggregated']['id']}"
     mock_send_task.assert_called_once()
 
     engine = _get_sync_engine()
     with Session(engine) as session:
         fdb = session.get(FoundationDBPlatform, services["foundationdb"]["id"])
-        doris = session.get(DorisPlatform, services["doris"]["id"])
+        doris = session.get(DorisDisaggregatedPlatform, services["doris_disaggregated"]["id"])
         pg_sup = session.get(PgSqlPlatform, services["pgsql_superset"]["id"])
         sup = session.get(SupersetPlatform, services["superset"]["id"])
 
         assert fdb is not None
         assert fdb.redundancy_mode == "double"
         assert doris is not None
-        assert doris.deployment_mode == "decoupled"
         assert doris.platform_fdb_id == fdb.id
         assert doris.s3_storage_id == s3_id
         assert doris.s3_location == "s3://doris-warehouse/data"
         assert pg_sup is not None
         assert sup is not None
         assert sup.platform_pgsql_id == pg_sup.id
-        assert doris.id in (sup.doris_ids or [])
+        assert doris.id in (sup.doris_disaggregated_ids or [])
 
 
 def test_provision_blueprint_analytical_warehouse_decoupled_requires_s3_and_location(

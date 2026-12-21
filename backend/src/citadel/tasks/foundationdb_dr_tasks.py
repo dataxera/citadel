@@ -14,6 +14,13 @@ from starlette.requests import Request
 
 from citadel.celery_app import app
 from citadel.fw.model import get_engine, ts_now
+from citadel.platform_service.doris_disaggregated.model import (
+    DorisDisaggregatedPlatform,
+    DorisDisaggregatedPlatformState,
+)
+from citadel.platform_service.doris_disaggregated.service import (
+    DorisDisaggregatedPlatformService,
+)
 from citadel.platform_service.foundationdb.model import (
     FoundationDBPlatform,
     FoundationDBPlatformState,
@@ -57,6 +64,7 @@ def _build_promote_dr_state(
     source_id: int | None = None,
     dr_tag: str = "default",
     dr_agent_count: int = 2,
+    repoint_dependents: bool = True,
     run_id: int | None = None,
 ) -> dict[str, Any]:
     """Build initial dr_state payload for a multi-step FoundationDB DR promotion workflow."""
@@ -64,6 +72,7 @@ def _build_promote_dr_state(
         source_id=source_id,
         dr_tag=dr_tag,
         dr_agent_count=dr_agent_count,
+        repoint_dependents=repoint_dependents,
         run_id=run_id,
     )
 
@@ -386,6 +395,97 @@ async def _step_wait_cluster_promoted(
         await asyncio.sleep(DEFAULT_POLL_INTERVAL_SECONDS)
 
 
+async def _step_repoint_dependent_doris(
+    svc: FoundationDBPlatformService,
+    model: FoundationDBPlatform,
+    dr_state: dict[str, Any],
+    on_progress: Any = None,
+) -> None:
+    """Verify instance keys in the promoted FDB and re-point active dependent disaggregated Doris clusters."""
+    ctx = dr_state.setdefault("context", {})
+    if not ctx.get("repoint_dependents", True):
+        if on_progress:
+            await on_progress("Skipped (auto re-point disabled)")
+        return
+
+    source_id = ctx.get("source_id") or model.promoted_from_id
+    if not source_id:
+        if on_progress:
+            await on_progress("No source FDB cluster ID recorded; nothing to re-point.")
+        return
+
+    stmt = (
+        select(DorisDisaggregatedPlatform, DorisDisaggregatedPlatformState)
+        .join(
+            DorisDisaggregatedPlatformState,
+            DorisDisaggregatedPlatformState.platform_id
+            == DorisDisaggregatedPlatform.id,
+        )
+        .where(DorisDisaggregatedPlatform.platform_fdb_id == source_id)
+    )
+    res = await svc.session.exec(stmt)
+    rows = res.all()
+
+    already_repointed = {
+        entry.get("id")
+        for entry in (ctx.get("repointed_doris") or [])
+        if isinstance(entry, dict) and entry.get("id") is not None
+    }
+    doris_svc = DorisDisaggregatedPlatformService(svc.request, svc.session)
+    repointed_list = list(ctx.get("repointed_doris") or [])
+
+    for doris, doris_state in rows:
+        if not doris_state or not doris_state.active:
+            continue
+        if doris_state.status == "decommissioning":
+            continue
+        if doris.id in already_repointed:
+            continue
+
+        if doris.cloud_instance_id:
+            if on_progress:
+                await on_progress(
+                    f"Verifying Doris instance '{doris.cloud_instance_id}' for '{doris.name}' in '{model.name}'..."
+                )
+            check = await svc.check_doris_instance_exists(model, doris.cloud_instance_id)
+            if check.get("locked"):
+                raise RuntimeError(
+                    f"Promoted FoundationDB cluster '{model.name}' is still locked (1038); "
+                    f"cannot re-point Doris '{doris.name}'."
+                )
+            if check.get("available") and not check.get("exists"):
+                raise RuntimeError(
+                    f"Doris instance '{doris.cloud_instance_id}' for '{doris.name}' was not found "
+                    f"in promoted FoundationDB cluster '{model.name}'."
+                )
+
+        if on_progress:
+            await on_progress(
+                f"Re-pointing Doris '{doris.name}' to promoted FoundationDB '{model.name}'..."
+            )
+        await doris_svc.switch_fdb(
+            doris,
+            model.id,
+            force=True,
+            wait_ready=True,
+            on_progress=on_progress,
+        )
+        repointed_list.append(
+            {
+                "id": doris.id,
+                "name": doris.name,
+                "title": doris.title,
+                "cloud_instance_id": doris.cloud_instance_id,
+            }
+        )
+        ctx["repointed_doris"] = repointed_list
+        already_repointed.add(doris.id)
+        await svc.session.commit()
+
+    if not repointed_list and on_progress:
+        await on_progress("No active dependent Doris clusters to re-point.")
+
+
 async def _step_reconfigure_source_as_replica(
     svc: FoundationDBPlatformService,
     model: FoundationDBPlatform,
@@ -502,6 +602,10 @@ async def _run_dr_workflow(platform_id: int) -> None:
                     elif step_key == "wait_cluster_promoted":
                         await _step_wait_cluster_promoted(
                             svc, model, on_progress=_update_progress
+                        )
+                    elif step_key == "repoint_dependent_doris":
+                        await _step_repoint_dependent_doris(
+                            svc, model, dr_state, on_progress=_update_progress
                         )
                     elif step_key == "reconfigure_source_as_replica":
                         await _step_reconfigure_source_as_replica(

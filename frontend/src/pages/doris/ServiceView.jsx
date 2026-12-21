@@ -18,7 +18,15 @@ const ServiceView = ({
     initialTab,
     doris
 }) => {
-    const { getPlatformState, refreshPlatformState, updatePlatformState, fetchPlatforms, fetchActions, executeAction, deletePlatform } = doris;
+    const {
+        getPlatformState,
+        refreshPlatformState,
+        updatePlatformState,
+        fetchPlatforms,
+        fetchActions,
+        executeAction,
+        deletePlatform,
+    } = doris;
     const [platformState, setPlatformState] = useState(null);
     const [isRefreshing, setIsRefreshing] = useState(false);
 
@@ -132,11 +140,8 @@ const ServiceView = ({
     const renderConnectTab = () => {
         const endpoints = [];
         const ns = platformState?.extra_data?.namespace || 'default';
-        const isDecoupled = selectedPlatform?.deployment_mode === 'decoupled';
         if (selectedPlatform) {
-            const feServiceName = isDecoupled
-                ? `${selectedPlatform.name}-fe`
-                : `${selectedPlatform.name}-fe-service`;
+            const feServiceName = `${selectedPlatform.name}-fe-service`;
             endpoints.push({
                 title: 'MySQL Protocol (Direct)',
                 subtitle: 'Internal Only',
@@ -149,14 +154,6 @@ const ServiceView = ({
                 code: `http://${feServiceName}.${ns}.svc.cluster.local:8030`,
                 description: 'Internal HTTP endpoint for Web Console and Stream Load operations.'
             });
-            if (isDecoupled) {
-                endpoints.push({
-                    title: 'MetaService (MS)',
-                    subtitle: 'Internal Only',
-                    code: `${selectedPlatform.name}-ms.${ns}.svc.cluster.local:5000`,
-                    description: 'Internal MetaService gRPC endpoint backed by FoundationDB.'
-                });
-            }
         }
 
         const ports = [];
@@ -189,38 +186,6 @@ const ServiceView = ({
 
         return (
             <div className="space-y-6">
-                {isDecoupled && (
-                    <div
-                        className={`dxc-doris-decoupled-info rounded-xl border p-5 ${
-                            darkMode
-                                ? 'bg-slate-900/60 border-slate-800 text-slate-200'
-                                : 'bg-white border-slate-200 text-slate-800'
-                        }`}
-                    >
-                        <h3 className="text-sm font-semibold mb-3">Decoupled Compute-Storage Configuration</h3>
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
-                            <div>
-                                <div className="text-xs text-slate-500 dark:text-slate-400">Compute Group</div>
-                                <div className="font-mono font-medium mt-0.5">
-                                    {selectedPlatform.compute_group_name || 'cg1'}
-                                </div>
-                            </div>
-                            <div>
-                                <div className="text-xs text-slate-500 dark:text-slate-400">Default Storage Vault</div>
-                                <div className="font-mono font-medium mt-0.5">
-                                    {selectedPlatform.storage_vault_name || 'default_s3_vault'}
-                                </div>
-                            </div>
-                            <div>
-                                <div className="text-xs text-slate-500 dark:text-slate-400">S3 Location</div>
-                                <div className="font-mono font-medium mt-0.5">
-                                    {selectedPlatform.s3_location || '—'}
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                )}
-
                 {endpoints.length > 0 && (
                     <InternalNetworkAccessBlock
                         darkMode={darkMode}

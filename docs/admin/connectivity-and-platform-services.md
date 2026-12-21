@@ -65,6 +65,8 @@ flowchart TD
     DBSource --> Superset
     Trino --> Superset
     Doris["Apache Doris"] --> Superset
+    FDB["FoundationDB"] --> DorisDisagg["Apache Doris (Disaggregated)"]
+    DorisDisagg --> Superset
     Kafka["Apache Kafka"]
     NiFi["Apache NiFi"]
 ```
@@ -74,13 +76,14 @@ flowchart TD
 | Service | API Prefix | Required Cluster Operator | Service Dependencies & Validation Rules |
 | :--- | :--- | :--- | :--- |
 | **PostgreSQL** | `/api/v1/platform/pgsql` | CloudNativePG (`cnpg`) | **`instances` must be a positive odd number (`1, 3, 5, ...`)** for quorum. CPU/Memory requests cannot exceed limits. |
-| **Apache Doris** | `/api/v1/platform/doris` | Doris Operator | **`fe_replicas` must be a positive odd number (`1, 3, 5, ...`)** for FE quorum; `be_replicas >= 1`. Configurable `fe_storage_size` (default `10Gi`) and `be_storage_size` (default `50Gi`). |
+| **Apache Doris** | `/api/v1/platform/doris` | Doris Operator | Coupled FE + BE deployment. **`fe_replicas` must be a positive odd number (`1, 3, 5, ...`)** for FE quorum; `be_replicas >= 1`. Configurable `fe_storage_size` (default `10Gi`) and `be_storage_size` (default `50Gi`). |
+| **Apache Doris (Disaggregated)** | `/api/v1/platform/doris-disaggregated` | Doris Operator | Compute-storage decoupled FE + MetaService + Compute Group deployment. Requires **FoundationDB** (`platform_fdb_id`) and **S3 Storage** (`s3_storage_id`, `s3_location`). Supports in-place FoundationDB switchover (`/_switch-fdb`) and FDB DR promote auto-repointing. |
 | **Hive Metastore** | `/api/v1/platform/hive-metastore` | ArgoCD | Requires a deployed **PostgreSQL** instance (`database_id`) and optional **S3 Storage** (`s3_storage_id`). Supports Iceberg REST catalog (`iceberg_enabled: true`). |
 | **Trino** | `/api/v1/platform/trino` | ArgoCD | **Requires at least one catalog**: either a **Hive Metastore** (`hms_ids`) or a **Database Source** (`database_source_ids`). Supports custom JSON access control `rules`. |
 | **Apache Kafka** | `/api/v1/platform/kafka` | Strimzi (`kafka-operator`) | `replica_count` must be between `1` and `9` (default `3`). Supports `storage_size` (default `20Gi`) and custom broker `additional_properties`. |
 | **Apache NiFi** | `/api/v1/platform/nifi` | NiFiKop (`nifikop-operator`) | Configurable `replica_count`, `storage_size` (default `10Gi`), `additional_properties`, and LDAP `auth_role_mapping` (valid roles: `Admin`, `Reader`). |
 | **Apache Airflow** | `/api/v1/platform/airflow` | ArgoCD | Requires a deployed **PostgreSQL** instance (`platform_pgsql_id`). Deploys a Valkey/Redis Celery broker, and supports remote S3 logs (`s3_storage_id`, `logs_s3_bucket`), DAGs `git-sync` (`git_repo_id`, `dags_git_branch`, `dags_git_subpath`), and LDAP `auth_role_mapping` (valid roles: `Admin`, `User`, `Op`, `Viewer`, `Public`). |
-| **Apache Superset** | `/api/v1/platform/superset` | ArgoCD | Requires a deployed **PostgreSQL** instance (`platform_pgsql_id`). Automatically registers selected `database_source_ids`, `trino_ids`, and `doris_ids`. Supports LDAP `auth_role_mapping` (valid roles: `Admin`, `Alpha`, `Gamma`, `sql_lab`, `Public`). |
+| **Apache Superset** | `/api/v1/platform/superset` | ArgoCD | Requires a deployed **PostgreSQL** instance (`platform_pgsql_id`). Automatically registers selected `database_source_ids`, `trino_ids`, `doris_ids`, and `doris_disaggregated_ids`. Supports LDAP `auth_role_mapping` (valid roles: `Admin`, `Alpha`, `Gamma`, `sql_lab`, `Public`). |
 
 ---
 

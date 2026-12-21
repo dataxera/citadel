@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
+# SPDX-License-Identifier: AGPLv3+
+
+{% if not is_disaster_recovery %}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ name }}-mysql-lb
+  namespace: {{ namespace }}
+  labels:
+    {% if project_title %}
+    project: "{{ project_title }}"
+    {% endif %}
+    {% if service_title %}
+    service: "{{ service_title }}"
+    {% endif %}
+    manager: citadel
+spec:
+  type: LoadBalancer
+  ports:
+    - name: query
+      port: 3306
+      targetPort: 9030
+      protocol: TCP
+  selector:
+    app.doris.disaggregated.cluster: {{ name }}
+    app.doris.disaggregated.ownerreference/name: {{ name }}
+    app.doris.disaggregated.type: fe
+{% endif %}

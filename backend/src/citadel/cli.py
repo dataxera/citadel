@@ -6,6 +6,7 @@ import copy
 from dataclasses import dataclass
 import json
 import math
+import os
 from alembic.config import Config as AlembicConfig
 from alembic.command import revision, upgrade, downgrade, history
 from typing import Callable
@@ -395,6 +396,52 @@ def run_with_reloader(cmd, watch_dir: str = None):
     observer.join()
 
 
+def default_worker_concurrency() -> int:
+    """Return the default Celery worker concurrency (CPU count, minimum 4)."""
+    return max(4, os.cpu_count() or 4)
+
+
+def build_worker_command(
+    *,
+    pool: str | None = None,
+    concurrency: int | None = None,
+) -> list[str]:
+    """Build the Celery worker command using CLI overrides, settings, and CPU defaults."""
+    resolved_pool = (pool or settings.celery_worker_pool or "prefork").strip().lower()
+    if resolved_pool == "threads":
+        raise ValueError(
+            "Celery worker pool 'threads' is not supported because the shared asyncpg engine requires separate processes or 'solo'."
+        )
+    if resolved_pool not in ("prefork", "solo", "gevent", "eventlet"):
+        raise ValueError(
+            "Celery worker pool must be one of: 'prefork', 'solo', 'gevent', 'eventlet'"
+        )
+    cmd = [
+        sys.executable,
+        "-m",
+        "celery",
+        "-A",
+        "citadel.celery_app",
+        "worker",
+        "--loglevel=info",
+        f"--pool={resolved_pool}",
+    ]
+    if resolved_pool != "solo":
+        resolved_concurrency = (
+            concurrency
+            if concurrency is not None
+            else (
+                settings.celery_worker_concurrency
+                if settings.celery_worker_concurrency is not None
+                else default_worker_concurrency()
+            )
+        )
+        if resolved_concurrency < 1:
+            raise ValueError("Celery worker concurrency must be at least 1")
+        cmd.append(f"--concurrency={resolved_concurrency}")
+    return cmd
+
+
 def handle_scheduler(args: argparse.Namespace):
     """
     Start the Celery scheduler (beat).
@@ -413,16 +460,7 @@ def handle_scheduler(args: argparse.Namespace):
     if settings.embedded_worker:
         logger.info("Starting embedded Celery worker...")
         # Start worker in background
-        worker_cmd = [
-            sys.executable,
-            "-m",
-            "celery",
-            "-A",
-            "citadel.celery_app",
-            "worker",
-            "--loglevel=info",
-            "--pool=solo",
-        ]
+        worker_cmd = build_worker_command()
         if args.reload:
             # If reloading, we might want to start the worker with its own reloader too?
             # Or just let the scheduler reloader handle both if they are in the same dir.
@@ -441,20 +479,12 @@ def handle_scheduler(args: argparse.Namespace):
 
 
 def handle_worker(args: argparse.Namespace):
-    """
-    Start the Celery worker.
-    """
+    """Start the Celery worker with configured pool and concurrency."""
     logger.info("Starting Celery worker...")
-    cmd = [
-        sys.executable,
-        "-m",
-        "celery",
-        "-A",
-        "citadel.celery_app",
-        "worker",
-        "--loglevel=info",
-        "--pool=solo",
-    ]
+    cmd = build_worker_command(
+        pool=getattr(args, "pool", None),
+        concurrency=getattr(args, "concurrency", None),
+    )
     if args.reload:
         run_with_reloader(cmd)
     else:
@@ -584,6 +614,19 @@ def get_parser() -> argparse.ArgumentParser:
     worker_cmd = subparsers.add_parser("worker", help="Start Celery worker")
     worker_cmd.add_argument(
         "--reload", action="store_true", help="Auto-reload on code changes"
+    )
+    worker_cmd.add_argument(
+        "--pool",
+        type=str,
+        default=None,
+        help="Celery worker pool (prefork, solo, gevent, eventlet)",
+    )
+    worker_cmd.add_argument(
+        "-c",
+        "--concurrency",
+        type=int,
+        default=None,
+        help="Celery worker concurrency (defaults to max(4, CPU count))",
     )
     worker_cmd.set_defaults(handler=handle_worker)
 

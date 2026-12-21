@@ -4,7 +4,7 @@ SPDX-License-Identifier: AGPLv3+
 */
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
     HardDrive,
     ShieldCheck,
@@ -48,6 +48,7 @@ const ServiceView = ({
         deletePlatform,
         createReplica,
         promoteCluster,
+        getDorisDependents,
     } = foundationdb;
     const [platformState, setPlatformState] = useState(null);
     const [isRefreshing, setIsRefreshing] = useState(false);
@@ -70,6 +71,9 @@ const ServiceView = ({
 
     const [promoteModalOpen, setPromoteModalOpen] = useState(false);
     const [isPromoting, setIsPromoting] = useState(false);
+    const [promoteRepointDependents, setPromoteRepointDependents] = useState(true);
+    const [dependentDoris, setDependentDoris] = useState([]);
+    const [loadingDependents, setLoadingDependents] = useState(false);
 
     const { showSuccess, showError } = useNotification();
 
@@ -173,11 +177,35 @@ const ServiceView = ({
         }
     };
 
+    useEffect(() => {
+        if (!promoteModalOpen || !selectedPlatformId || !getDorisDependents) {
+            return;
+        }
+        let cancelled = false;
+        setLoadingDependents(true);
+        setPromoteRepointDependents(true);
+        getDorisDependents(selectedPlatformId)
+            .then((items) => {
+                if (!cancelled) setDependentDoris(Array.isArray(items) ? items : []);
+            })
+            .catch(() => {
+                if (!cancelled) setDependentDoris([]);
+            })
+            .finally(() => {
+                if (!cancelled) setLoadingDependents(false);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [promoteModalOpen, selectedPlatformId, getDorisDependents]);
+
     const handlePromoteSubmit = async () => {
         if (!selectedPlatformId) return;
         setIsPromoting(true);
         try {
-            await promoteCluster(selectedPlatformId);
+            await promoteCluster(selectedPlatformId, {
+                repoint_dependents: Boolean(promoteRepointDependents),
+            });
             showSuccess('DR Replica promotion initiated');
             setPromoteModalOpen(false);
             await fetchPlatforms();
@@ -768,6 +796,61 @@ const ServiceView = ({
                         <strong>Unplanned Failover (source unreachable):</strong> Executes <code className="text-amber-600 dark:text-amber-300">fdbdr abort --dstonly</code> to immediately unlock this replica as a standalone read-write primary.
                     </li>
                 </ul>
+
+                <div
+                    id="foundationdb-promote-doris-dependents"
+                    className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 p-3 space-y-2.5"
+                >
+                    <label className="flex items-start gap-2.5 cursor-pointer text-xs text-slate-700 dark:text-slate-200">
+                        <input
+                            id="foundationdb-promote-repoint-checkbox"
+                            type="checkbox"
+                            checked={promoteRepointDependents}
+                            onChange={(e) => setPromoteRepointDependents(e.target.checked)}
+                            disabled={isPromoting}
+                            className="mt-0.5 rounded border-slate-300 dark:border-slate-600"
+                        />
+                        <span>
+                            <strong>Auto re-point dependent Apache Doris (Disaggregated) clusters to promoted primary</strong>
+                            <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                Updates MetaService in-place so existing disaggregated Doris deployments keep their FE catalog (<code className="font-mono">doris-meta</code>) and <code className="font-mono">cloud_instance_id</code>.
+                            </span>
+                        </span>
+                    </label>
+                    {loadingDependents ? (
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 pl-6">
+                            Checking dependent Doris clusters...
+                        </p>
+                    ) : dependentDoris.length > 0 ? (
+                        <ul className="pl-6 space-y-1 text-[11px] text-slate-600 dark:text-slate-300">
+                            {dependentDoris.map((d) => (
+                                <li key={d.id} className="flex flex-wrap items-center gap-1.5">
+                                    <Link
+                                        to={`/platform/doris-disaggregated/${d.id}`}
+                                        className="font-mono font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                                    >
+                                        {d.name}
+                                    </Link>
+                                    {d.cloud_instance_id && (
+                                        <span className="text-slate-500 dark:text-slate-400">
+                                            (instance {d.cloud_instance_id})
+                                        </span>
+                                    )}
+                                    {!d.same_k8s_cluster && (
+                                        <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-medium">
+                                            cross-cluster
+                                        </span>
+                                    )}
+                                </li>
+                            ))}
+                        </ul>
+                    ) : (
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 pl-6">
+                            No active disaggregated Doris clusters currently depend on the source FoundationDB cluster.
+                        </p>
+                    )}
+                </div>
+
                 <div className="flex justify-end gap-2">
                     <button
                         type="button"

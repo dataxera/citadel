@@ -13,6 +13,9 @@ from citadel.platform_service.airflow import AirflowPlatformService
 from citadel.platform_service.kafka import KafkaPlatformService
 from citadel.platform_service.nifi import NifiPlatformService
 from citadel.platform_service.doris import DorisPlatformService
+from citadel.platform_service.doris_disaggregated import (
+    DorisDisaggregatedPlatformService,
+)
 from citadel.platform_service.foundationdb import FoundationDBPlatformService
 from citadel.platform_service.custom_app import CustomAppPlatformService
 from citadel.config import logger, settings
@@ -38,6 +41,7 @@ def poll_all_platforms():
         KafkaPlatformService,
         NifiPlatformService,
         DorisPlatformService,
+        DorisDisaggregatedPlatformService,
         FoundationDBPlatformService,
         CustomAppPlatformService,
     ]
@@ -92,6 +96,7 @@ async def _poll_platform_status(service_class_name: str, platform_id: int):
         "KafkaPlatformService": KafkaPlatformService,
         "NifiPlatformService": NifiPlatformService,
         "DorisPlatformService": DorisPlatformService,
+        "DorisDisaggregatedPlatformService": DorisDisaggregatedPlatformService,
         "FoundationDBPlatformService": FoundationDBPlatformService,
         "CustomAppPlatformService": CustomAppPlatformService,
     }

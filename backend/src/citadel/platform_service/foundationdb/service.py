@@ -15,6 +15,7 @@ from urllib.parse import urlparse
 from kubernetes import client
 from kubernetes.stream import stream as k8s_stream
 from sqlalchemy.orm.attributes import flag_modified
+from sqlmodel import select
 from citadel.celery_app import app as celery_app
 from citadel.crypto import decrypt_password
 from citadel.fw.model import ts_now
@@ -49,6 +50,7 @@ def build_fdb_promote_dr_state(
     target_cluster: dict[str, Any] | None = None,
     dr_tag: str = "default",
     dr_agent_count: int = 2,
+    repoint_dependents: bool = True,
     run_id: int | None = None,
     initial_message: str = "Waiting to start",
 ) -> dict[str, Any]:
@@ -70,6 +72,8 @@ def build_fdb_promote_dr_state(
             "target_cluster": target_cluster,
             "dr_tag": dr_tag or "default",
             "dr_agent_count": int(dr_agent_count or 2),
+            "repoint_dependents": bool(repoint_dependents),
+            "repointed_doris": [],
             "source_was_up": None,
             "failover_executed": False,
         },
@@ -107,6 +111,14 @@ def build_fdb_promote_dr_state(
                 "attempts": 0,
             },
             {
+                "key": "repoint_dependent_doris",
+                "label": "Re-point dependent Apache Doris clusters to promoted primary",
+                "status": "pending",
+                "message": "Waiting for previous step",
+                "updated_at": now,
+                "attempts": 0,
+            },
+            {
                 "key": "reconfigure_source_as_replica",
                 "label": "Reconfigure source cluster as DR replica (if online)",
                 "status": "pending",
@@ -115,6 +127,40 @@ def build_fdb_promote_dr_state(
                 "attempts": 0,
             },
         ],
+    }
+
+
+def _parse_fdb_doris_instances(raw_output: str) -> dict[str, Any]:
+    """Parse `fdbcli` instance key range output for locked state and Doris cloud instance IDs."""
+    text = raw_output or ""
+    lower = text.lower()
+    if "database is locked" in lower or "(1038)" in lower:
+        return {
+            "locked": True,
+            "instances": [],
+            "error": "Database is locked (1038)",
+        }
+
+    pattern = re.compile(r"\\x01\\x10instance\\x00\\x01\\x10([^\\'\s]+)\\x00\\x01")
+    instances: list[str] = []
+    seen: set[str] = set()
+    for match in pattern.finditer(text):
+        instance_id = match.group(1).strip()
+        if instance_id and instance_id not in seen:
+            seen.add(instance_id)
+            instances.append(instance_id)
+
+    error_line: str | None = None
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.lower().startswith("error:"):
+            error_line = stripped
+            break
+
+    return {
+        "locked": False,
+        "instances": instances,
+        "error": error_line,
     }
 
 
@@ -1598,7 +1644,172 @@ class FoundationDBPlatformService(PlatformService[FoundationDBPlatform]):
             await self.deploy(created)
         return created
 
-    async def start_promote(self, model: FoundationDBPlatform) -> dict[str, Any]:
+    async def check_doris_instance_exists(
+        self, model: FoundationDBPlatform, instance_id: str
+    ) -> dict[str, Any]:
+        """Inspect a FoundationDB cluster via fdbcli to verify it is unlocked and holds a Doris instance key."""
+        kubeconfig = await self.kubeconfig(model)
+        namespace = await self._resolve_namespace(model)
+        target_id = str(instance_id or "").strip()
+
+        def _check() -> dict[str, Any]:
+            k8s_client = self._build_k8s_client(kubeconfig)
+            core_v1 = client.CoreV1Api(k8s_client)
+            try:
+                pods = core_v1.list_namespaced_pod(
+                    namespace=namespace,
+                    label_selector=f"foundationdb.org/fdb-cluster-name={model.name}",
+                )
+            except Exception as exc:
+                return {
+                    "exists": False,
+                    "locked": False,
+                    "available": False,
+                    "instances": [],
+                    "error": f"Failed listing pods for '{model.name}': {exc}",
+                }
+
+            items = getattr(pods, "items", None) or []
+            ready_pods = []
+            running_pods = []
+            for pod in items:
+                status = getattr(pod, "status", None)
+                if not status or getattr(status, "phase", None) != "Running":
+                    continue
+                running_pods.append(pod)
+                statuses = getattr(status, "container_statuses", None) or []
+                if any(getattr(cs, "ready", False) for cs in statuses):
+                    ready_pods.append(pod)
+            chosen = ready_pods[0] if ready_pods else (running_pods[0] if running_pods else None)
+            if not chosen or not getattr(chosen, "metadata", None):
+                return {
+                    "exists": False,
+                    "locked": False,
+                    "available": False,
+                    "instances": [],
+                    "error": f"No running FoundationDB pod found for '{model.name}' in namespace '{namespace}'",
+                }
+
+            try:
+                raw = k8s_stream(
+                    core_v1.connect_get_namespaced_pod_exec,
+                    chosen.metadata.name,
+                    namespace,
+                    container="foundationdb",
+                    command=[
+                        "fdbcli",
+                        "--exec",
+                        r'getrange "\x01\x10instance\x00" "\x01\x10instance\x01" 100',
+                    ],
+                    stderr=True,
+                    stdin=False,
+                    stdout=True,
+                    tty=False,
+                )
+            except Exception as exc:
+                return {
+                    "exists": False,
+                    "locked": False,
+                    "available": False,
+                    "instances": [],
+                    "error": f"Failed executing fdbcli in '{chosen.metadata.name}': {exc}",
+                }
+
+            parsed = _parse_fdb_doris_instances(str(raw or ""))
+            locked = bool(parsed["locked"])
+            instances = parsed["instances"]
+            err = parsed["error"]
+            return {
+                "exists": bool(not locked and target_id and target_id in instances),
+                "locked": locked,
+                "available": bool(locked or err is None),
+                "instances": instances,
+                "error": err,
+            }
+
+        return await asyncio.to_thread(_check)
+
+    async def list_dependent_doris(
+        self, model: FoundationDBPlatform
+    ) -> list[dict[str, Any]]:
+        """List active disaggregated Doris clusters pointing at this primary or a replica's source FDB."""
+        # Local import avoids circular import between foundationdb.service and doris_disaggregated.service.
+        from citadel.platform_service.doris_disaggregated.model import (
+            DorisDisaggregatedPlatform,
+            DorisDisaggregatedPlatformState,
+        )
+
+        target_fdb_id = (
+            model.replica_source_id
+            if (model.is_replica and model.replica_source_id)
+            else model.id
+        )
+        if not target_fdb_id:
+            return []
+
+        stmt = (
+            select(DorisDisaggregatedPlatform, DorisDisaggregatedPlatformState)
+            .join(
+                DorisDisaggregatedPlatformState,
+                DorisDisaggregatedPlatformState.platform_id
+                == DorisDisaggregatedPlatform.id,
+            )
+            .where(DorisDisaggregatedPlatform.platform_fdb_id == target_fdb_id)
+        )
+        res = await self.session.exec(stmt)
+        rows = res.all()
+
+        fdb_project = (
+            await self.session.get(Project, model.project_id)
+            if model.project_id
+            else None
+        )
+        fdb_k8s_id = getattr(fdb_project, "k8s_cluster_id", None) if fdb_project else None
+
+        dependents: list[dict[str, Any]] = []
+        for doris, doris_state in rows:
+            if not doris_state or not doris_state.active:
+                continue
+            if doris_state.status == "decommissioning":
+                continue
+            doris_project = (
+                fdb_project
+                if doris.project_id == model.project_id
+                else (
+                    await self.session.get(Project, doris.project_id)
+                    if doris.project_id
+                    else None
+                )
+            )
+            doris_k8s_id = (
+                getattr(doris_project, "k8s_cluster_id", None)
+                if doris_project
+                else None
+            )
+            same_k8s = (
+                fdb_k8s_id is None
+                or doris_k8s_id is None
+                or fdb_k8s_id == doris_k8s_id
+            )
+            dependents.append(
+                {
+                    "id": doris.id,
+                    "name": doris.name,
+                    "title": doris.title,
+                    "project_id": doris.project_id,
+                    "cloud_instance_id": doris.cloud_instance_id,
+                    "status": doris_state.status,
+                    "same_k8s_cluster": same_k8s,
+                }
+            )
+        return dependents
+
+    async def start_promote(
+        self,
+        model: FoundationDBPlatform,
+        *,
+        repoint_dependents: bool = True,
+    ) -> dict[str, Any]:
         """Enqueue a multi-step background FoundationDB DR failover/promotion workflow."""
         if not model.is_replica:
             raise ValueError(f"Cluster '{model.name}' is not a DR replica.")
@@ -1636,6 +1847,7 @@ class FoundationDBPlatformService(PlatformService[FoundationDBPlatform]):
             target_cluster=target_cluster_meta,
             dr_tag=model.dr_tag or "default",
             dr_agent_count=model.dr_agent_count or 2,
+            repoint_dependents=repoint_dependents,
             initial_message="Queued",
         )
         run = await create_task_run(

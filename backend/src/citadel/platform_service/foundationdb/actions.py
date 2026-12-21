@@ -18,5 +18,8 @@ class FoundationDBPromoteAction(BaseAction):
 
     async def __call__(self, **kwargs):
         """Enqueue multi-step background DR promotion to standalone primary."""
-        dr_state = await self.svc.start_promote(self.model)
+        repoint_dependents = bool(kwargs.get("repoint_dependents", True))
+        dr_state = await self.svc.start_promote(
+            self.model, repoint_dependents=repoint_dependents
+        )
         return {"status": "accepted", "cluster": self.model.name, "dr_state": dr_state}

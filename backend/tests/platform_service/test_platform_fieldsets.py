@@ -41,6 +41,7 @@ def test_multi_component_services_group_resources_by_component(client: TestClien
         "AirflowPlatformService": {"web_resources", "worker_resources", "scheduler_resources"},
         "SupersetPlatformService": {"web_resources", "worker_resources", "scheduler_resources"},
         "DorisPlatformService": {"fe_resources", "be_resources"},
+        "DorisDisaggregatedPlatformService": {"fe_resources", "be_resources", "ms_resources"},
         "TrinoPlatformService": {"coordinator_resources", "worker_resources"},
     }
     for service_cls in PlatformService._registered_services:

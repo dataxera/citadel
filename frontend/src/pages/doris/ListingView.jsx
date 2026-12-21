@@ -16,13 +16,17 @@ const ListingView = ({ darkMode, selectedProject, projects = [], onSelectPlatfor
     );
 
     const renderBadges = (platform, state) => {
-        return state.message ? [{ text: state.message, variant: "dxc-badge-info" }] : [];
+        const badges = [];
+        if (state.message) {
+            badges.push({ text: state.message, variant: 'dxc-badge-info' });
+        }
+        return badges;
     };
 
     return (
         <GenericListingView
             title="Apache Doris"
-            description="Real-time analytical database and MPP data warehouse"
+            description="Real-time analytical database and MPP data warehouse (coupled FE + BE)"
             items={platforms}
             loading={loading}
             fetchItems={fetchPlatforms}

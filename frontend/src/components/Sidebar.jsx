@@ -74,6 +74,7 @@ const INFRA_ITEMS = [
     { name: 'PostgreSQL', to: '/platform/pgsql', icon: Database },
     { name: 'FoundationDB', to: '/platform/foundationdb', icon: HardDrive },
     { name: 'Apache Doris', to: '/platform/doris', icon: Database },
+    { name: 'Apache Doris (Disaggregated)', to: '/platform/doris-disaggregated', icon: Database },
     { name: 'Hive Metastore', to: '/platform/hive-metastore', icon: Boxes },
     { name: 'Trino', to: '/platform/trino', icon: Wind },
     { name: 'Apache Kafka', to: '/platform/kafka', icon: RefreshCcw },

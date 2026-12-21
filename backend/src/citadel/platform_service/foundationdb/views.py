@@ -56,6 +56,12 @@ class CreateFDBReplicaPayload(BaseModel):
     deploy: bool = True
 
 
+class PromoteFDBPayload(BaseModel):
+    """Request body for promoting a FoundationDB DR replica cluster."""
+
+    repoint_dependents: bool = True
+
+
 @FoundationDBPlatformService.model_view(
     "GET",
     "/_backups",
@@ -242,18 +248,40 @@ async def create_foundationdb_replica(
 )
 async def promote_foundationdb_replica(
     id: int,
+    payload: PromoteFDBPayload | None = Body(default=None),
     svc: FoundationDBPlatformService = Depends(FoundationDBPlatformService.get_service),
 ):
     """Enqueue multi-step background promotion of a FoundationDB DR replica."""
     model = await svc.get(id)
     try:
-        dr_state = await svc.start_promote(model)
+        dr_state = await svc.start_promote(
+            model,
+            repoint_dependents=payload.repoint_dependents if payload is not None else True,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     return {"data": await svc.post_process_model(model), "dr_state": dr_state}
+
+
+@FoundationDBPlatformService.model_view(
+    "GET",
+    "/_doris-dependents",
+    dependencies=[require(FoundationDBPlatformService.get_permission("view"))],
+)
+async def list_foundationdb_doris_dependents(
+    id: int,
+    svc: FoundationDBPlatformService = Depends(FoundationDBPlatformService.get_service),
+):
+    """List active decoupled Apache Doris clusters dependent on this primary or replica source FDB."""
+    model = await svc.get(id)
+    try:
+        data = await svc.list_dependent_doris(model)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {"data": data}
 
 
 @FoundationDBPlatformService.model_view(

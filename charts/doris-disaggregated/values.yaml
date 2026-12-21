@@ -1,0 +1,93 @@
+# SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
+# SPDX-License-Identifier: AGPLv3+
+
+clusterName: "test-cluster"
+Labels: {}
+
+adminUser: {}
+# name: doris_operator
+# password: change-me
+
+msSpec:
+  fdb:
+    namespace: ""
+    fdbClusterName: test-cluster
+    address: ""
+  replicas: 1
+  image:
+    repository: apache/doris
+    tag: ms-4.1.5
+  imagePullSecrets: []
+  resources:
+    requests:
+      cpu: "0.5"
+      memory: "1Gi"
+    limits:
+      cpu: "1"
+      memory: "2Gi"
+  nodeSelector: {}
+  affinity: {}
+  config: ""
+
+feSpec:
+  electionNumber: 3
+  replicas: 3
+  image:
+    repository: apache/doris
+    tag: fe-4.1.5
+  imagePullSecrets: []
+  logNotStore: false
+  resources:
+    requests:
+      cpu: "1"
+      memory: "3Gi"
+    limits:
+      cpu: "2"
+      memory: "5Gi"
+  service: {}
+  affinity: {}
+  annotations: {}
+  envVars: []
+  systemInitialization: {}
+  cloudUniqueId: ""
+  jvmXmsMb: 3072
+  jvmXmxMb: 3072
+  jvmExtraOpts: "-XX:+UseG1GC"
+  config: ""
+  persistentVolumes:
+    - persistentVolumeClaimSpec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: "10Gi"
+
+computeGroupNames:
+  - cg1
+
+computeSpec:
+  replicas: 1
+  image:
+    repository: apache/doris
+    tag: be-4.1.5
+  imagePullSecrets: []
+  logNotStore: false
+  resources:
+    requests:
+      cpu: "2"
+      memory: "4Gi"
+    limits:
+      cpu: "4"
+      memory: "8Gi"
+  serviceType: ClusterIP
+  affinity: {}
+  memLimitPct: 80
+  maxCompactionThreads: 4
+  config: ""
+  persistentVolumes:
+    - persistentVolumeClaimSpec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: "20Gi"

@@ -16,6 +16,9 @@ from citadel.fw.permission import has_permission
 from citadel.platform_service.airflow.service import AirflowPlatformService
 from citadel.platform_service.base import PlatformService
 from citadel.platform_service.doris.service import DorisPlatformService
+from citadel.platform_service.doris_disaggregated.service import (
+    DorisDisaggregatedPlatformService,
+)
 from citadel.platform_service.foundationdb.service import FoundationDBPlatformService
 from citadel.platform_service.hive_metastore.service import HiveMetastorePlatformService
 from citadel.platform_service.kafka.service import KafkaPlatformService
@@ -39,6 +42,7 @@ PLATFORM_SERVICE_MAP: dict[str, type[PlatformService[Any]]] = {
     "trino": TrinoPlatformService,
     "superset": SupersetPlatformService,
     "doris": DorisPlatformService,
+    "doris_disaggregated": DorisDisaggregatedPlatformService,
     "foundationdb": FoundationDBPlatformService,
     "kafka": KafkaPlatformService,
     "nifi": NifiPlatformService,
@@ -188,16 +192,14 @@ async def provision_blueprint(
             )
 
     requires_s3_location = any(
-        s.service_key == "doris"
-        and s.presets.get(payload.size_preset, {}).get("deployment_mode") == "decoupled"
-        for s in blueprint.steps
+        s.service_key == "doris_disaggregated" for s in blueprint.steps
     )
     if requires_s3_location:
         loc = (payload.s3_location or "").strip()
         if not loc.startswith("s3://") or loc == "s3://" or not loc[5:].split("/", 1)[0]:
             raise HTTPException(
                 status_code=422,
-                detail="A valid S3 location URI (e.g. s3://bucket/prefix) is required for decoupled Doris blueprints",
+                detail="A valid S3 location URI (e.g. s3://bucket/prefix) is required for disaggregated Doris blueprints",
             )
 
     if blueprint.requires_git_repo:
@@ -304,10 +306,7 @@ async def provision_blueprint(
             and payload.s3_storage_id is not None
         ):
             step_data["s3_storage_id"] = payload.s3_storage_id
-        if (
-            step.service_key == "doris"
-            and step_data.get("deployment_mode") == "decoupled"
-        ):
+        if step.service_key == "doris_disaggregated":
             if payload.s3_storage_id is not None:
                 step_data["s3_storage_id"] = payload.s3_storage_id
             if payload.s3_location is not None and payload.s3_location.strip():

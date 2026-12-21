@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 # SPDX-License-Identifier: AGPLv3+
 
-{% if deployment_mode == "decoupled" %}
+{% if not is_citadel_disaggregated_chart %}
 apiVersion: v1
 kind: ConfigMap
 metadata:

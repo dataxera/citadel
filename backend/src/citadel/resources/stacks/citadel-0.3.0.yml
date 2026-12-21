@@ -141,9 +141,9 @@ configuration:
           chart: doris
           version: "25.8.0"
         disaggregated:
-          repo: https://charts.selectdb.com
+          repo: ghcr.io/dataxera/citadel/charts
           chart: doris-disaggregated
-          version: "25.8.0"
+          version: "0.1.1"
       images:
         fe:
           repository: apache/doris

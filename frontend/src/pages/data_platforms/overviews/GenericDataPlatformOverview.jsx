@@ -148,7 +148,7 @@ const buildConnectionGuides = (services, blueprintId) => {
                 ],
                 route: svc.route,
             });
-        } else if (key === 'doris' && endpoints.query_uri) {
+        } else if ((key === 'doris' || key === 'doris_disaggregated') && endpoints.query_uri) {
             const { host, port } = parseHostPort(endpoints.query_uri, '9030');
             guides.push({
                 id: `guide-${svc.step_key}`,

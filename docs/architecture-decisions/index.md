@@ -21,6 +21,8 @@ This section documents the key architectural and technical decisions made during
 | 0013 | [Decentralized Service State Clearing via BaseState Subclasses](0013-decentralized-service-state-clearing.md) |
 | 0014 | [Platform Service Versioning and Rollback](0014-platform-service-versioning.md) |
 | 0015 | [Cluster-Scoped Stack Assignment](0015-cluster-scoped-stack.md) |
+| 0016 | [Apache Doris and FoundationDB Failover & Disaster Recovery](0016-doris-fdb-failover-dr.md) |
+| 0017 | [Separate Apache Doris and Apache Doris (Disaggregated) Platform Services](0017-separate-doris-and-doris-disaggregated-services.md) |
 
 ---
 

@@ -85,15 +85,14 @@ ANALYTICAL_WAREHOUSE_DECOUPLED = BlueprintDefinition(
             fk_wiring={},
         ),
         BlueprintStep(
-            step_key="doris",
-            service_key="doris",
-            label="Apache Doris (Decoupled)",
+            step_key="doris_disaggregated",
+            service_key="doris_disaggregated",
+            label="Apache Doris (Disaggregated)",
             name_suffix="-doris",
-            title_suffix="Apache Doris",
-            route_prefix="/platform/doris",
+            title_suffix="Apache Doris (Disaggregated)",
+            route_prefix="/platform/doris-disaggregated",
             presets={
                 "dev": {
-                    "deployment_mode": "decoupled",
                     "fe_replicas": 1,
                     "be_replicas": 1,
                     "ms_replicas": 1,
@@ -115,7 +114,6 @@ ANALYTICAL_WAREHOUSE_DECOUPLED = BlueprintDefinition(
                     "compute_group_name": "cg1",
                 },
                 "standard": {
-                    "deployment_mode": "decoupled",
                     "fe_replicas": 3,
                     "be_replicas": 3,
                     "ms_replicas": 2,
@@ -207,7 +205,7 @@ ANALYTICAL_WAREHOUSE_DECOUPLED = BlueprintDefinition(
             },
             fk_wiring={
                 "platform_pgsql_id": "pgsql_superset",
-                "doris_ids": ["doris"],
+                "doris_disaggregated_ids": ["doris_disaggregated"],
             },
         ),
     ],

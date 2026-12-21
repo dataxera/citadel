@@ -12,6 +12,7 @@ from .pgsql import PgSqlReleaser
 from .custom_app import CustomAppReleaser
 from .fdb_operator import FdbOperatorReleaser
 from .foundationdb import FoundationDBReleaser
+from .doris_disaggregated import DorisDisaggregatedReleaser
 from .project_integrations import ProjectIntegrationsReleaser
 
 
@@ -113,6 +114,12 @@ def fdb_operator():
 @cli.group()
 def foundationdb():
     """FoundationDB Helm chart release commands"""
+    pass
+
+
+@cli.group(name="doris-disaggregated")
+def doris_disaggregated():
+    """Citadel doris-disaggregated Helm chart release commands"""
     pass
 
 
@@ -257,6 +264,7 @@ create_command(custom_app, CustomAppReleaser)
 create_command(project_integrations, ProjectIntegrationsReleaser)
 create_command(fdb_operator, FdbOperatorReleaser)
 create_command(foundationdb, FoundationDBReleaser)
+create_command(doris_disaggregated, DorisDisaggregatedReleaser)
 
 
 def main():

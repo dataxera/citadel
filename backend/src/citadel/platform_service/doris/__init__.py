@@ -4,12 +4,15 @@
 from .service import DorisPlatformService
 from .state import DorisState
 from .model import DorisPlatform, DorisPlatformState
+from .poller import DorisPoller
 
-# Bind state and generate router
 DorisPlatformService.with_state()(DorisState)
 router = DorisPlatformService.router()
 
-# Register the poller class
-from .poller import DorisPoller
-
-__all__ = ["DorisPlatformService", "DorisPlatform", "DorisPlatformState", "DorisPoller", "router"]
+__all__ = [
+    "DorisPlatformService",
+    "DorisPlatform",
+    "DorisPlatformState",
+    "DorisPoller",
+    "router",
+]

@@ -24,6 +24,10 @@ from citadel.platform_service.airflow import AirflowPlatform, AirflowPlatformSer
 from citadel.platform_service.kafka import KafkaPlatform, KafkaPlatformService
 from citadel.platform_service.nifi import NifiPlatform, NifiPlatformService
 from citadel.platform_service.doris import DorisPlatform, DorisPlatformService
+from citadel.platform_service.doris_disaggregated import (
+    DorisDisaggregatedPlatform,
+    DorisDisaggregatedPlatformService,
+)
 from citadel.platform_service.foundationdb import (
     FoundationDBPlatform,
     FoundationDBPlatformService,
@@ -93,7 +97,8 @@ def test_all_platform_services_expose_scheduling_widgets():
         TrinoPlatformService: ["coordinator", "worker"],
         SupersetPlatformService: ["web", "worker", "scheduler"],
         AirflowPlatformService: ["web", "worker", "scheduler"],
-        DorisPlatformService: ["fe", "be", "ms"],
+        DorisPlatformService: ["fe", "be"],
+        DorisDisaggregatedPlatformService: ["fe", "be", "ms"],
         FoundationDBPlatformService: ["controller", "log", "storage", "stateless"],
     }
     for svc_cls, components in multi_component_services.items():
@@ -132,7 +137,9 @@ def test_placement_fields_before_resource_tunables():
         (AirflowPlatformService, "scheduler_resources", "scheduler_cluster_role", "scheduler_deployment_method", ["scheduler_cpu_request"]),
         (DorisPlatformService, "fe_resources", "fe_cluster_role", "fe_deployment_method", ["fe_replicas", "fe_cpu_request"]),
         (DorisPlatformService, "be_resources", "be_cluster_role", "be_deployment_method", ["be_replicas", "be_cpu_request"]),
-        (DorisPlatformService, "ms_resources", "ms_cluster_role", "ms_deployment_method", ["ms_replicas", "ms_cpu_request"]),
+        (DorisDisaggregatedPlatformService, "fe_resources", "fe_cluster_role", "fe_deployment_method", ["fe_replicas", "fe_cpu_request"]),
+        (DorisDisaggregatedPlatformService, "be_resources", "be_cluster_role", "be_deployment_method", ["be_replicas", "be_cpu_request"]),
+        (DorisDisaggregatedPlatformService, "ms_resources", "ms_cluster_role", "ms_deployment_method", ["ms_replicas", "ms_cpu_request"]),
         (FoundationDBPlatformService, "controller_resources", "controller_cluster_role", "controller_deployment_method", ["cluster_controller_count", "controller_cpu_request"]),
         (FoundationDBPlatformService, "log_resources", "log_cluster_role", "log_deployment_method", ["log_count", "log_cpu_request"]),
         (FoundationDBPlatformService, "storage_resources", "storage_cluster_role", "storage_deployment_method", ["storage_count", "storage_cpu_request"]),

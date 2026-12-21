@@ -1,0 +1,138 @@
+# SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
+# SPDX-License-Identifier: AGPLv3+
+
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{ name }}
+  namespace: argocd
+  labels:
+    {% if project_title %}
+    project: "{{ project_title }}"
+    {% endif %}
+    {% if service_title %}
+    service: "{{ service_title }}"
+    {% endif %}
+    manager: citadel
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: {{ project_name }}
+  source:
+    repoURL: {{ disaggregated_chart_repo }}
+    chart: {{ disaggregated_chart_name }}
+    targetRevision: {{ disaggregated_chart_version }}
+    helm:
+      values: |
+        clusterName: "{{ name }}"
+        adminUser:
+          name: "{{ operator_username }}"
+          password: "{{ operator_password }}"
+        msSpec:
+          fdb:
+            {% if fdb_address %}
+            address: "{{ fdb_address }}"
+            {% else %}
+            namespace: "{{ fdb_namespace }}"
+            fdbClusterName: "{{ fdb_cluster_name }}"
+            {% endif %}
+          {% if ms_cluster_role %}
+          nodeSelector:
+            "node-role.kubernetes.io/{{ ms_cluster_role }}": ""
+          {% endif %}
+          {% if is_citadel_disaggregated_chart and ms_affinity_yaml %}
+          affinity:
+            {{ ms_affinity_yaml | indent(12) }}
+          {% endif %}
+          replicas: {{ ms_replicas }}
+          image:
+            repository: "{{ ms_image }}"
+            tag: "{{ ms_image_tag }}"
+          resources:
+            requests:
+              cpu: "{{ ms_cpu_request }}"
+              memory: "{{ ms_mem_request }}Gi"
+            limits:
+              cpu: "{{ ms_cpu_limit }}"
+              memory: "{{ ms_mem_limit }}Gi"
+        feSpec:
+          electionNumber: {{ fe_replicas }}
+          replicas: {{ fe_replicas }}
+          image:
+            repository: "{{ fe_image }}"
+            tag: "{{ fe_image_tag }}"
+          {% if is_citadel_disaggregated_chart %}
+          jvmXmsMb: {{ fe_jvm_xms_mb | default(3072) }}
+          jvmXmxMb: {{ fe_jvm_xmx_mb | default(3072) }}
+          jvmExtraOpts: "{{ fe_jvm_extra_opts | default('-XX:+UseG1GC') }}"
+          {% if pin_cloud_unique_id and cloud_instance_id %}
+          cloudUniqueId: "1:{{ cloud_instance_id }}:fe"
+          {% endif %}
+          {% if fe_affinity_yaml %}
+          affinity:
+            {{ fe_affinity_yaml | indent(12) }}
+          {% endif %}
+          {% endif %}
+          resources:
+            requests:
+              cpu: "{{ fe_cpu_request }}"
+              memory: "{{ fe_mem_request }}Gi"
+            limits:
+              cpu: "{{ fe_cpu_limit }}"
+              memory: "{{ fe_mem_limit }}Gi"
+          service: {}
+          persistentVolumes:
+            - persistentVolumeClaimSpec:
+                accessModes:
+                  - ReadWriteOnce
+                resources:
+                  requests:
+                    storage: "{{ fe_storage_size }}"
+        computeGroupNames:
+          - {{ compute_group_name }}
+        computeSpec:
+          replicas: {{ be_replicas }}
+          image:
+            repository: "{{ be_image }}"
+            tag: "{{ be_image_tag }}"
+          {% if is_citadel_disaggregated_chart %}
+          memLimitPct: {{ be_mem_limit_pct | default(80) }}
+          maxCompactionThreads: {{ be_max_compaction_threads | default(4) }}
+          {% if be_affinity_yaml %}
+          affinity:
+            {{ be_affinity_yaml | indent(12) }}
+          {% endif %}
+          {% endif %}
+          resources:
+            requests:
+              cpu: "{{ be_cpu_request }}"
+              memory: "{{ be_mem_request }}Gi"
+            limits:
+              cpu: "{{ be_cpu_limit }}"
+              memory: "{{ be_mem_limit }}Gi"
+          serviceType: ClusterIP
+          persistentVolumes:
+            - persistentVolumeClaimSpec:
+                accessModes:
+                  - ReadWriteOnce
+                resources:
+                  requests:
+                    storage: "{{ be_storage_size }}"
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ namespace }}
+  {% if not is_citadel_disaggregated_chart %}
+  ignoreDifferences:
+    - group: ""
+      kind: ConfigMap
+      name: fe-configmap
+      jsonPointers:
+        - /data
+  {% endif %}
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - RespectIgnoreDifferences=true

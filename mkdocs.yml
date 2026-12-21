@@ -95,3 +95,5 @@ nav:
       - "0013. Decentralized Service State Clearing": architecture-decisions/0013-decentralized-service-state-clearing.md
       - "0014. Platform Service Versioning": architecture-decisions/0014-platform-service-versioning.md
       - "0015. Cluster-Scoped Stack": architecture-decisions/0015-cluster-scoped-stack.md
+      - "0016. Doris & FoundationDB Failover/DR": architecture-decisions/0016-doris-fdb-failover-dr.md
+      - "0017. Separate Doris & Doris (Disaggregated)": architecture-decisions/0017-separate-doris-and-doris-disaggregated-services.md

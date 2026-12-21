@@ -43,6 +43,10 @@ from citadel.platform_service.custom_app.model import (
     CustomAppPlatformState,
 )
 from citadel.platform_service.doris.model import DorisPlatform, DorisPlatformState
+from citadel.platform_service.doris_disaggregated.model import (
+    DorisDisaggregatedPlatform,
+    DorisDisaggregatedPlatformState,
+)
 from citadel.platform_service.foundationdb.model import (
     FoundationDBPlatform,
     FoundationDBPlatformState,
@@ -95,6 +99,13 @@ PLATFORM_REGISTRY: tuple[dict[str, Any], ...] = (
         "route": "/platform/doris",
         "model": DorisPlatform,
         "state_model": DorisPlatformState,
+    },
+    {
+        "key": "doris_disaggregated",
+        "label": "Apache Doris (Disaggregated)",
+        "route": "/platform/doris-disaggregated",
+        "model": DorisDisaggregatedPlatform,
+        "state_model": DorisDisaggregatedPlatformState,
     },
     {
         "key": "foundationdb",

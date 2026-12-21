@@ -73,6 +73,12 @@ spec:
             {{- toYaml .Values.worker.resources | nindent 12 }}
           env:
             {{- include "citadel.dbEnv" . | nindent 12 }}
+            - name: CITADEL_CELERY_WORKER_POOL
+              value: {{ .Values.worker.pool | default "prefork" | quote }}
+            {{- if .Values.worker.concurrency }}
+            - name: CITADEL_CELERY_WORKER_CONCURRENCY
+              value: {{ .Values.worker.concurrency | quote }}
+            {{- end }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

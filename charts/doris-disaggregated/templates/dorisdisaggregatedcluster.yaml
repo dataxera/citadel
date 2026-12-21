@@ -1,0 +1,113 @@
+# SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
+# SPDX-License-Identifier: AGPLv3+
+
+apiVersion: disaggregated.cluster.doris.com/v1
+kind: DorisDisaggregatedCluster
+metadata:
+  name: {{ include "doris-disaggregated.name" . }}
+  {{- if .Values.Labels }}
+  labels:
+    {{- toYaml .Values.Labels | nindent 4 }}
+  {{- end }}
+spec:
+  {{- if .Values.adminUser }}
+  adminUser:
+    name: {{ .Values.adminUser.name | quote }}
+    password: {{ .Values.adminUser.password | quote }}
+  {{- end }}
+  metaService:
+    image: "{{ .Values.msSpec.image.repository }}:{{ .Values.msSpec.image.tag }}"
+    {{- if .Values.msSpec.imagePullSecrets }}
+    imagePullSecrets:
+      {{- toYaml .Values.msSpec.imagePullSecrets | nindent 6 }}
+    {{- end }}
+    replicas: {{ .Values.msSpec.replicas }}
+    fdb:
+      {{- if .Values.msSpec.fdb.address }}
+      address: {{ .Values.msSpec.fdb.address | quote }}
+      {{- else }}
+      configMapNamespaceName:
+        name: {{ include "ms.fdb.configmap.name" . | quote }}
+        namespace: {{ include "ms.fdb.namespace" . | quote }}
+      {{- end }}
+    configMaps:
+      - name: {{ include "ms.configmap.name" . | quote }}
+        mountPath: {{ include "ms.configmap.mountpath" . | quote }}
+    {{- if .Values.msSpec.resources }}
+    {{- toYaml .Values.msSpec.resources | nindent 4 }}
+    {{- end }}
+    {{- if .Values.msSpec.nodeSelector }}
+    nodeSelector:
+      {{- toYaml .Values.msSpec.nodeSelector | nindent 6 }}
+    {{- end }}
+    {{- if .Values.msSpec.affinity }}
+    affinity:
+      {{- toYaml .Values.msSpec.affinity | nindent 6 }}
+    {{- end }}
+  feSpec:
+    replicas: {{ .Values.feSpec.replicas }}
+    electionNumber: {{ include "fe.electionnumber" . }}
+    image: "{{ .Values.feSpec.image.repository }}:{{ .Values.feSpec.image.tag }}"
+    {{- if .Values.feSpec.imagePullSecrets }}
+    imagePullSecrets:
+      {{- toYaml .Values.feSpec.imagePullSecrets | nindent 6 }}
+    {{- end }}
+    configMaps:
+      - name: {{ include "fe.configmap.name" . | quote }}
+        mountPath: {{ include "fe.configmap.mountpath" . | quote }}
+    logNotStore: {{ .Values.feSpec.logNotStore | default false }}
+    {{- if .Values.feSpec.resources }}
+    {{- toYaml .Values.feSpec.resources | nindent 4 }}
+    {{- end }}
+    {{- if .Values.feSpec.service }}
+    service:
+      {{- toYaml .Values.feSpec.service | nindent 6 }}
+    {{- end }}
+    {{- if .Values.feSpec.affinity }}
+    affinity:
+      {{- toYaml .Values.feSpec.affinity | nindent 6 }}
+    {{- end }}
+    {{- if .Values.feSpec.annotations }}
+    annotations:
+      {{- toYaml .Values.feSpec.annotations | nindent 6 }}
+    {{- end }}
+    {{- if .Values.feSpec.envVars }}
+    envVars:
+      {{- toYaml .Values.feSpec.envVars | nindent 6 }}
+    {{- end }}
+    {{- if .Values.feSpec.systemInitialization }}
+    systemInitialization:
+      {{- toYaml .Values.feSpec.systemInitialization | nindent 6 }}
+    {{- end }}
+    {{- if .Values.feSpec.persistentVolumes }}
+    persistentVolumes:
+      {{- toYaml .Values.feSpec.persistentVolumes | nindent 6 }}
+    {{- end }}
+  {{- if .Values.computeGroupNames }}
+  computeGroups:
+    {{- $originalContext := . -}}
+    {{- range $index, $cgName := .Values.computeGroupNames }}
+    - uniqueId: {{ $cgName }}
+      replicas: {{ $originalContext.Values.computeSpec.replicas }}
+      image: "{{ $originalContext.Values.computeSpec.image.repository }}:{{ $originalContext.Values.computeSpec.image.tag }}"
+      {{- if $originalContext.Values.computeSpec.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml $originalContext.Values.computeSpec.imagePullSecrets | nindent 8 }}
+      {{- end }}
+      {{- if $originalContext.Values.computeSpec.resources }}
+      {{- toYaml $originalContext.Values.computeSpec.resources | nindent 6 }}
+      {{- end }}
+      configMaps:
+        - name: {{ include "be.configmap.name" $originalContext | quote }}
+          mountPath: {{ include "be.configmap.mountpath" $originalContext | quote }}
+      logNotStore: {{ $originalContext.Values.computeSpec.logNotStore | default false }}
+      {{- if $originalContext.Values.computeSpec.affinity }}
+      affinity:
+        {{- toYaml $originalContext.Values.computeSpec.affinity | nindent 8 }}
+      {{- end }}
+      {{- if $originalContext.Values.computeSpec.persistentVolumes }}
+      persistentVolumes:
+        {{- toYaml $originalContext.Values.computeSpec.persistentVolumes | nindent 8 }}
+      {{- end }}
+    {{- end }}
+  {{- end }}

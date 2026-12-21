@@ -207,7 +207,7 @@ const BlueprintWizardPage = () => {
     const requiresS3Storage = Boolean(selectedBlueprint?.requires_s3_storage);
     const requiresS3Location = Boolean(
         selectedBlueprint?.steps?.some(
-            (s) => s.service_key === 'doris' && s.presets?.[sizePreset]?.deployment_mode === 'decoupled'
+            (s) => s.service_key === 'doris_disaggregated'
         )
     );
     const requiresGitRepo = Boolean(selectedBlueprint?.requires_git_repo);

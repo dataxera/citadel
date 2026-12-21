@@ -187,6 +187,9 @@ secret:
 
 worker:
   replicaCount: 1
+  pool: "prefork"
+  # Leave null to default to max(4, CPU count)
+  concurrency: null
   resources: {}
 
 beat:

@@ -1174,7 +1174,90 @@ export const useDoris = () => {
         getPlatformState,
         refreshPlatformState,
         fetchActions,
-        executeAction
+        executeAction,
+    };
+};
+
+export const useDorisDisaggregated = () => {
+    const [platforms, setPlatforms] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(null);
+
+    const fetchPlatforms = useCallback(async () => {
+        setLoading(true);
+        try {
+            const response = await apiClient.get('/platform/doris-disaggregated');
+            setPlatforms(response.data.data || []);
+        } catch (err) {
+            setError(err);
+        } finally {
+            setLoading(false);
+        }
+    }, []);
+
+    const createPlatform = useCallback(async (data) => {
+        const response = await apiClient.post('/platform/doris-disaggregated', data);
+        await fetchPlatforms();
+        return response.data;
+    }, [fetchPlatforms]);
+
+    const updatePlatformState = useCallback(async (id, state, headers = {}) => {
+        const response = await apiClient.post(`/platform/doris-disaggregated/${id}/_state`, state, { headers });
+        await fetchPlatforms();
+        return response.data;
+    }, [fetchPlatforms]);
+
+    const deletePlatform = useCallback(async (id, confirmName) => {
+        await apiClient.delete(`/platform/doris-disaggregated/${id}`, {
+            headers: { 'X-RESOURCE-NAME': confirmName }
+        });
+        await new Promise(resolve => setTimeout(resolve, 500));
+        await fetchPlatforms();
+    }, [fetchPlatforms]);
+
+    const getPlatformState = useCallback(async (id) => {
+        const response = await apiClient.get(`/platform/doris-disaggregated/${id}/_state`);
+        return response.data;
+    }, []);
+
+    const refreshPlatformState = useCallback(async (id) => {
+        const response = await apiClient.post(`/platform/doris-disaggregated/${id}/_refresh`);
+        return response.data;
+    }, []);
+
+    const fetchActions = useCallback(async (id) => {
+        const response = await apiClient.get(`/platform/doris-disaggregated/${id}/_actions`);
+        return response.data.actions || [];
+    }, []);
+
+    const executeAction = useCallback(async (id, action, parameters = {}) => {
+        const response = await apiClient.post(`/platform/doris-disaggregated/${id}/_actions`, { action, parameters });
+        return response.data;
+    }, []);
+
+    const switchFdb = useCallback(async (id, payload) => {
+        const response = await apiClient.post(`/platform/doris-disaggregated/${id}/_switch-fdb`, payload);
+        await fetchPlatforms();
+        return response.data;
+    }, [fetchPlatforms]);
+
+    useEffect(() => {
+        fetchPlatforms();
+    }, [fetchPlatforms]);
+
+    return {
+        platforms,
+        loading,
+        error,
+        fetchPlatforms,
+        createPlatform,
+        updatePlatformState,
+        deletePlatform,
+        getPlatformState,
+        refreshPlatformState,
+        fetchActions,
+        executeAction,
+        switchFdb,
     };
 };
 
@@ -1279,11 +1362,16 @@ export const useFoundationDB = () => {
         return response.data?.data;
     }, [fetchPlatforms]);
 
-    const promoteCluster = useCallback(async (id) => {
-        const response = await apiClient.post(`/platform/foundationdb/${id}/_promote`);
+    const promoteCluster = useCallback(async (id, payload = {}) => {
+        const response = await apiClient.post(`/platform/foundationdb/${id}/_promote`, payload);
         await fetchPlatforms();
         return response.data;
     }, [fetchPlatforms]);
+
+    const getDorisDependents = useCallback(async (id) => {
+        const response = await apiClient.get(`/platform/foundationdb/${id}/_doris-dependents`);
+        return response.data?.data || [];
+    }, []);
 
     const resumeDrWorkflow = useCallback(async (id) => {
         const response = await apiClient.post(`/platform/foundationdb/${id}/_dr-resume`);
@@ -1320,6 +1408,7 @@ export const useFoundationDB = () => {
         restoreFromBackup,
         createReplica,
         promoteCluster,
+        getDorisDependents,
         resumeDrWorkflow,
         getReplicationStatus,
     };

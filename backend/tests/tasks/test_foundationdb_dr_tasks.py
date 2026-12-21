@@ -5,6 +5,10 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
+from citadel.platform_service.doris_disaggregated.model import (
+    DorisDisaggregatedPlatform,
+    DorisDisaggregatedPlatformState,
+)
 from citadel.platform_service.foundationdb.model import (
     FoundationDBPlatform,
     FoundationDBPlatformState,
@@ -17,6 +21,7 @@ from citadel.tasks.foundationdb_dr_tasks import (
     _step_check_source_and_prepare_switch,
     _step_promote_cluster,
     _step_reconfigure_source_as_replica,
+    _step_repoint_dependent_doris,
     _step_wait_sync_and_failover,
 )
 from citadel.tasks.tracker import BackgroundTaskRun
@@ -31,7 +36,7 @@ def _make_session_cm(session):
 
 @pytest.mark.asyncio
 async def test_fdb_promote_workflow_executes_steps_sequentially():
-    """Promote workflow executes all 5 FoundationDB DR steps in order and finalizes BackgroundTaskRun."""
+    """Promote workflow executes all 6 FoundationDB DR steps in order and finalizes BackgroundTaskRun."""
     dr_state = _build_promote_dr_state(
         source_id=1,
         dr_tag="default",
@@ -82,6 +87,7 @@ async def test_fdb_promote_workflow_executes_steps_sequentially():
     step3 = AsyncMock()
     step4 = AsyncMock()
     step5 = AsyncMock()
+    step6 = AsyncMock()
 
     with (
         patch("citadel.tasks.foundationdb_dr_tasks.get_engine", return_value=MagicMock()),
@@ -91,7 +97,8 @@ async def test_fdb_promote_workflow_executes_steps_sequentially():
         patch("citadel.tasks.foundationdb_dr_tasks._step_wait_sync_and_failover", step2),
         patch("citadel.tasks.foundationdb_dr_tasks._step_promote_cluster", step3),
         patch("citadel.tasks.foundationdb_dr_tasks._step_wait_cluster_promoted", step4),
-        patch("citadel.tasks.foundationdb_dr_tasks._step_reconfigure_source_as_replica", step5),
+        patch("citadel.tasks.foundationdb_dr_tasks._step_repoint_dependent_doris", step5),
+        patch("citadel.tasks.foundationdb_dr_tasks._step_reconfigure_source_as_replica", step6),
     ):
         await _run_dr_workflow(2)
 
@@ -100,6 +107,7 @@ async def test_fdb_promote_workflow_executes_steps_sequentially():
     step3.assert_awaited_once()
     step4.assert_awaited_once()
     step5.assert_awaited_once()
+    step6.assert_awaited_once()
     assert state.extra_data["dr_state"]["status"] == "completed"
     assert state.extra_data["dr_state"]["completed_at"] is not None
     assert run_row.status == "completed"
@@ -247,6 +255,7 @@ async def test_fdb_partial_progress_resume_skips_completed_steps():
     step3 = AsyncMock()
     step4 = AsyncMock()
     step5 = AsyncMock()
+    step6 = AsyncMock()
 
     with (
         patch("citadel.tasks.foundationdb_dr_tasks.get_engine", return_value=MagicMock()),
@@ -256,7 +265,8 @@ async def test_fdb_partial_progress_resume_skips_completed_steps():
         patch("citadel.tasks.foundationdb_dr_tasks._step_wait_sync_and_failover", step2),
         patch("citadel.tasks.foundationdb_dr_tasks._step_promote_cluster", step3),
         patch("citadel.tasks.foundationdb_dr_tasks._step_wait_cluster_promoted", step4),
-        patch("citadel.tasks.foundationdb_dr_tasks._step_reconfigure_source_as_replica", step5),
+        patch("citadel.tasks.foundationdb_dr_tasks._step_repoint_dependent_doris", step5),
+        patch("citadel.tasks.foundationdb_dr_tasks._step_reconfigure_source_as_replica", step6),
     ):
         await _run_dr_workflow(2)
 
@@ -265,6 +275,7 @@ async def test_fdb_partial_progress_resume_skips_completed_steps():
     step3.assert_awaited_once()
     step4.assert_awaited_once()
     step5.assert_awaited_once()
+    step6.assert_awaited_once()
     assert state.extra_data["dr_state"]["status"] == "completed"
 
 
@@ -318,3 +329,65 @@ async def test_fdb_recovery_handles_reconcile_locked_and_stale():
 
     assert done_state.extra_data["dr_state"]["status"] == "completed"
     mock_delay.assert_called_once_with(30)
+
+
+@pytest.mark.asyncio
+async def test_fdb_step_repoint_dependent_doris():
+    """Test repoint_dependent_doris respects flag, skips already-repointed clusters, and fails on missing instance."""
+    promoted = FoundationDBPlatform(id=5, name="fdb-dr", title="FDB DR", project_id=1, is_replica=False)
+    doris = DorisDisaggregatedPlatform(
+        id=15,
+        name="doris-main",
+        title="Doris Main",
+        project_id=1,
+        platform_fdb_id=2,
+        s3_storage_id=1,
+        s3_location="s3://b/d",
+        cloud_instance_id="1778483962",
+    )
+    doris_state = DorisDisaggregatedPlatformState(platform_id=15, active=True, status="online")
+
+    svc = MagicMock()
+    svc.request = MagicMock()
+    svc.session = MagicMock()
+    mock_exec = MagicMock()
+    mock_exec.all.return_value = [(doris, doris_state)]
+    svc.session.exec = AsyncMock(return_value=mock_exec)
+    svc.session.commit = AsyncMock()
+
+    mock_doris_svc = MagicMock()
+    mock_doris_svc.switch_fdb = AsyncMock(return_value={"status": "success"})
+
+    # 1. Disabled via repoint_dependents=False
+    dr_disabled = _build_promote_dr_state(source_id=2, repoint_dependents=False)
+    progress = AsyncMock()
+    with patch("citadel.tasks.foundationdb_dr_tasks.DorisDisaggregatedPlatformService", return_value=mock_doris_svc):
+        await _step_repoint_dependent_doris(svc, promoted, dr_disabled, on_progress=progress)
+    mock_doris_svc.switch_fdb.assert_not_awaited()
+    progress.assert_awaited_once()
+
+    # 2. Missing cloud_instance_id in promoted FDB raises RuntimeError
+    dr_enabled = _build_promote_dr_state(source_id=2, repoint_dependents=True)
+    svc.check_doris_instance_exists = AsyncMock(
+        return_value={"exists": False, "locked": False, "available": True, "instances": ["999"], "error": None}
+    )
+    with patch("citadel.tasks.foundationdb_dr_tasks.DorisDisaggregatedPlatformService", return_value=mock_doris_svc):
+        with pytest.raises(RuntimeError, match="1778483962"):
+            await _step_repoint_dependent_doris(svc, promoted, dr_enabled)
+    mock_doris_svc.switch_fdb.assert_not_awaited()
+
+    # 3. Happy path repoints and records in context
+    svc.check_doris_instance_exists = AsyncMock(
+        return_value={"exists": True, "locked": False, "available": True, "instances": ["1778483962"], "error": None}
+    )
+    with patch("citadel.tasks.foundationdb_dr_tasks.DorisDisaggregatedPlatformService", return_value=mock_doris_svc):
+        await _step_repoint_dependent_doris(svc, promoted, dr_enabled)
+    mock_doris_svc.switch_fdb.assert_awaited_once()
+    assert len(dr_enabled["context"]["repointed_doris"]) == 1
+    assert dr_enabled["context"]["repointed_doris"][0]["id"] == 15
+
+    # 4. Retry skips already-repointed cluster (idempotent)
+    mock_doris_svc.switch_fdb.reset_mock()
+    with patch("citadel.tasks.foundationdb_dr_tasks.DorisDisaggregatedPlatformService", return_value=mock_doris_svc):
+        await _step_repoint_dependent_doris(svc, promoted, dr_enabled)
+    mock_doris_svc.switch_fdb.assert_not_awaited()

@@ -14,6 +14,9 @@ from citadel.fw.service import Service, before_delete
 from citadel.platform_service.airflow.service import AirflowPlatformService
 from citadel.platform_service.base import PlatformService
 from citadel.platform_service.doris.service import DorisPlatformService
+from citadel.platform_service.doris_disaggregated.service import (
+    DorisDisaggregatedPlatformService,
+)
 from citadel.platform_service.foundationdb.service import FoundationDBPlatformService
 from citadel.platform_service.hive_metastore.service import HiveMetastorePlatformService
 from citadel.platform_service.kafka.service import KafkaPlatformService
@@ -37,6 +40,7 @@ PLATFORM_SERVICE_MAP: dict[str, type[PlatformService[Any]]] = {
     "trino": TrinoPlatformService,
     "superset": SupersetPlatformService,
     "doris": DorisPlatformService,
+    "doris_disaggregated": DorisDisaggregatedPlatformService,
     "foundationdb": FoundationDBPlatformService,
     "kafka": KafkaPlatformService,
     "nifi": NifiPlatformService,
@@ -75,6 +79,7 @@ _INTERNAL_ENDPOINT_FIELDS = (
 _LB_PORT_BY_SERVICE = {
     "pgsql": 5432,
     "doris": 9030,
+    "doris_disaggregated": 9030,
 }
 
 logger = logging.getLogger(__name__)

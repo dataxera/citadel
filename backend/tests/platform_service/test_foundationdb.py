@@ -20,8 +20,13 @@ from citadel.platform_service.foundationdb import (
     FoundationDBPoller,
     router as foundationdb_router,
 )
+from citadel.platform_service.doris_disaggregated.model import (
+    DorisDisaggregatedPlatform,
+    DorisDisaggregatedPlatformState,
+)
 from citadel.platform_service.foundationdb.actions import FoundationDBPromoteAction
 from citadel.platform_service.foundationdb.service import (
+    _parse_fdb_doris_instances,
     _parse_fdbdr_status,
     _rewrite_connection_string_for_cross_cluster,
 )
@@ -1233,3 +1238,123 @@ async def test_foundationdb_dr_service_methods_and_promote_action(mock_service_d
     assert rep_status["dr_agents_ready"] == 2
     assert rep_status["dr_agents_desired"] == 2
     assert rep_status["source"]["healthy"] is True
+
+
+@pytest.mark.asyncio
+async def test_parse_fdb_doris_instances_and_check_exists(mock_service_dependencies):
+    """Test parsing fdbcli instance keys and locked/missing states for Doris pre-flight checks."""
+    multi = (
+        "Range limited to 100 keys\n"
+        r"`\x01\x10instance\x00\x01\x101778483962\x00\x01' is `\x0a\x00'" + "\n"
+        r"`\x01\x10instance\x00\x01\x101459009266\x00\x01' is `\x0a\x00'" + "\n"
+    )
+    parsed = _parse_fdb_doris_instances(multi)
+    assert parsed["locked"] is False
+    assert parsed["instances"] == ["1778483962", "1459009266"]
+
+    locked = _parse_fdb_doris_instances("The database is available.\n\nERROR: Database is locked (1038)\n")
+    assert locked["locked"] is True
+    assert locked["instances"] == []
+
+    empty = _parse_fdb_doris_instances("Range limited to 100 keys\n")
+    assert empty["locked"] is False
+    assert empty["instances"] == []
+
+    request, session = mock_service_dependencies
+    svc = FoundationDBPlatformService(request, session)
+    svc.kubeconfig = AsyncMock(return_value=None)
+    svc._resolve_namespace = AsyncMock(return_value="ns-a")
+    model = FoundationDBPlatform(id=5, name="fdb-dr", title="FDB DR", project_id=1)
+
+    pod = MagicMock()
+    pod.metadata.name = "fdb-dr-cluster-controller-1"
+    pod.status.phase = "Running"
+    pod.status.container_statuses = [MagicMock(ready=True)]
+    mock_core = MagicMock()
+    mock_core.list_namespaced_pod.return_value = MagicMock(items=[pod])
+
+    with (
+        patch.object(svc, "_build_k8s_client", return_value=MagicMock()),
+        patch("citadel.platform_service.foundationdb.service.client.CoreV1Api", return_value=mock_core),
+        patch("citadel.platform_service.foundationdb.service.k8s_stream", return_value=multi),
+    ):
+        found = await svc.check_doris_instance_exists(model, "1778483962")
+        missing = await svc.check_doris_instance_exists(model, "9999999999")
+
+    assert found["available"] is True
+    assert found["locked"] is False
+    assert found["exists"] is True
+    assert missing["available"] is True
+    assert missing["exists"] is False
+
+
+@pytest.mark.asyncio
+async def test_list_dependent_doris_and_promote_repoint_flag(mock_service_dependencies):
+    """Test dependent Doris discovery, route registration, and repoint_dependents flag in start_promote."""
+    request, session = mock_service_dependencies
+    request.state = SimpleNamespace(user=SimpleNamespace(email="ops@example.com"))
+    svc = FoundationDBPlatformService(request, session)
+
+    route_paths = {route.path for route in foundationdb_router.routes}
+    assert "/platform/foundationdb/{id}/_doris-dependents" in route_paths
+
+    replica = FoundationDBPlatform(
+        id=5,
+        name="fdb-dr",
+        title="FDB DR",
+        project_id=2,
+        is_replica=True,
+        replica_source_id=2,
+    )
+    doris_online = DorisDisaggregatedPlatform(
+        id=15,
+        name="doris-1",
+        title="Doris 1",
+        project_id=1,
+        platform_fdb_id=2,
+        s3_storage_id=1,
+        s3_location="s3://b/d1",
+        cloud_instance_id="1778483962",
+    )
+    doris_decomm = DorisDisaggregatedPlatform(
+        id=16,
+        name="doris-2",
+        title="Doris 2",
+        project_id=1,
+        platform_fdb_id=2,
+        s3_storage_id=1,
+        s3_location="s3://b/d2",
+    )
+    st_online = DorisDisaggregatedPlatformState(platform_id=15, active=True, status="online")
+    st_decomm = DorisDisaggregatedPlatformState(platform_id=16, active=True, status="decommissioning")
+
+    mock_exec = MagicMock()
+    mock_exec.all.return_value = [(doris_online, st_online), (doris_decomm, st_decomm)]
+    session.exec = AsyncMock(return_value=mock_exec)
+
+    p1 = SimpleNamespace(id=1, k8s_cluster_id=10)
+    p2 = SimpleNamespace(id=2, k8s_cluster_id=20)
+    session.get = AsyncMock(side_effect=lambda cls, pk: p1 if pk == 1 else p2)
+
+    deps = await svc.list_dependent_doris(replica)
+    assert len(deps) == 1
+    assert deps[0]["id"] == 15
+    assert deps[0]["name"] == "doris-1"
+    assert deps[0]["cloud_instance_id"] == "1778483962"
+    assert deps[0]["same_k8s_cluster"] is False
+
+    # start_promote stores repoint_dependents=False in dr_state context
+    active_state = FoundationDBPlatformState(platform_id=5, active=True, status="online", extra_data={})
+    svc.platform_state = AsyncMock(return_value=active_state)
+    session.get = AsyncMock(return_value=None)
+    session.commit = AsyncMock()
+    session.refresh = AsyncMock()
+    mock_run = SimpleNamespace(id=202)
+    with (
+        patch("citadel.platform_service.foundationdb.service.create_task_run", new=AsyncMock(return_value=mock_run)),
+        patch("citadel.platform_service.foundationdb.service.celery_app.send_task"),
+    ):
+        dr_state = await svc.start_promote(replica, repoint_dependents=False)
+    assert dr_state["context"]["repoint_dependents"] is False
+    assert dr_state["context"]["repointed_doris"] == []
+    assert any(s["key"] == "repoint_dependent_doris" for s in dr_state["steps"])

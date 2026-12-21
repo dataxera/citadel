@@ -321,7 +321,7 @@ async def list_platform_services(
     Args:
         project_id: Target Citadel project ID.
         service_type: Optional filter (e.g. pgsql, trino, kafka, airflow, superset,
-            doris, foundationdb, hive_metastore, nifi, custom_app).
+            doris, doris_disaggregated, foundationdb, hive_metastore, nifi, custom_app).
     """
     user, _, _ = _get_mcp_auth()
     async with CitadelAsyncSession(get_engine()) as session:

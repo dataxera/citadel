@@ -30,6 +30,7 @@ const AirflowPage = lazy(() => import('./pages/airflow/Page'))
 const KafkaPage = lazy(() => import('./pages/kafka/Page'))
 const NifiPage = lazy(() => import('./pages/nifi/Page'))
 const DorisPage = lazy(() => import('./pages/doris/Page'))
+const DorisDisaggregatedPage = lazy(() => import('./pages/doris_disaggregated/Page'))
 const FoundationDBPage = lazy(() => import('./pages/foundationdb/Page'))
 const CustomAppPage = lazy(() => import('./pages/custom_app/Page'))
 const StacksPage = lazy(() => import('./pages/stacks/Page'))
@@ -322,6 +323,18 @@ const router = createBrowserRouter([
       {
         path: 'platform/doris/:id',
         element: <DorisPage />,
+      },
+      {
+        path: 'platform/doris-disaggregated',
+        element: <DorisDisaggregatedPage />,
+      },
+      {
+        path: 'platform/doris-disaggregated/new',
+        element: <DorisDisaggregatedPage />,
+      },
+      {
+        path: 'platform/doris-disaggregated/:id',
+        element: <DorisDisaggregatedPage />,
       },
       {
         path: 'platform/foundationdb',

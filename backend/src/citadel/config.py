@@ -34,6 +34,8 @@ class Settings(BaseSettings):
 
     celery_broker_url: str = "redis://localhost:6379/0"
     celery_result_backend: str = "redis://localhost:6379/0"
+    celery_worker_pool: str = "prefork"
+    celery_worker_concurrency: int | None = None
     embedded_worker: bool = True
     status_polling_expiry: int = 60
     status_polling_interval: int = 3
@@ -77,6 +79,31 @@ class Settings(BaseSettings):
         if normalized not in ("community", "enterprise"):
             raise ValueError("edition must be 'community' or 'enterprise'")
         return normalized
+
+    @field_validator("celery_worker_pool", mode="before")
+    @classmethod
+    def validate_celery_worker_pool(cls, v: str) -> str:
+        """Normalize and validate Celery worker pool (rejects 'threads' due to shared asyncpg engine)."""
+        if not isinstance(v, str):
+            raise ValueError("celery_worker_pool must be a string")
+        normalized = v.strip().lower()
+        if normalized == "threads":
+            raise ValueError(
+                "celery_worker_pool 'threads' is not supported because the shared asyncpg engine requires separate processes or 'solo'."
+            )
+        if normalized not in ("prefork", "solo", "gevent", "eventlet"):
+            raise ValueError(
+                "celery_worker_pool must be one of: 'prefork', 'solo', 'gevent', 'eventlet'"
+            )
+        return normalized
+
+    @field_validator("celery_worker_concurrency")
+    @classmethod
+    def validate_celery_worker_concurrency(cls, v: int | None) -> int | None:
+        """Validate Celery worker concurrency is positive when explicitly configured."""
+        if v is not None and v < 1:
+            raise ValueError("celery_worker_concurrency must be at least 1")
+        return v
 
 
 

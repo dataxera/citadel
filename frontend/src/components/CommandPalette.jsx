@@ -42,6 +42,7 @@ const BASE_COMMAND_ITEMS = [
     { name: 'PostgreSQL', to: '/platform/pgsql', category: 'Infrastructure', icon: Database, keywords: 'pg cloudnativepg' },
     { name: 'FoundationDB', to: '/platform/foundationdb', category: 'Infrastructure', icon: HardDrive, keywords: 'fdb kv metadata' },
     { name: 'Apache Doris', to: '/platform/doris', category: 'Infrastructure', icon: Database, keywords: 'olap warehouse' },
+    { name: 'Apache Doris (Disaggregated)', to: '/platform/doris-disaggregated', category: 'Infrastructure', icon: Database, keywords: 'olap warehouse decoupled fdb s3' },
     { name: 'Hive Metastore', to: '/platform/hive-metastore', category: 'Infrastructure', icon: Boxes, keywords: 'hms catalog' },
     { name: 'Trino', to: '/platform/trino', category: 'Infrastructure', icon: Wind, keywords: 'sql query' },
     { name: 'Apache Kafka', to: '/platform/kafka', category: 'Infrastructure', icon: RefreshCcw, keywords: 'streaming' },

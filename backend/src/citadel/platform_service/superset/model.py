@@ -56,6 +56,9 @@ class SupersetPlatform(PlatformBase, table=True):
     database_source_ids: list[int] = Field(default_factory=list, sa_type=JSONType())
     trino_ids: list[int] = Field(default_factory=list, sa_type=JSONType())
     doris_ids: list[int] = Field(default_factory=list, sa_type=JSONType())
+    doris_disaggregated_ids: list[int] = Field(
+        default_factory=list, sa_type=JSONType()
+    )
 
     # Auth Role Mapping (LDAP username to Superset)
     auth_role_mapping: list[dict] = Field(
@@ -120,7 +123,13 @@ class SupersetPlatform(PlatformBase, table=True):
         """Coerce string values into PlatformDeploymentMethod enum members."""
         return coerce_deployment_method(v)
 
-    @field_validator("database_source_ids", "trino_ids", "doris_ids", mode="before")
+    @field_validator(
+        "database_source_ids",
+        "trino_ids",
+        "doris_ids",
+        "doris_disaggregated_ids",
+        mode="before",
+    )
     @classmethod
     def validate_id_lists(cls, v: Any) -> list[int]:
         """Ensure None is coerced to an empty list."""

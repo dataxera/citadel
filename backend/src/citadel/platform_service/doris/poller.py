@@ -5,9 +5,9 @@ import asyncio
 import logging
 import tempfile
 from kubernetes import client, config
+from citadel.crypto import decrypt_password
 from citadel.fw.model import ts_now
 from citadel.platform_service.base import evaluate_argocd_app_status
-from citadel.crypto import decrypt_password
 from .model import DorisPlatform
 from .service import DorisPlatformService
 
@@ -16,14 +16,15 @@ logger = logging.getLogger(__name__)
 
 @DorisPlatformService.register_poller()
 class DorisPoller:
-    """Poller for Apache Doris platform service."""
+    """Poller for coupled Apache Doris platform service."""
 
     def __init__(self, service: DorisPlatformService, model: DorisPlatform):
+        """Initialize poller with service instance and target model."""
         self.service = service
         self.model = model
 
     async def poll(self):
-        """Polls cluster status via ArgoCD application and k8s pods/services and updates DorisPlatformState."""
+        """Poll cluster status via ArgoCD application and k8s pods/services."""
         kubeconfig = await self.service.kubeconfig(self.model)
         namespace = await self.service._resolve_namespace(self.model)
         state = await self.service.platform_state(self.model)
@@ -43,7 +44,6 @@ class DorisPoller:
             custom_api = client.CustomObjectsApi(k8s_client)
             core_v1 = client.CoreV1Api(k8s_client)
 
-            # 1. Check ArgoCD Application Status
             try:
                 argo_app = custom_api.get_namespaced_custom_object(
                     group="argoproj.io",
@@ -62,78 +62,43 @@ class DorisPoller:
                     message = f"Cluster is unreachable: {str(e)}"
                 return status, message, {}, [], []
 
-            # 2. Fetch Pod Status for FE and BE / Compute Group (+ MS & FDB in decoupled mode)
             try:
                 pods = core_v1.list_namespaced_pod(namespace=namespace)
                 fe_pods = [
-                    p for p in pods.items
-                    if p.metadata.name.startswith(f"{self.model.name}-fe")
+                    p for p in pods.items if p.metadata.name.startswith(f"{self.model.name}-fe")
+                ]
+                be_pods = [
+                    p for p in pods.items if p.metadata.name.startswith(f"{self.model.name}-be")
                 ]
                 fe_ready = sum(
-                    1 for p in fe_pods
-                    if p.status.phase == "Running" and any(c.ready for c in (p.status.container_statuses or []))
+                    1
+                    for p in fe_pods
+                    if p.status.phase == "Running"
+                    and any(c.ready for c in (p.status.container_statuses or []))
+                )
+                be_ready = sum(
+                    1
+                    for p in be_pods
+                    if p.status.phase == "Running"
+                    and any(c.ready for c in (p.status.container_statuses or []))
                 )
 
-                if self.model.deployment_mode == "decoupled":
-                    ms_pods = [
-                        p for p in pods.items
-                        if p.metadata.name.startswith(f"{self.model.name}-ms")
-                    ]
-                    cg_pods = [
-                        p for p in pods.items
-                        if p.metadata.name.startswith(f"{self.model.name}-{self.model.compute_group_name}")
-                    ]
+                if status == "online" and (
+                    fe_ready < self.model.fe_replicas
+                    or be_ready < self.model.be_replicas
+                ):
+                    status = "pending"
 
-                    ms_ready = sum(
-                        1 for p in ms_pods
-                        if p.status.phase == "Running" and any(c.ready for c in (p.status.container_statuses or []))
-                    )
-                    cg_ready = sum(
-                        1 for p in cg_pods
-                        if p.status.phase == "Running" and any(c.ready for c in (p.status.container_statuses or []))
-                    )
-
-                    if status == "online" and (
-                        fe_ready < self.model.fe_replicas
-                        or ms_ready < self.model.ms_replicas
-                        or cg_ready < self.model.be_replicas
-                    ):
-                        status = "pending"
-
-                    message += (
-                        f" | Pods: FE {fe_ready}/{self.model.fe_replicas}, "
-                        f"MS {ms_ready}/{self.model.ms_replicas}, "
-                        f"CG {cg_ready}/{self.model.be_replicas}"
-                    )
-                else:
-                    be_pods = [
-                        p for p in pods.items
-                        if p.metadata.name.startswith(f"{self.model.name}-be")
-                    ]
-                    be_ready = sum(
-                        1 for p in be_pods
-                        if p.status.phase == "Running" and any(c.ready for c in (p.status.container_statuses or []))
-                    )
-
-                    if status == "online" and (
-                        fe_ready < self.model.fe_replicas
-                        or be_ready < self.model.be_replicas
-                    ):
-                        status = "pending"
-
-                    message += (
-                        f" | Pods: FE {fe_ready}/{self.model.fe_replicas}, "
-                        f"BE {be_ready}/{self.model.be_replicas}"
-                    )
+                message += (
+                    f" | Pods: FE {fe_ready}/{self.model.fe_replicas}, "
+                    f"BE {be_ready}/{self.model.be_replicas}"
+                )
             except Exception as e:
                 logger.error(f"Failed to fetch pods for {self.model.name}: {e}")
                 if status == "online":
                     status = "pending"
 
-            # 3. NodePorts are intentionally disabled (FE/BE are internal ClusterIP services; Web UI uses Ingress)
             node_ports = []
-
-            # Fetch LoadBalancer IPs for MySQL query service
             load_balancer_ips = []
             try:
                 lb_svc = core_v1.read_namespaced_service(
@@ -153,9 +118,10 @@ class DorisPoller:
                         elif ing.hostname:
                             load_balancer_ips.append(ing.hostname)
             except Exception as e:
-                logger.debug(f"LoadBalancer service {self.model.name}-mysql-lb not ready or not found: {e}")
+                logger.debug(
+                    f"LoadBalancer service {self.model.name}-mysql-lb not ready or not found: {e}"
+                )
 
-            # 4. Fetch Nodes for IP info
             cluster_nodes = []
             try:
                 nodes = core_v1.list_node()
@@ -176,16 +142,10 @@ class DorisPoller:
             argo_status = argo_app.get("status", {}) or {}
             argo_status["load_balancer_ips"] = load_balancer_ips
 
-            return (
-                status,
-                message,
-                argo_status,
-                node_ports,
-                cluster_nodes,
-            )
+            return status, message, argo_status, node_ports, cluster_nodes
 
-        status, message, extra_data, node_ports, cluster_nodes = (
-            await asyncio.to_thread(_poll, is_active)
+        status, message, extra_data, node_ports, cluster_nodes = await asyncio.to_thread(
+            _poll, is_active
         )
 
         state, should_write = await self.service.refresh_state_before_poll_write(self.model)
@@ -210,7 +170,6 @@ class DorisPoller:
         state.node_ports = node_ports
         state.cluster_nodes = cluster_nodes
 
-        # Resolve decrypted admin password for query URI and state
         admin_pass = self.model.admin_password
         if admin_pass:
             try:
@@ -218,16 +177,15 @@ class DorisPoller:
             except Exception:
                 admin_pass = self.model.admin_password
 
-        # Derive Query and HTTP URIs
         if status == "online":
             fe_svc = DorisPlatformService.fe_service_name(self.model)
             lb_ips = extra_data.get("load_balancer_ips", [])
             if lb_ips:
                 state.query_uri = f"mysql://root:{admin_pass}@{lb_ips[0]}:3306"
             else:
-                state.query_uri = f"mysql://root:{admin_pass}@{fe_svc}.{namespace}.svc.cluster.local:9030"
-
-            # HTTP URI (Ingress when configured, otherwise internal ClusterIP service)
+                state.query_uri = (
+                    f"mysql://root:{admin_pass}@{fe_svc}.{namespace}.svc.cluster.local:9030"
+                )
             if project.ingress_domain:
                 state.fe_http_uri = f"https://{self.model.name}.{project.ingress_domain}"
             else:

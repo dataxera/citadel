@@ -196,7 +196,7 @@ const ResourceAllocationTable = ({
                                 basePreset.fe_storage_size != null;
                             const isDecoupledDoris =
                                 isDoris &&
-                                (basePreset.deployment_mode === 'decoupled' || basePreset.ms_replicas != null);
+                                (step.service_key === 'doris_disaggregated' || basePreset.ms_replicas != null);
                             const isFoundationDB =
                                 step.service_key === 'foundationdb' ||
                                 basePreset.log_count != null;

@@ -21,6 +21,9 @@ from citadel.service.smtp_config.service import SmtpConfigService
 from citadel.datasource_service import DatabaseSourceService
 from citadel.platform_service.trino.service import TrinoPlatformService
 from citadel.platform_service.doris.service import DorisPlatformService
+from citadel.platform_service.doris_disaggregated.service import (
+    DorisDisaggregatedPlatformService,
+)
 from citadel.crypto import decrypt_password
 
 from .model import SupersetPlatform, SupersetPlatformState
@@ -119,6 +122,7 @@ class SupersetPlatformService(PlatformService[SupersetPlatform]):
                     "database_source_ids",
                     "trino_ids",
                     "doris_ids",
+                    "doris_disaggregated_ids",
                 ],
             },
             {
@@ -170,6 +174,14 @@ class SupersetPlatformService(PlatformService[SupersetPlatform]):
                 "label": "Doris Platforms",
                 "type": "relationship",
                 "endpoint": "/api/v1/platform/doris",
+                "field": "id",
+                "multiselect": True,
+            },
+            "doris_disaggregated_ids": {
+                "order": 23,
+                "label": "Doris (Disaggregated) Platforms",
+                "type": "relationship",
+                "endpoint": "/api/v1/platform/doris-disaggregated",
                 "field": "id",
                 "multiselect": True,
             },
@@ -516,6 +528,46 @@ class SupersetPlatformService(PlatformService[SupersetPlatform]):
                     }
                     url_kwargs = {k: v for k, v in url_kwargs.items() if v is not None}
                     sqlalchemy_uri = URL.create(**url_kwargs).render_as_string(hide_password=False)
+                    datasources.append(
+                        {
+                            "database_name": doris_model.name,
+                            "sqlalchemy_uri": sqlalchemy_uri,
+                            "expose_in_sqllab": model.sqllab_enabled,
+                        }
+                    )
+
+        if model.doris_disaggregated_ids:
+            doris_disagg_svc = await DorisDisaggregatedPlatformService.get_service(
+                self.request, self.session
+            )
+            for doris_id in model.doris_disaggregated_ids:
+                doris_model = await doris_disagg_svc.get(doris_id)
+                doris_state = await doris_disagg_svc.platform_state(doris_model)
+                if doris_state and doris_state.active:
+                    doris_namespace = await doris_disagg_svc._resolve_namespace(
+                        doris_model
+                    )
+                    admin_pass = doris_model.admin_password
+                    if admin_pass:
+                        try:
+                            admin_pass = decrypt_password(admin_pass)
+                        except Exception:
+                            admin_pass = doris_model.admin_password
+                    else:
+                        admin_pass = None
+
+                    url_kwargs = {
+                        "drivername": "mysql+pymysql",
+                        "username": "root",
+                        "password": admin_pass,
+                        "host": f"{DorisDisaggregatedPlatformService.fe_service_name(doris_model)}.{doris_namespace}.svc.cluster.local",
+                        "port": 9030,
+                        "database": "",
+                    }
+                    url_kwargs = {k: v for k, v in url_kwargs.items() if v is not None}
+                    sqlalchemy_uri = URL.create(**url_kwargs).render_as_string(
+                        hide_password=False
+                    )
                     datasources.append(
                         {
                             "database_name": doris_model.name,
