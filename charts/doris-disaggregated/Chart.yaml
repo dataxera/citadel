@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
+# SPDX-License-Identifier: AGPLv3+
+
+apiVersion: v2
+name: doris-disaggregated
+description: Citadel-maintained Helm chart for Apache Doris compute-storage decoupled (disaggregated) clusters
+type: application
+version: 0.1.0
+appVersion: "4.1.5"
