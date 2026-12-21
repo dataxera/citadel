@@ -164,6 +164,9 @@ class DorisPoller:
         project = await self.service.project(self.model)
         if extra_data is None:
             extra_data = {}
+        existing_extra = state.extra_data if isinstance(state.extra_data, dict) else {}
+        if "restore_state" in existing_extra:
+            extra_data["restore_state"] = existing_extra["restore_state"]
         extra_data["namespace"] = namespace
         extra_data["ingress_domain"] = project.ingress_domain
         state.extra_data = extra_data

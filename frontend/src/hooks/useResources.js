@@ -1159,6 +1159,54 @@ export const useDoris = () => {
         return response.data;
     }, []);
 
+    const listBackups = useCallback(async (id) => {
+        const response = await apiClient.get(`/platform/doris/${id}/_backups`);
+        return response.data?.data || {
+            enabled: false,
+            configured: false,
+            snapshots: [],
+            jobs: [],
+            cronjob: null,
+            restore_state: null,
+        };
+    }, []);
+
+    const getBackupDetails = useCallback(async (id, backupId) => {
+        const response = await apiClient.get(
+            `/platform/doris/${id}/_backups/${encodeURIComponent(backupId)}`
+        );
+        return response.data?.data || null;
+    }, []);
+
+    const triggerBackup = useCallback(async (id, payload = {}) => {
+        const response = await apiClient.post(`/platform/doris/${id}/_backups`, payload);
+        return response.data?.data || response.data;
+    }, []);
+
+    const deleteBackup = useCallback(async (id, backupId) => {
+        const response = await apiClient.delete(
+            `/platform/doris/${id}/_backups/${encodeURIComponent(backupId)}`
+        );
+        return response.data?.data || response.data;
+    }, []);
+
+    const listDatabases = useCallback(async (id) => {
+        const response = await apiClient.get(`/platform/doris/${id}/_databases`);
+        return response.data?.data || [];
+    }, []);
+
+    const restoreFromBackup = useCallback(async (id, payload) => {
+        const response = await apiClient.post(`/platform/doris/${id}/_restore`, payload);
+        await fetchPlatforms();
+        return response.data?.data || response.data;
+    }, [fetchPlatforms]);
+
+    const resumeRestoreWorkflow = useCallback(async (id) => {
+        const response = await apiClient.post(`/platform/doris/${id}/_restore-resume`);
+        await fetchPlatforms();
+        return response.data;
+    }, [fetchPlatforms]);
+
     useEffect(() => {
         fetchPlatforms();
     }, [fetchPlatforms]);
@@ -1175,6 +1223,13 @@ export const useDoris = () => {
         refreshPlatformState,
         fetchActions,
         executeAction,
+        listBackups,
+        getBackupDetails,
+        triggerBackup,
+        deleteBackup,
+        listDatabases,
+        restoreFromBackup,
+        resumeRestoreWorkflow,
     };
 };
 

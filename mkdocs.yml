@@ -97,3 +97,4 @@ nav:
       - "0015. Cluster-Scoped Stack": architecture-decisions/0015-cluster-scoped-stack.md
       - "0016. Doris & FoundationDB Failover/DR": architecture-decisions/0016-doris-fdb-failover-dr.md
       - "0017. Separate Doris & Doris (Disaggregated)": architecture-decisions/0017-separate-doris-and-doris-disaggregated-services.md
+      - "0018. Coupled Doris Native Backup & Restore": architecture-decisions/0018-coupled-doris-native-backup-restore.md

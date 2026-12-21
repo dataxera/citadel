@@ -18,6 +18,7 @@ app = Celery(
         "citadel.tasks.data_platform_tasks",
         "citadel.tasks.pgsql_dr_tasks",
         "citadel.tasks.foundationdb_dr_tasks",
+        "citadel.tasks.doris_backup_tasks",
     ],
 )
 
@@ -50,6 +51,10 @@ def build_beat_schedule(app_settings) -> dict:
         },
         "recover-stuck-foundationdb-dr-tasks": {
             "task": "citadel.tasks.foundationdb_dr_tasks.recover_stuck_foundationdb_dr_tasks",
+            "schedule": 60.0,
+        },
+        "recover-stuck-doris-restore-tasks": {
+            "task": "citadel.tasks.doris_backup_tasks.recover_stuck_doris_restore_tasks",
             "schedule": 60.0,
         },
         "check-for-citadel-updates": {
@@ -131,6 +136,10 @@ def recover_stuck_tasks_on_worker_ready(**kwargs):
         )
         app.send_task(
             "citadel.tasks.foundationdb_dr_tasks.recover_stuck_foundationdb_dr_tasks",
+            kwargs={"stale_seconds": 0},
+        )
+        app.send_task(
+            "citadel.tasks.doris_backup_tasks.recover_stuck_doris_restore_tasks",
             kwargs={"stale_seconds": 0},
         )
     except Exception:

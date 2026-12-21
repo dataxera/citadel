@@ -76,7 +76,7 @@ flowchart TD
 | Service | API Prefix | Required Cluster Operator | Service Dependencies & Validation Rules |
 | :--- | :--- | :--- | :--- |
 | **PostgreSQL** | `/api/v1/platform/pgsql` | CloudNativePG (`cnpg`) | **`instances` must be a positive odd number (`1, 3, 5, ...`)** for quorum. CPU/Memory requests cannot exceed limits. |
-| **Apache Doris** | `/api/v1/platform/doris` | Doris Operator | Coupled FE + BE deployment. **`fe_replicas` must be a positive odd number (`1, 3, 5, ...`)** for FE quorum; `be_replicas >= 1`. Configurable `fe_storage_size` (default `10Gi`) and `be_storage_size` (default `50Gi`). |
+| **Apache Doris** | `/api/v1/platform/doris` | Doris Operator | Coupled FE + BE deployment. **`fe_replicas` must be a positive odd number (`1, 3, 5, ...`)** for FE quorum; `be_replicas >= 1`. Configurable `fe_storage_size` (default `10Gi`), `be_storage_size` (default `50Gi`), and native SQL S3 backup/restore (`/_backups`, `/_restore`). |
 | **Apache Doris (Disaggregated)** | `/api/v1/platform/doris-disaggregated` | Doris Operator | Compute-storage decoupled FE + MetaService + Compute Group deployment. Requires **FoundationDB** (`platform_fdb_id`) and **S3 Storage** (`s3_storage_id`, `s3_location`). Supports in-place FoundationDB switchover (`/_switch-fdb`) and FDB DR promote auto-repointing. |
 | **Hive Metastore** | `/api/v1/platform/hive-metastore` | ArgoCD | Requires a deployed **PostgreSQL** instance (`database_id`) and optional **S3 Storage** (`s3_storage_id`). Supports Iceberg REST catalog (`iceberg_enabled: true`). |
 | **Trino** | `/api/v1/platform/trino` | ArgoCD | **Requires at least one catalog**: either a **Hive Metastore** (`hms_ids`) or a **Database Source** (`database_source_ids`). Supports custom JSON access control `rules`. |

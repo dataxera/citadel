@@ -4,11 +4,15 @@ SPDX-License-Identifier: AGPLv3+
 */
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { Database } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Database, ExternalLink, RotateCcw } from 'lucide-react';
 import { useNotification } from '../../providers/NotificationProvider';
 import PlatformServiceView from '../../components/PlatformServiceView';
 import { InternalNetworkAccessBlock, ExternalNetworkAccessBlock, CredentialBlock } from '../../components/ServiceBlocks';
 import { useVisibilityPolling } from '../../hooks/useStatePolling';
+import { useProjects } from '../../hooks/useResources';
+import apiClient from '../../services/api';
+import BackupsTab from './BackupsTab';
 
 const ServiceView = ({
     darkMode,
@@ -18,6 +22,8 @@ const ServiceView = ({
     initialTab,
     doris
 }) => {
+    const navigate = useNavigate();
+    const { projects } = useProjects();
     const {
         getPlatformState,
         refreshPlatformState,
@@ -29,6 +35,7 @@ const ServiceView = ({
     } = doris;
     const [platformState, setPlatformState] = useState(null);
     const [isRefreshing, setIsRefreshing] = useState(false);
+    const [s3Storages, setS3Storages] = useState([]);
 
     const { showSuccess, showError } = useNotification();
 
@@ -42,6 +49,29 @@ const ServiceView = ({
             setPlatformState(null);
         }
     }, [selectedPlatformId]);
+
+    useEffect(() => {
+        let cancelled = false;
+        apiClient.get('/s3_storages')
+            .then((res) => {
+                if (!cancelled) {
+                    setS3Storages(res.data?.data || []);
+                }
+            })
+            .catch(() => {
+                if (!cancelled) setS3Storages([]);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [selectedPlatformId]);
+
+    const restoreStatus = platformState?.extra_data?.restore_state?.status;
+    useEffect(() => {
+        if (restoreStatus === 'completed' || restoreStatus === 'error') {
+            fetchPlatforms();
+        }
+    }, [restoreStatus, fetchPlatforms]);
 
     useVisibilityPolling(pollPlatformState, Boolean(selectedPlatformId));
 
@@ -218,6 +248,51 @@ const ServiceView = ({
         );
     };
 
+    const restoredSourceCluster = selectedPlatform?.restored_from_id
+        ? (doris?.platforms || []).find((p) => String(p.id) === String(selectedPlatform.restored_from_id))
+        : null;
+
+    const restoredHeaderMeta = selectedPlatform?.restored_from_id ? (
+        <button
+            id="doris-header-restored-source-btn"
+            type="button"
+            onClick={() => navigate(`/platform/doris/${selectedPlatform.restored_from_id}`)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border border-cyan-500/25 shrink-0"
+        >
+            <RotateCcw size={12} />
+            <span>
+                Restored from{' '}
+                <span className="font-bold">
+                    {restoredSourceCluster?.title ||
+                        restoredSourceCluster?.name ||
+                        `#${selectedPlatform.restored_from_id}`}
+                </span>
+            </span>
+            <ExternalLink size={11} className="opacity-70" />
+        </button>
+    ) : null;
+
+    const extraTabs = [
+        {
+            id: 'backups',
+            label: 'Backups',
+            render: ({ setActiveTab }) => (
+                <BackupsTab
+                    darkMode={darkMode}
+                    platformId={selectedPlatformId}
+                    selectedPlatform={selectedPlatform}
+                    platformState={platformState}
+                    isActive={Boolean(platformState?.active)}
+                    doris={doris}
+                    projects={projects}
+                    s3Storages={s3Storages}
+                    onOpenConfigure={() => setActiveTab('configure')}
+                    onRefreshState={handleRefresh}
+                />
+            ),
+        },
+    ];
+
     return (
         <PlatformServiceView
             darkMode={darkMode}
@@ -238,6 +313,8 @@ const ServiceView = ({
             iconClassName="text-cyan-400"
             entityPath="/platform/doris"
             fetchPlatforms={fetchPlatforms}
+            headerMetaContent={restoredHeaderMeta}
+            extraTabs={extraTabs}
             renderConnectTab={renderConnectTab}
             initialTab={initialTab}
             decommissionWarningText="Permanently delete all associated Kubernetes resources and data for this Doris cluster. This action cannot be undone."

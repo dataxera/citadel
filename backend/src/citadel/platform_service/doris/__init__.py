@@ -5,6 +5,7 @@ from .service import DorisPlatformService
 from .state import DorisState
 from .model import DorisPlatform, DorisPlatformState
 from .poller import DorisPoller
+from . import views  # noqa: F401
 
 DorisPlatformService.with_state()(DorisState)
 router = DorisPlatformService.router()

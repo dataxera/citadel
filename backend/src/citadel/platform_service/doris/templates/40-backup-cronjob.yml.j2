@@ -1,0 +1,96 @@
+# SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
+# SPDX-License-Identifier: AGPLv3+
+
+{% if enable_backup and backup_s3_configured %}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ name }}-backup
+  namespace: {{ namespace }}
+  labels:
+    {% if project_title %}
+    project: "{{ project_title }}"
+    {% endif %}
+    {% if service_title %}
+    service: "{{ service_title }}"
+    {% endif %}
+    citadel.dataxera.com/doris-backup-cluster: "{{ name }}"
+    manager: citadel
+spec:
+  schedule: "{{ backup_schedule | default('0 2 * * *') }}"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    metadata:
+      labels:
+        citadel.dataxera.com/doris-backup-cluster: "{{ name }}"
+        citadel.dataxera.com/doris-backup-trigger: "scheduled"
+        manager: citadel
+    spec:
+      backoffLimit: 1
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            citadel.dataxera.com/doris-backup-cluster: "{{ name }}"
+            citadel.dataxera.com/doris-backup-trigger: "scheduled"
+            manager: citadel
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: doris-backup
+              image: "{{ fe_image }}:{{ fe_image_tag }}"
+              command: ["python3", "/scripts/doris_backup.py"]
+              env:
+                - name: CLUSTER_NAME
+                  value: "{{ name }}"
+                - name: FE_HOST
+                  value: "{{ fe_service_name }}.{{ namespace }}.svc.cluster.local"
+                - name: FE_PORT
+                  value: "9030"
+                - name: REPO_NAME
+                  value: "{{ backup_repo_name }}"
+                - name: S3_BUCKET
+                  value: "{{ backup_s3_bucket }}"
+                - name: S3_PREFIX
+                  value: "{{ backup_s3_prefix }}"
+                - name: S3_ENDPOINT
+                  value: "{{ backup_s3_endpoint }}"
+                - name: S3_REGION
+                  value: "{{ backup_s3_region }}"
+                - name: S3_VERIFY_SSL
+                  value: "{{ 'true' if backup_s3_verify_ssl else 'false' }}"
+                - name: S3_USE_PATH_STYLE
+                  value: "{{ 'true' if backup_s3_use_path_style else 'false' }}"
+                - name: RETENTION_COUNT
+                  value: "{{ backup_retention_count | default(7) }}"
+                - name: BACKUP_DATABASES
+                  value: "{{ backup_databases | default('') }}"
+                - name: TRIGGER_TYPE
+                  value: "scheduled"
+                - name: ADMIN_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ name }}-backup-secret
+                      key: admin_password
+                - name: S3_ACCESS_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ name }}-backup-secret
+                      key: s3_access_key
+                - name: S3_SECRET_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ name }}-backup-secret
+                      key: s3_secret_key
+              volumeMounts:
+                - name: backup-scripts
+                  mountPath: /scripts
+                  readOnly: true
+          volumes:
+            - name: backup-scripts
+              configMap:
+                name: {{ name }}-backup-scripts
+                defaultMode: 0555
+{% endif %}

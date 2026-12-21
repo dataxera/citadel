@@ -23,6 +23,7 @@ This section documents the key architectural and technical decisions made during
 | 0015 | [Cluster-Scoped Stack Assignment](0015-cluster-scoped-stack.md) |
 | 0016 | [Apache Doris and FoundationDB Failover & Disaster Recovery](0016-doris-fdb-failover-dr.md) |
 | 0017 | [Separate Apache Doris and Apache Doris (Disaggregated) Platform Services](0017-separate-doris-and-doris-disaggregated-services.md) |
+| 0018 | [Native SQL Backup and Restore for Coupled Apache Doris](0018-coupled-doris-native-backup-restore.md) |
 
 ---
 
