@@ -12,12 +12,14 @@ import {
     ChevronDown,
     ChevronRight,
     Clock,
+    Copy,
     Info,
     Loader2,
     Play,
     RefreshCw,
     RotateCcw,
     Settings,
+    Terminal,
     Trash2,
     XCircle,
 } from 'lucide-react';
@@ -96,6 +98,7 @@ const BackupsTab = ({
         platforms = [],
         listBackups,
         getBackupDetails,
+        getBackupJobLogs,
         triggerBackup,
         deleteBackup,
         listDatabases,
@@ -124,6 +127,11 @@ const BackupsTab = ({
 
     const [detailsBackup, setDetailsBackup] = useState(null);
     const [detailsLoading, setDetailsLoading] = useState(false);
+
+    const [jobLogsTarget, setJobLogsTarget] = useState(null);
+    const [jobLogsData, setJobLogsData] = useState(null);
+    const [jobLogsLoading, setJobLogsLoading] = useState(false);
+    const [jobLogsError, setJobLogsError] = useState(null);
 
     const [deleteTarget, setDeleteTarget] = useState(null);
     const [isDeleting, setIsDeleting] = useState(false);
@@ -239,6 +247,35 @@ const BackupsTab = ({
             showError(`Failed to load snapshot details: ${err.response?.data?.detail || err.message}`);
         } finally {
             setDetailsLoading(false);
+        }
+    };
+
+    const loadJobLogs = useCallback(
+        async (job) => {
+            if (!job?.name || !getBackupJobLogs) return;
+            setJobLogsTarget(job);
+            setJobLogsLoading(true);
+            setJobLogsError(null);
+            try {
+                const data = await getBackupJobLogs(platformId, job.name, 2000);
+                setJobLogsData(data);
+            } catch (err) {
+                setJobLogsData(null);
+                setJobLogsError(err.response?.data?.detail || err.message || 'Failed to fetch logs');
+            } finally {
+                setJobLogsLoading(false);
+            }
+        },
+        [platformId, getBackupJobLogs]
+    );
+
+    const handleCopyText = async (text, label = 'Logs') => {
+        if (!text) return;
+        try {
+            await navigator.clipboard.writeText(text);
+            showSuccess(`${label} copied to clipboard`);
+        } catch {
+            showError(`Failed to copy ${label.toLowerCase()}`);
         }
     };
 
@@ -674,7 +711,8 @@ const BackupsTab = ({
                                     <th className="py-2 pr-3">Trigger</th>
                                     <th className="py-2 pr-3">Phase</th>
                                     <th className="py-2 pr-3">Started</th>
-                                    <th className="py-2">Duration</th>
+                                    <th className="py-2 pr-3">Duration</th>
+                                    <th className="py-2 text-right">Actions</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800/70">
@@ -685,7 +723,18 @@ const BackupsTab = ({
                                         <td className="py-2 pr-3 capitalize">{job.trigger_type}</td>
                                         <td className="py-2 pr-3"><StatusPill status={job.phase} /></td>
                                         <td className="py-2 pr-3">{formatDateTime(job.started_at)}</td>
-                                        <td className="py-2">{formatDuration(job.started_at, job.completed_at)}</td>
+                                        <td className="py-2 pr-3">{formatDuration(job.started_at, job.completed_at)}</td>
+                                        <td className="py-2 text-right whitespace-nowrap">
+                                            <button
+                                                type="button"
+                                                id={`doris-backup-job-logs-btn-${job.name}`}
+                                                onClick={() => loadJobLogs(job)}
+                                                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                            >
+                                                <Terminal size={12} />
+                                                Logs
+                                            </button>
+                                        </td>
                                     </tr>
                                 ))}
                             </tbody>
@@ -802,7 +851,7 @@ const BackupsTab = ({
                                             <td className="p-2">
                                                 <StatusPill status={db.status} />
                                                 {db.error && (
-                                                    <div className="text-[11px] text-rose-500 mt-0.5">{db.error}</div>
+                                                    <div className="text-[11px] text-rose-500 mt-0.5 whitespace-pre-wrap break-words">{db.error}</div>
                                                 )}
                                             </td>
                                         </tr>
@@ -810,8 +859,124 @@ const BackupsTab = ({
                                 </tbody>
                             </table>
                         </div>
+                        {detailsBackup.error && (
+                            <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-2.5 text-rose-600 dark:text-rose-400">
+                                <div className="font-semibold mb-1">Error</div>
+                                <div className="font-mono text-[11px] whitespace-pre-wrap break-words">
+                                    {detailsBackup.error}
+                                </div>
+                            </div>
+                        )}
+                        {detailsBackup.logs && (
+                            <div className="space-y-1.5">
+                                <div className="flex items-center justify-between">
+                                    <div className="font-semibold flex items-center gap-1.5">
+                                        <Terminal size={13} />
+                                        Backup Logs
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => handleCopyText(detailsBackup.logs, 'Backup logs')}
+                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px]"
+                                    >
+                                        <Copy size={11} />
+                                        Copy
+                                    </button>
+                                </div>
+                                <pre
+                                    id="doris-snapshot-logs-pane"
+                                    className="max-h-64 overflow-auto rounded-lg border border-slate-800 bg-slate-950 text-slate-100 p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words"
+                                >
+                                    {detailsBackup.logs}
+                                </pre>
+                            </div>
+                        )}
                     </div>
                 )}
+            </Modal>
+
+            <Modal
+                isOpen={Boolean(jobLogsTarget)}
+                onClose={() => {
+                    setJobLogsTarget(null);
+                    setJobLogsData(null);
+                    setJobLogsError(null);
+                }}
+                title={`Backup Job Logs: ${jobLogsTarget?.name || ''}`}
+            >
+                <div id="doris-backup-logs-modal" className="space-y-3 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2 text-slate-500 dark:text-slate-400">
+                            {jobLogsData?.source && (
+                                <span
+                                    id="doris-backup-logs-source"
+                                    className={cn(
+                                        'px-2 py-0.5 rounded-full text-[11px] font-semibold border',
+                                        jobLogsData.source === 'kubernetes'
+                                            ? 'bg-blue-500/15 text-blue-700 dark:text-blue-400 border-blue-500/30'
+                                            : jobLogsData.source === 's3_manifest'
+                                            ? 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-400 border-cyan-500/30'
+                                            : 'bg-slate-500/15 text-slate-600 dark:text-slate-400 border-slate-500/30'
+                                    )}
+                                >
+                                    {jobLogsData.source === 'kubernetes'
+                                        ? 'Kubernetes Pod'
+                                        : jobLogsData.source === 's3_manifest'
+                                        ? 'S3 Manifest'
+                                        : 'Unavailable'}
+                                </span>
+                            )}
+                            {jobLogsData?.pod_name && (
+                                <span className="font-mono text-[11px]">Pod: {jobLogsData.pod_name}</span>
+                            )}
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                            <button
+                                type="button"
+                                onClick={() => jobLogsTarget && loadJobLogs(jobLogsTarget)}
+                                disabled={jobLogsLoading}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+                            >
+                                <RefreshCw size={12} className={jobLogsLoading ? 'animate-spin' : ''} />
+                                Refresh
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => handleCopyText(jobLogsData?.logs || '', 'Job logs')}
+                                disabled={!jobLogsData?.logs}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40"
+                            >
+                                <Copy size={12} />
+                                Copy
+                            </button>
+                        </div>
+                    </div>
+
+                    {jobLogsLoading ? (
+                        <div className="flex items-center gap-2 py-8 justify-center text-slate-500">
+                            <Loader2 size={14} className="animate-spin" />
+                            Loading backup job logs...
+                        </div>
+                    ) : jobLogsError ? (
+                        <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-rose-600 dark:text-rose-400">
+                            {jobLogsError}
+                        </div>
+                    ) : (
+                        <>
+                            {jobLogsData?.truncated && (
+                                <div className="text-[11px] text-amber-600 dark:text-amber-400">
+                                    Output truncated to the most recent 250 KB.
+                                </div>
+                            )}
+                            <pre
+                                id="doris-backup-logs-pane"
+                                className="max-h-96 min-h-[12rem] overflow-auto rounded-lg border border-slate-800 bg-slate-950 text-slate-100 p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words"
+                            >
+                                {jobLogsData?.logs || 'No logs available for this backup job.'}
+                            </pre>
+                        </>
+                    )}
+                </div>
             </Modal>
 
             <Modal

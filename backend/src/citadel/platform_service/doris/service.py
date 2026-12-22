@@ -35,9 +35,11 @@ from .backup_helpers import (
     parse_s3_uri,
     parse_tsv_rows,
     repository_name_for,
+    sanitize_log_text,
     should_use_path_style,
     validate_backup_id,
     validate_identifier,
+    validate_job_name,
 )
 from .model import DorisPlatform, DorisPlatformState
 
@@ -811,7 +813,7 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
                             }
                         },
                         "spec": {
-                            "restartPolicy": "OnFailure",
+                            "restartPolicy": "Never",
                             "containers": [
                                 {
                                     "name": "doris-backup",
@@ -950,6 +952,182 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
             logger.debug("Skipping K8s backup Job cleanup for '%s': %s", safe_id, exc)
 
         return {"backup_id": safe_id, "deleted_objects": deleted_objects}
+
+    async def get_backup_job_logs(
+        self,
+        model: DorisPlatform,
+        job_name: str,
+        *,
+        tail_lines: int = 2000,
+    ) -> dict[str, Any]:
+        """Fetch sanitized logs for a Doris backup Job from K8s pods with S3 manifest fallback."""
+        safe_job = validate_job_name(job_name)
+        safe_tail = max(1, min(int(tail_lines or 2000), 10000))
+        max_chars = 250_000
+        admin_pass = _decrypt_or_raw(model.admin_password)
+        secrets_to_redact: list[str] = [admin_pass] if admin_pass else []
+        backup_id: str | None = None
+        pod_names: list[str] = []
+        primary_pod: str | None = None
+        log_sections: list[str] = []
+        source = "unavailable"
+        truncated = False
+
+        try:
+            kubeconfig = await self.kubeconfig(model)
+            namespace = await self._resolve_namespace(model)
+
+            def _read_job_logs() -> tuple[str | None, list[str], str | None, list[str]]:
+                k8s_client = self._build_k8s_client(kubeconfig)
+                batch_api = client.BatchV1Api(k8s_client)
+                core_v1 = client.CoreV1Api(k8s_client)
+
+                job = batch_api.read_namespaced_job(name=safe_job, namespace=namespace)
+                meta = job.metadata
+                labels = (meta.labels or {}) if meta else {}
+                annotations = (meta.annotations or {}) if meta else {}
+                if labels.get(DORIS_BACKUP_CLUSTER_LABEL) != model.name:
+                    raise FileNotFoundError(
+                        f"Backup job '{safe_job}' does not belong to Doris cluster '{model.name}'"
+                    )
+                resolved_bkp_id = annotations.get(DORIS_BACKUP_ID_ANNOTATION) or None
+
+                pods = core_v1.list_namespaced_pod(
+                    namespace=namespace,
+                    label_selector=f"job-name={safe_job}",
+                )
+                pod_items = sorted(
+                    list(pods.items or []),
+                    key=lambda p: (
+                        p.metadata.creation_timestamp.isoformat()
+                        if (p.metadata and p.metadata.creation_timestamp)
+                        else ""
+                    ),
+                    reverse=True,
+                )[:5]
+                names = [p.metadata.name for p in pod_items if p.metadata and p.metadata.name]
+                sections: list[str] = []
+                for pod in pod_items:
+                    p_name = pod.metadata.name if pod.metadata else ""
+                    if not p_name:
+                        continue
+                    statuses = (pod.status.container_statuses or []) if pod.status else []
+                    restarted = any(
+                        (cs.name == "doris-backup" and int(cs.restart_count or 0) > 0)
+                        for cs in statuses
+                    )
+                    phase = (pod.status.phase if pod.status else "") or "Unknown"
+                    if restarted:
+                        try:
+                            prev_log = core_v1.read_namespaced_pod_log(
+                                name=p_name,
+                                namespace=namespace,
+                                container="doris-backup",
+                                previous=True,
+                                tail_lines=safe_tail,
+                            )
+                            if prev_log:
+                                sections.append(
+                                    f"=== Pod {p_name} (previous attempt, phase={phase}) ===\n{prev_log.rstrip()}"
+                                )
+                        except Exception as exc:
+                            logger.debug(
+                                "Could not read previous container log for pod '%s': %s",
+                                p_name,
+                                exc,
+                            )
+                    try:
+                        curr_log = core_v1.read_namespaced_pod_log(
+                            name=p_name,
+                            namespace=namespace,
+                            container="doris-backup",
+                            tail_lines=safe_tail,
+                        )
+                        if curr_log:
+                            header = f"=== Pod {p_name} (phase={phase}) ==="
+                            sections.append(f"{header}\n{curr_log.rstrip()}")
+                    except Exception as exc:
+                        logger.debug(
+                            "Could not read container log for pod '%s': %s",
+                            p_name,
+                            exc,
+                        )
+                return resolved_bkp_id, names, (names[0] if names else None), sections
+
+            backup_id, pod_names, primary_pod, log_sections = await asyncio.to_thread(
+                _read_job_logs
+            )
+            if log_sections:
+                source = "kubernetes"
+        except FileNotFoundError:
+            raise
+        except Exception as exc:
+            logger.warning(
+                "Could not read Kubernetes pod logs for Doris backup job '%s': %s",
+                safe_job,
+                exc,
+            )
+
+        combined_logs = "\n\n".join(log_sections)
+
+        # Fallback to S3 manifest logs if K8s pods are no longer present or returned no output.
+        if not combined_logs and model.s3_storage_id and model.backup_destination:
+            candidate_ids = []
+            if backup_id:
+                candidate_ids.append(backup_id)
+            prefix = f"{model.name}-bkp-"
+            if safe_job.startswith(prefix):
+                derived = safe_job[len(prefix) :]
+                if derived and derived not in candidate_ids:
+                    candidate_ids.append(derived)
+            if candidate_ids:
+                try:
+                    s3_info = await self._resolve_s3_details(
+                        model.s3_storage_id, model.backup_destination
+                    )
+                    if s3_info.get("access_key"):
+                        secrets_to_redact.append(s3_info["access_key"])
+                    if s3_info.get("secret_key"):
+                        secrets_to_redact.append(s3_info["secret_key"])
+                    s3_client = build_s3_client(s3_info["storage"])
+                    for cid in candidate_ids:
+                        try:
+                            manifest = await asyncio.to_thread(
+                                get_s3_manifest,
+                                s3_client,
+                                s3_info["bucket"],
+                                s3_info["prefix"],
+                                model.name,
+                                cid,
+                            )
+                        except ValueError:
+                            continue
+                        if manifest and manifest.get("logs"):
+                            combined_logs = str(manifest["logs"])
+                            backup_id = manifest.get("backup_id") or cid
+                            source = "s3_manifest"
+                            break
+                except Exception as exc:
+                    logger.warning(
+                        "Failed to read fallback S3 backup manifest logs for job '%s': %s",
+                        safe_job,
+                        exc,
+                    )
+
+        sanitized = sanitize_log_text(combined_logs, secrets=secrets_to_redact)
+        if len(sanitized) > max_chars:
+            sanitized = sanitized[-max_chars:]
+            truncated = True
+
+        return {
+            "job_name": safe_job,
+            "backup_id": backup_id,
+            "source": source,
+            "pod_name": primary_pod,
+            "pods": pod_names,
+            "logs": sanitized,
+            "truncated": truncated,
+        }
 
     async def list_databases(self, model: DorisPlatform) -> list[str]:
         """List non-system user databases from a Ready Doris FE pod."""

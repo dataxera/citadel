@@ -73,6 +73,15 @@ function makeDorisHook(overrides = {}) {
             restore_state: null,
         }),
         getBackupDetails: vi.fn().mockResolvedValue(sampleSnapshot),
+        getBackupJobLogs: vi.fn().mockResolvedValue({
+            job_name: 'doris-src-bkp-manual-1',
+            backup_id: 'manual-1',
+            source: 'kubernetes',
+            pod_name: 'doris-src-bkp-manual-1-abcde',
+            pods: ['doris-src-bkp-manual-1-abcde'],
+            logs: 'ERROR 1105 (HY000): java.lang.UnsupportedOperationException',
+            truncated: false,
+        }),
         triggerBackup: vi.fn().mockResolvedValue({ name: 'doris-src-bkp-manual' }),
         deleteBackup: vi.fn().mockResolvedValue({ backup_id: 'bkp-20261221-020000' }),
         listDatabases: vi.fn().mockResolvedValue(['sales', 'analytics']),
@@ -223,6 +232,106 @@ describe('Doris BackupsTab', () => {
 
         await waitFor(() => {
             expect(doris.deleteBackup).toHaveBeenCalledWith(1, 'bkp-20261221-020000');
+        });
+    });
+
+    it('opens scrollable backup job logs modal and displays logs from backend', async () => {
+        const doris = makeDorisHook({
+            listBackups: vi.fn().mockResolvedValue({
+                enabled: true,
+                configured: true,
+                repo_name: 'citadel_bkp_doris_src',
+                snapshots: [sampleSnapshot],
+                jobs: [
+                    {
+                        name: 'doris-src-bkp-manual-1',
+                        backup_id: 'manual-1',
+                        trigger_type: 'manual',
+                        phase: 'failed',
+                        started_at: '2026-12-22T10:00:00Z',
+                        completed_at: '2026-12-22T10:00:05Z',
+                    },
+                ],
+                cronjob: null,
+                restore_state: null,
+            }),
+        });
+        render(
+            <MemoryRouter>
+                <BackupsTab
+                    platformId={1}
+                    selectedPlatform={{
+                        id: 1,
+                        name: 'doris-src',
+                        s3_storage_id: 10,
+                        backup_destination: 's3://bucket/doris',
+                    }}
+                    isActive={true}
+                    doris={doris}
+                />
+            </MemoryRouter>
+        );
+
+        await waitFor(() => {
+            expect(screen.getByText('doris-src-bkp-manual-1')).toBeInTheDocument();
+        });
+        fireEvent.click(screen.getByText('Logs'));
+
+        await waitFor(() => {
+            expect(doris.getBackupJobLogs).toHaveBeenCalledWith(1, 'doris-src-bkp-manual-1', 2000);
+            expect(screen.getByText('Kubernetes Pod')).toBeInTheDocument();
+            expect(
+                screen.getByText(/java\.lang\.UnsupportedOperationException/)
+            ).toBeInTheDocument();
+        });
+    });
+
+    it('renders snapshot error and scrollable backup logs inside snapshot details modal', async () => {
+        const failedSnap = {
+            ...sampleSnapshot,
+            status: 'failed',
+            error: 'CREATE REPOSITORY failed with UnsupportedOperationException',
+            logs: '[2026-12-22T10:00:00Z] Fatal error: UnsupportedOperationException\nTraceback...',
+        };
+        const doris = makeDorisHook({
+            listBackups: vi.fn().mockResolvedValue({
+                enabled: true,
+                configured: true,
+                repo_name: 'citadel_bkp_doris_src',
+                snapshots: [failedSnap],
+                jobs: [],
+                cronjob: null,
+                restore_state: null,
+            }),
+            getBackupDetails: vi.fn().mockResolvedValue(failedSnap),
+        });
+        render(
+            <MemoryRouter>
+                <BackupsTab
+                    platformId={1}
+                    selectedPlatform={{
+                        id: 1,
+                        name: 'doris-src',
+                        s3_storage_id: 10,
+                        backup_destination: 's3://bucket/doris',
+                    }}
+                    isActive={true}
+                    doris={doris}
+                />
+            </MemoryRouter>
+        );
+
+        await waitFor(() => {
+            expect(screen.getByText('Details')).toBeInTheDocument();
+        });
+        fireEvent.click(screen.getByText('Details'));
+
+        await waitFor(() => {
+            expect(screen.getByText('Backup Logs')).toBeInTheDocument();
+            expect(
+                screen.getByText(/CREATE REPOSITORY failed with UnsupportedOperationException/)
+            ).toBeInTheDocument();
+            expect(screen.getByText(/Traceback\.\.\./)).toBeInTheDocument();
         });
     });
 });

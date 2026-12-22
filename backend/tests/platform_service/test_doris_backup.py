@@ -185,7 +185,13 @@ def test_backup_helpers_validation_sql_and_security():
     assert build_drop_repository_sql("citadel_bkp_d") == "DROP REPOSITORY `citadel_bkp_d`;"
 
     bkp_sql = build_backup_snapshot_sql("sales", "citadel_20261221_1", "citadel_bkp_d", timeout=1800)
-    assert "BACKUP SNAPSHOT `sales`.`citadel_20261221_1` TO `citadel_bkp_d`" in bkp_sql
+    assert bkp_sql == "BACKUP SNAPSHOT `sales`.`citadel_20261221_1` TO `citadel_bkp_d`;"
+    assert "PROPERTIES" not in bkp_sql
+
+    # Backup script must also omit PROPERTIES to avoid Doris 4.1.5 ImmutableMap.remove bug
+    script = build_doris_backup_script()
+    assert 'PROPERTIES ("type" = "full"' not in script
+    assert "BACKUP SNAPSHOT `{db_name}`.`{snap_name}` TO `{repo_name}`;" in script
 
     rst_sql = build_restore_snapshot_sql(
         "sales",
@@ -311,6 +317,8 @@ async def test_doris_backup_manifests_and_nullable_orm_columns(mock_service_deps
     cj = next(d for d in docs if d.get("kind") == "CronJob")
     assert cj["spec"]["schedule"] == "0 4 * * *"
     assert cj["spec"]["concurrencyPolicy"] == "Forbid"
+    assert cj["spec"]["jobTemplate"]["spec"]["ttlSecondsAfterFinished"] >= 3600
+    assert cj["spec"]["jobTemplate"]["spec"]["template"]["spec"]["restartPolicy"] == "Never"
     assert "serviceAccountName" not in cj["spec"]["jobTemplate"]["spec"]["template"]["spec"]
 
     # Manual-only (S3 configured, enable_backup=False) renders Secret + ConfigMap without CronJob
@@ -550,3 +558,226 @@ def test_add_doris_native_backup_migration_roundtrip(tmp_path: Path):
     assert "enable_backup" not in cols_after
     assert "restored_from_id" not in cols_after
     engine.dispose()
+
+
+def test_backup_script_captures_and_sanitizes_full_logs_on_early_failure():
+    """Verify doris_backup.py records sanitized logs and uploads failed manifest on early error."""
+    script = build_doris_backup_script()
+    ns: dict = {"__name__": "doris_backup_test"}
+    exec(compile(script, "doris_backup.py", "exec"), ns)
+
+    uploaded: list[tuple[str, dict]] = []
+
+    class FakeS3:
+        def __init__(self, **kwargs):
+            pass
+
+        def put_json(self, key: str, data: dict) -> None:
+            uploaded.append((key, data))
+
+    ns["SigV4S3Client"] = FakeS3
+
+    def failing_run_sql(fe_host, fe_port, password, sql, timeout=120):
+        if "CREATE REPOSITORY" in sql:
+            raise RuntimeError(
+                'mysql failed (rc=1): ERROR 1105 (HY000) at line 1: '
+                'errCode = 2, detailMessage = java.lang.UnsupportedOperationException '
+                '"s3.secret_key" = "MY_REAL_SECRET" "s3.access_key" = "MY_REAL_AK"'
+            )
+        return "RepoName\tLocation\n"
+
+    ns["_run_sql"] = failing_run_sql
+    env = {
+        "CLUSTER_NAME": "doris-test",
+        "FE_HOST": "doris-test-fe.ns.svc.cluster.local",
+        "FE_PORT": "9030",
+        "ADMIN_PASSWORD": "SUPER_ADMIN_PASSWORD",
+        "REPO_NAME": "citadel_bkp_doris_test",
+        "S3_BUCKET": "bkt",
+        "S3_PREFIX": "doris",
+        "S3_ENDPOINT": "https://minio.local:9000",
+        "S3_REGION": "us-east-1",
+        "S3_ACCESS_KEY": "MY_REAL_AK",
+        "S3_SECRET_KEY": "MY_REAL_SECRET",
+        "BACKUP_ID": "manual-fail-test",
+    }
+    with patch.dict("os.environ", env, clear=True):
+        rc = ns["main"]()
+
+    assert rc == 1
+    assert len(uploaded) == 1
+    m_key, manifest = uploaded[0]
+    assert m_key == "doris/_citadel_doris_backups/doris-test/manual-fail-test.json"
+    assert manifest["status"] == "failed"
+    assert "UnsupportedOperationException" in (manifest.get("error") or "")
+    logs = manifest.get("logs") or ""
+    assert "UnsupportedOperationException" in logs
+    assert "Traceback" in logs
+    assert "MY_REAL_SECRET" not in logs
+    assert "MY_REAL_AK" not in logs
+    assert "SUPER_ADMIN_PASSWORD" not in logs
+
+
+@pytest.mark.asyncio
+async def test_doris_trigger_backup_retains_failed_pod(mock_service_deps):
+    """Verify manual backup Job uses restartPolicy=Never and retains finished/failed pods >= 60m."""
+    request, session = mock_service_deps
+    svc = DorisPlatformService(request, session)
+    model = DorisPlatform(
+        id=1,
+        name="doris-prod",
+        title="Doris Prod",
+        project_id=1,
+        enable_backup=False,
+        s3_storage_id=10,
+        backup_destination="s3://bkt/doris",
+        admin_password=encrypt_password("pw"),
+    )
+    svc.kubeconfig = AsyncMock(return_value="fake-kc")
+    svc._resolve_namespace = AsyncMock(return_value="proj1")
+    svc.resolve_image = AsyncMock(return_value=("apache/doris", "fe-4.1.5"))
+    mock_s3_svc = MagicMock(get=AsyncMock(return_value=_make_s3_storage()))
+
+    captured_job_body = {}
+    mock_batch = MagicMock()
+
+    def fake_create_job(namespace, body):
+        captured_job_body.update(body)
+        return SimpleNamespace(
+            metadata=SimpleNamespace(
+                name=body["metadata"]["name"],
+                labels=body["metadata"]["labels"],
+                annotations=body["metadata"]["annotations"],
+            ),
+            status=SimpleNamespace(
+                succeeded=0,
+                failed=0,
+                active=1,
+                start_time=datetime(2026, 12, 22, 10, 0, tzinfo=timezone.utc),
+                completion_time=None,
+            ),
+        )
+
+    mock_batch.create_namespaced_job.side_effect = fake_create_job
+    mock_core = MagicMock()
+
+    with (
+        patch(
+            "citadel.platform_service.doris.service.S3StorageService.get_service",
+            new=AsyncMock(return_value=mock_s3_svc),
+        ),
+        patch.object(svc, "_build_k8s_client", return_value=MagicMock()),
+        patch("citadel.platform_service.doris.service.client.CoreV1Api", return_value=mock_core),
+        patch("citadel.platform_service.doris.service.client.BatchV1Api", return_value=mock_batch),
+    ):
+        await svc.trigger_backup(model, backup_id="manual-test-1")
+
+    assert captured_job_body["spec"]["ttlSecondsAfterFinished"] >= 3600
+    assert captured_job_body["spec"]["template"]["spec"]["restartPolicy"] == "Never"
+
+
+@pytest.mark.asyncio
+async def test_doris_get_backup_job_logs_k8s_fallback_and_validation(mock_service_deps):
+    """Verify get_backup_job_logs reads K8s pods, sanitizes secrets, validates job_name, and falls back to S3."""
+    request, session = mock_service_deps
+    svc = DorisPlatformService(request, session)
+    model = DorisPlatform(
+        id=1,
+        name="doris-prod",
+        title="Doris Prod",
+        project_id=1,
+        s3_storage_id=10,
+        backup_destination="s3://bkt/doris",
+        admin_password=encrypt_password("TOPSECRET_ADMIN_PW"),
+    )
+    svc.kubeconfig = AsyncMock(return_value="fake-kc")
+    svc._resolve_namespace = AsyncMock(return_value="proj1")
+    mock_s3_svc = MagicMock(get=AsyncMock(return_value=_make_s3_storage()))
+
+    # Invalid job_name rejected
+    with pytest.raises(ValueError, match="Invalid"):
+        await svc.get_backup_job_logs(model, "../bad-job")
+
+    # Happy path: read pod log from K8s and sanitize secrets
+    fake_job = SimpleNamespace(
+        metadata=SimpleNamespace(
+            name="doris-prod-bkp-1",
+            labels={"citadel.dataxera.com/doris-backup-cluster": "doris-prod"},
+            annotations={"citadel.dataxera.com/doris-backup-id": "manual-1"},
+        )
+    )
+    fake_pod = SimpleNamespace(
+        metadata=SimpleNamespace(
+            name="doris-prod-bkp-1-abcde",
+            creation_timestamp=datetime(2026, 12, 22, 10, 0, tzinfo=timezone.utc),
+        ),
+        status=SimpleNamespace(
+            phase="Failed",
+            container_statuses=[SimpleNamespace(name="doris-backup", restart_count=0)],
+        ),
+    )
+    mock_batch = MagicMock()
+    mock_batch.read_namespaced_job.return_value = fake_job
+    mock_core = MagicMock()
+    mock_core.list_namespaced_pod.return_value = SimpleNamespace(items=[fake_pod])
+    mock_core.read_namespaced_pod_log.return_value = (
+        "line 1\nERROR UnsupportedOperationException\n"
+        'pw=TOPSECRET_ADMIN_PW "s3.secret_key" = "RAW_SECRET"\n'
+    )
+
+    with (
+        patch.object(svc, "_build_k8s_client", return_value=MagicMock()),
+        patch("citadel.platform_service.doris.service.client.CoreV1Api", return_value=mock_core),
+        patch("citadel.platform_service.doris.service.client.BatchV1Api", return_value=mock_batch),
+    ):
+        res = await svc.get_backup_job_logs(model, "doris-prod-bkp-1")
+
+    assert res["source"] == "kubernetes"
+    assert res["pod_name"] == "doris-prod-bkp-1-abcde"
+    assert res["backup_id"] == "manual-1"
+    assert "UnsupportedOperationException" in res["logs"]
+    assert "TOPSECRET_ADMIN_PW" not in res["logs"]
+    assert "RAW_SECRET" not in res["logs"]
+
+    # Cross-cluster job label mismatch rejected
+    other_job = SimpleNamespace(
+        metadata=SimpleNamespace(
+            name="other-bkp-1",
+            labels={"citadel.dataxera.com/doris-backup-cluster": "other-cluster"},
+            annotations={},
+        )
+    )
+    mock_batch.read_namespaced_job.return_value = other_job
+    with (
+        patch.object(svc, "_build_k8s_client", return_value=MagicMock()),
+        patch("citadel.platform_service.doris.service.client.CoreV1Api", return_value=mock_core),
+        patch("citadel.platform_service.doris.service.client.BatchV1Api", return_value=mock_batch),
+    ):
+        with pytest.raises(FileNotFoundError):
+            await svc.get_backup_job_logs(model, "other-bkp-1")
+
+    # Fallback to S3 manifest when K8s pod is gone
+    mock_batch.read_namespaced_job.return_value = fake_job
+    mock_core.list_namespaced_pod.return_value = SimpleNamespace(items=[])
+    with (
+        patch.object(svc, "_build_k8s_client", return_value=MagicMock()),
+        patch("citadel.platform_service.doris.service.client.CoreV1Api", return_value=mock_core),
+        patch("citadel.platform_service.doris.service.client.BatchV1Api", return_value=mock_batch),
+        patch(
+            "citadel.platform_service.doris.service.S3StorageService.get_service",
+            new=AsyncMock(return_value=mock_s3_svc),
+        ),
+        patch("citadel.platform_service.doris.service.build_s3_client", return_value=MagicMock()),
+        patch(
+            "citadel.platform_service.doris.service.get_s3_manifest",
+            return_value={
+                "backup_id": "manual-1",
+                "status": "failed",
+                "logs": "S3 saved full log with UnsupportedOperationException",
+            },
+        ),
+    ):
+        fallback_res = await svc.get_backup_job_logs(model, "doris-prod-bkp-1")
+
+    assert fallback_res["source"] == "s3_manifest"
+    assert "S3 saved full log" in fallback_res["logs"]

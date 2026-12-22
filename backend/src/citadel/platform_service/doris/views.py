@@ -84,6 +84,30 @@ async def trigger_doris_backup(
 
 @DorisPlatformService.model_view(
     "GET",
+    "/_backups/jobs/{job_name}/logs",
+    dependencies=[require(DorisPlatformService.get_permission("view"))],
+)
+async def get_doris_backup_job_logs(
+    id: int,
+    job_name: str,
+    tail_lines: int = 2000,
+    svc: DorisPlatformService = Depends(DorisPlatformService.get_service),
+):
+    """Fetch full sanitized logs for a coupled Doris backup Job (K8s pods with S3 fallback)."""
+    model = await svc.get(id)
+    try:
+        data = await svc.get_backup_job_logs(model, job_name, tail_lines=tail_lines)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {"data": data}
+
+
+@DorisPlatformService.model_view(
+    "GET",
     "/_backups/{backup_id}",
     dependencies=[require(DorisPlatformService.get_permission("view"))],
 )

@@ -37,7 +37,7 @@ spec:
             citadel.dataxera.com/doris-backup-trigger: "scheduled"
             manager: citadel
         spec:
-          restartPolicy: OnFailure
+          restartPolicy: Never
           containers:
             - name: doris-backup
               image: "{{ fe_image }}:{{ fe_image_tag }}"

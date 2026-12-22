@@ -1178,6 +1178,14 @@ export const useDoris = () => {
         return response.data?.data || null;
     }, []);
 
+    const getBackupJobLogs = useCallback(async (id, jobName, tailLines = 2000) => {
+        const response = await apiClient.get(
+            `/platform/doris/${id}/_backups/jobs/${encodeURIComponent(jobName)}/logs`,
+            { params: { tail_lines: tailLines } }
+        );
+        return response.data?.data || null;
+    }, []);
+
     const triggerBackup = useCallback(async (id, payload = {}) => {
         const response = await apiClient.post(`/platform/doris/${id}/_backups`, payload);
         return response.data?.data || response.data;
@@ -1225,6 +1233,7 @@ export const useDoris = () => {
         executeAction,
         listBackups,
         getBackupDetails,
+        getBackupJobLogs,
         triggerBackup,
         deleteBackup,
         listDatabases,

@@ -26,6 +26,7 @@ VALID_IDENTIFIER_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]{0,63}$")
 VALID_SNAPSHOT_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9_]{0,63}$")
 VALID_TIMESTAMP_RE = re.compile(r"^\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}$")
 VALID_BACKUP_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
+VALID_JOB_NAME_RE = re.compile(r"^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$")
 
 _EXEC_SQL_RUNNER = """import json, os, subprocess, sys
 raw = sys.stdin.readline()
@@ -94,6 +95,30 @@ def validate_backup_id(value: str) -> str:
         raise ValueError(
             f"Invalid backup ID '{cleaned}': must match ^[a-zA-Z0-9][a-zA-Z0-9_-]{{0,63}}$"
         )
+    return cleaned
+
+
+def validate_job_name(value: str) -> str:
+    """Validate a Kubernetes backup Job name against path traversal and unsafe characters."""
+    cleaned = (value or "").strip()
+    if ".." in cleaned or "/" in cleaned or "\\" in cleaned:
+        raise ValueError(f"Invalid job name '{cleaned}': path traversal is not allowed")
+    if not VALID_JOB_NAME_RE.match(cleaned):
+        raise ValueError(
+            f"Invalid job name '{cleaned}': must be a valid Kubernetes DNS label (max 63 chars)"
+        )
+    return cleaned
+
+
+def sanitize_log_text(text: str, secrets: list[str] | None = None) -> str:
+    """Redact potential credential values and S3 property secrets from backup logs."""
+    cleaned = text or ""
+    cleaned = re.sub(r'(s3\.secret_key"\s*=\s*")[^"]*(")', r"\1***\2", cleaned)
+    cleaned = re.sub(r'(s3\.access_key"\s*=\s*")[^"]*(")', r"\1***\2", cleaned)
+    cleaned = re.sub(r'(MYSQL_PWD\s*=\s*)[^\s"\']+', r"\1***", cleaned)
+    for secret in secrets or []:
+        if secret and len(secret) >= 3:
+            cleaned = cleaned.replace(secret, "***")
     return cleaned
 
 
@@ -200,11 +225,9 @@ def build_backup_snapshot_sql(
     safe_repo = validate_identifier(repo_name, "repository name")
     if timeout < 60 or timeout > 86400:
         raise ValueError("timeout must be between 60 and 86400 seconds")
-    return (
-        f"BACKUP SNAPSHOT `{safe_db}`.`{safe_snap}` "
-        f"TO `{safe_repo}` "
-        f"PROPERTIES (\"type\" = \"full\", \"timeout\" = \"{int(timeout)}\");"
-    )
+    # Omit PROPERTIES to avoid Doris 4.1.5 Nereids BackupCommand.analyzeProperties()
+    # calling ImmutableMap.remove() on the properties map (defaults: type=full, timeout=86400).
+    return f"BACKUP SNAPSHOT `{safe_db}`.`{safe_snap}` TO `{safe_repo}`;"
 
 
 def build_restore_snapshot_sql(
@@ -497,6 +520,7 @@ import ssl
 import subprocess
 import sys
 import time
+import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -507,10 +531,37 @@ VALID_IDENTIFIER_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]{0,63}$")
 VALID_SNAPSHOT_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9_]{0,63}$")
 VALID_BACKUP_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
 
+_MAX_LOG_CHARS = 200_000
+_LOG_BUFFER: list[str] = []
+_LOG_CHARS = 0
+_SECRET_VALUES: list[str] = []
+
+
+def _sanitize_text(text: str) -> str:
+    cleaned = text or ""
+    cleaned = re.sub(r'(s3\.secret_key"\s*=\s*")[^"]*(")', r"\1***\2", cleaned)
+    cleaned = re.sub(r'(s3\.access_key"\s*=\s*")[^"]*(")', r"\1***\2", cleaned)
+    cleaned = re.sub(r'(MYSQL_PWD\s*=\s*)[^\s"\']+', r"\1***", cleaned)
+    for secret in _SECRET_VALUES:
+        if secret and len(secret) >= 3:
+            cleaned = cleaned.replace(secret, "***")
+    return cleaned
+
 
 def _log(msg: str) -> None:
+    global _LOG_CHARS
     now = datetime.datetime.now(datetime.timezone.utc).isoformat()
-    print(f"[{now}] {msg}", flush=True)
+    line = f"[{now}] {_sanitize_text(msg)}"
+    print(line, flush=True)
+    _LOG_BUFFER.append(line)
+    _LOG_CHARS += len(line) + 1
+    while _LOG_CHARS > _MAX_LOG_CHARS and len(_LOG_BUFFER) > 1:
+        dropped = _LOG_BUFFER.pop(0)
+        _LOG_CHARS -= len(dropped) + 1
+
+
+def _get_logs() -> str:
+    return "\n".join(_LOG_BUFFER)
 
 
 def _escape_sql(val: str) -> str:
@@ -531,10 +582,15 @@ def _run_sql(fe_host: str, fe_port: str, password: str, sql: str, timeout: int =
         timeout=timeout,
     )
     if proc.returncode != 0:
-        err = (proc.stderr or "").strip()
-        err = re.sub(r'(s3\.secret_key"\s*=\s*")[^"]*(")', r"\1***\2", err)
-        err = re.sub(r'(s3\.access_key"\s*=\s*")[^"]*(")', r"\1***\2", err)
-        raise RuntimeError(f"mysql failed (rc={proc.returncode}): {err[:500]}")
+        err = _sanitize_text((proc.stderr or "").strip())
+        out = _sanitize_text((proc.stdout or "").strip())
+        _log(f"mysql exited with rc={proc.returncode}")
+        if err:
+            _log(f"mysql stderr: {err}")
+        if out:
+            _log(f"mysql stdout: {out}")
+        detail = err or out or "unknown error"
+        raise RuntimeError(f"mysql failed (rc={proc.returncode}): {detail[:4000]}")
     return proc.stdout
 
 
@@ -800,6 +856,11 @@ def _prune_old_backups(
 
 
 def main() -> int:
+    global _LOG_CHARS
+    _LOG_BUFFER.clear()
+    _LOG_CHARS = 0
+    _SECRET_VALUES.clear()
+
     cluster_name = os.environ["CLUSTER_NAME"].strip()
     fe_host = os.environ["FE_HOST"].strip()
     fe_port = os.environ.get("FE_PORT", "9030").strip()
@@ -819,12 +880,22 @@ def main() -> int:
     requested_backup_id = os.environ.get("BACKUP_ID", "").strip()
     poll_timeout = int(os.environ.get("BACKUP_TIMEOUT_SECONDS", "3600") or "3600")
 
+    for secret in (admin_password, s3_access_key, s3_secret_key):
+        if secret:
+            _SECRET_VALUES.append(secret)
+
     ts_label = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d_%H%M%S")
     backup_id = requested_backup_id or f"bkp-{ts_label.replace('_', '-')}"
     if not VALID_BACKUP_ID_RE.match(backup_id):
         raise ValueError(f"Invalid BACKUP_ID '{backup_id}'")
 
     location = f"s3://{s3_bucket}/{s3_prefix}" if s3_prefix else f"s3://{s3_bucket}"
+    clean_base = s3_prefix.strip("/")
+    m_key = (
+        f"{clean_base}/_citadel_doris_backups/{cluster_name}/{backup_id}.json"
+        if clean_base
+        else f"_citadel_doris_backups/{cluster_name}/{backup_id}.json"
+    )
     s3 = SigV4S3Client(
         endpoint=s3_endpoint,
         region=s3_region,
@@ -835,131 +906,144 @@ def main() -> int:
         use_path_style=s3_use_path_style,
     )
 
-    _ensure_repository(
-        fe_host,
-        fe_port,
-        admin_password,
-        repo_name,
-        location,
-        s3_endpoint,
-        s3_region,
-        s3_access_key,
-        s3_secret_key,
-        s3_use_path_style,
-    )
-
-    all_dbs_rows = _parse_tsv(_run_sql(fe_host, fe_port, admin_password, "SHOW DATABASES;"))
-    all_dbs = []
-    for row in all_dbs_rows:
-        db = (next(iter(row.values()), "") or "").strip()
-        if db and db.lower() not in SYSTEM_DATABASES and VALID_IDENTIFIER_RE.match(db):
-            all_dbs.append(db)
-
-    if requested_dbs_raw:
-        allow = {d.strip() for d in requested_dbs_raw.split(",") if d.strip()}
-        target_dbs = [d for d in all_dbs if d in allow]
-    else:
-        target_dbs = all_dbs
-
     started_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
     db_results = []
     any_failed = False
+    top_level_error = None
 
-    for idx, db_name in enumerate(target_dbs, start=1):
-        tables_out = _run_sql(fe_host, fe_port, admin_password, f"SHOW TABLES FROM `{db_name}`;")
-        table_rows = _parse_tsv(tables_out)
-        if not table_rows:
-            _log(f"Skipping empty database '{db_name}'.")
-            db_results.append(
-                {
-                    "database": db_name,
-                    "status": "skipped_empty",
-                    "table_count": 0,
-                    "snapshot_name": None,
-                    "backup_timestamp": None,
-                    "error": None,
-                }
-            )
-            continue
+    _log(f"Starting Doris backup '{backup_id}' for cluster '{cluster_name}' (trigger={trigger_type}, target={location})")
 
-        sanitized_db = re.sub(r"[^a-zA-Z0-9_]", "_", db_name)[:20]
-        snap_name = f"citadel_{ts_label}_{idx}_{sanitized_db}"[:64]
-        if not VALID_SNAPSHOT_RE.match(snap_name):
-            snap_name = f"citadel_{ts_label}_{idx}"
-        _log(f"Starting snapshot '{snap_name}' for database '{db_name}' ({len(table_rows)} tables)...")
-        try:
-            _run_sql(
-                fe_host,
-                fe_port,
-                admin_password,
-                f'BACKUP SNAPSHOT `{db_name}`.`{snap_name}` TO `{repo_name}` PROPERTIES ("type" = "full", "timeout" = "{poll_timeout}");',
-                timeout=120,
-            )
-            deadline = time.monotonic() + poll_timeout
-            final_state = ""
-            final_msg = ""
-            while True:
-                status_out = _run_sql(
+    try:
+        _ensure_repository(
+            fe_host,
+            fe_port,
+            admin_password,
+            repo_name,
+            location,
+            s3_endpoint,
+            s3_region,
+            s3_access_key,
+            s3_secret_key,
+            s3_use_path_style,
+        )
+
+        all_dbs_rows = _parse_tsv(_run_sql(fe_host, fe_port, admin_password, "SHOW DATABASES;"))
+        all_dbs = []
+        for row in all_dbs_rows:
+            db = (next(iter(row.values()), "") or "").strip()
+            if db and db.lower() not in SYSTEM_DATABASES and VALID_IDENTIFIER_RE.match(db):
+                all_dbs.append(db)
+
+        if requested_dbs_raw:
+            allow = {d.strip() for d in requested_dbs_raw.split(",") if d.strip()}
+            target_dbs = [d for d in all_dbs if d in allow]
+        else:
+            target_dbs = all_dbs
+
+        _log(f"Target databases ({len(target_dbs)}): {', '.join(target_dbs) or '(none)'}")
+
+        for idx, db_name in enumerate(target_dbs, start=1):
+            tables_out = _run_sql(fe_host, fe_port, admin_password, f"SHOW TABLES FROM `{db_name}`;")
+            table_rows = _parse_tsv(tables_out)
+            if not table_rows:
+                _log(f"Skipping empty database '{db_name}'.")
+                db_results.append(
+                    {
+                        "database": db_name,
+                        "status": "skipped_empty",
+                        "table_count": 0,
+                        "snapshot_name": None,
+                        "backup_timestamp": None,
+                        "error": None,
+                    }
+                )
+                continue
+
+            sanitized_db = re.sub(r"[^a-zA-Z0-9_]", "_", db_name)[:20]
+            snap_name = f"citadel_{ts_label}_{idx}_{sanitized_db}"[:64]
+            if not VALID_SNAPSHOT_RE.match(snap_name):
+                snap_name = f"citadel_{ts_label}_{idx}"
+            _log(f"Starting snapshot '{snap_name}' for database '{db_name}' ({len(table_rows)} tables)...")
+            try:
+                _run_sql(
                     fe_host,
                     fe_port,
                     admin_password,
-                    f"SHOW BACKUP FROM `{db_name}`;",
+                    f"BACKUP SNAPSHOT `{db_name}`.`{snap_name}` TO `{repo_name}`;",
+                    timeout=120,
+                )
+                deadline = time.monotonic() + poll_timeout
+                final_state = ""
+                final_msg = ""
+                while True:
+                    status_out = _run_sql(
+                        fe_host,
+                        fe_port,
+                        admin_password,
+                        f"SHOW BACKUP FROM `{db_name}`;",
+                        timeout=60,
+                    )
+                    status_rows = _parse_tsv(status_out)
+                    job = next(
+                        (r for r in status_rows if r.get("SnapshotName") == snap_name),
+                        None,
+                    )
+                    if job:
+                        state = (job.get("State") or "").upper()
+                        final_state = state
+                        final_msg = job.get("Msg") or job.get("TaskErrMsg") or ""
+                        if state == "FINISHED":
+                            break
+                        if state == "CANCELLED":
+                            raise RuntimeError(f"Backup cancelled: {final_msg}")
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError(f"Timed out waiting for snapshot '{snap_name}' (last state: {final_state})")
+                    time.sleep(5)
+
+                snap_out = _run_sql(
+                    fe_host,
+                    fe_port,
+                    admin_password,
+                    f'SHOW SNAPSHOT ON `{repo_name}` WHERE SNAPSHOT = "{_escape_sql(snap_name)}";',
                     timeout=60,
                 )
-                status_rows = _parse_tsv(status_out)
-                job = next(
-                    (r for r in status_rows if r.get("SnapshotName") == snap_name),
-                    None,
+                snap_rows = _parse_tsv(snap_out)
+                snap_row = next(
+                    (r for r in snap_rows if r.get("Snapshot") == snap_name),
+                    snap_rows[0] if snap_rows else {},
                 )
-                if job:
-                    state = (job.get("State") or "").upper()
-                    final_state = state
-                    final_msg = job.get("Msg") or job.get("TaskErrMsg") or ""
-                    if state == "FINISHED":
-                        break
-                    if state == "CANCELLED":
-                        raise RuntimeError(f"Backup cancelled: {final_msg}")
-                if time.monotonic() >= deadline:
-                    raise TimeoutError(f"Timed out waiting for snapshot '{snap_name}' (last state: {final_state})")
-                time.sleep(5)
-
-            snap_out = _run_sql(
-                fe_host,
-                fe_port,
-                admin_password,
-                f'SHOW SNAPSHOT ON `{repo_name}` WHERE SNAPSHOT = "{_escape_sql(snap_name)}";',
-                timeout=60,
-            )
-            snap_rows = _parse_tsv(snap_out)
-            snap_row = next(
-                (r for r in snap_rows if r.get("Snapshot") == snap_name),
-                snap_rows[0] if snap_rows else {},
-            )
-            bkp_ts = (snap_row.get("Timestamp") or "").strip()
-            _log(f"Finished snapshot '{snap_name}' (timestamp={bkp_ts}).")
-            db_results.append(
-                {
-                    "database": db_name,
-                    "status": "finished",
-                    "table_count": len(table_rows),
-                    "snapshot_name": snap_name,
-                    "backup_timestamp": bkp_ts,
-                    "error": None,
-                }
-            )
-        except Exception as exc:
-            any_failed = True
-            _log(f"Backup failed for database '{db_name}': {exc}")
-            db_results.append(
-                {
-                    "database": db_name,
-                    "status": "failed",
-                    "table_count": len(table_rows),
-                    "snapshot_name": snap_name,
-                    "backup_timestamp": None,
-                    "error": str(exc)[:500],
-                }
-            )
+                bkp_ts = (snap_row.get("Timestamp") or "").strip()
+                _log(f"Finished snapshot '{snap_name}' (timestamp={bkp_ts}).")
+                db_results.append(
+                    {
+                        "database": db_name,
+                        "status": "finished",
+                        "table_count": len(table_rows),
+                        "snapshot_name": snap_name,
+                        "backup_timestamp": bkp_ts,
+                        "error": None,
+                    }
+                )
+            except Exception as exc:
+                any_failed = True
+                sanitized_err = _sanitize_text(str(exc))
+                _log(f"Backup failed for database '{db_name}': {sanitized_err}")
+                _log(traceback.format_exc())
+                db_results.append(
+                    {
+                        "database": db_name,
+                        "status": "failed",
+                        "table_count": len(table_rows),
+                        "snapshot_name": snap_name,
+                        "backup_timestamp": None,
+                        "error": sanitized_err[:4000],
+                    }
+                )
+    except Exception as exc:
+        any_failed = True
+        top_level_error = _sanitize_text(str(exc))[:4000]
+        _log(f"Fatal error during Doris backup: {top_level_error}")
+        _log(traceback.format_exc())
 
     finished_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
     overall_status = "failed" if any_failed else "completed"
@@ -972,16 +1056,15 @@ def main() -> int:
         "status": overall_status,
         "created_at": started_at,
         "completed_at": finished_at,
+        "error": top_level_error,
         "databases": db_results,
+        "logs": _get_logs(),
     }
-    clean_base = s3_prefix.strip("/")
-    m_key = (
-        f"{clean_base}/_citadel_doris_backups/{cluster_name}/{backup_id}.json"
-        if clean_base
-        else f"_citadel_doris_backups/{cluster_name}/{backup_id}.json"
-    )
-    s3.put_json(m_key, manifest)
-    _log(f"Uploaded manifest '{m_key}' (status={overall_status}).")
+    try:
+        s3.put_json(m_key, manifest)
+        _log(f"Uploaded manifest '{m_key}' (status={overall_status}).")
+    except Exception as exc:
+        _log(f"Failed to upload manifest '{m_key}': {exc}")
 
     if overall_status == "completed" and retention_count > 0:
         _prune_old_backups(s3, s3_prefix, cluster_name, repo_name, retention_count)
