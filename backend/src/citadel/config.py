@@ -69,6 +69,8 @@ class Settings(BaseSettings):
     # Must be an Ed25519 public key (PEM string or path to a .pem file)
     license_public_key: str | None = None
 
+    enable_doris_disaggregated: bool = False
+
     @field_validator("edition", mode="before")
     @classmethod
     def validate_edition(cls, v: str) -> str:

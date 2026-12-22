@@ -14,10 +14,13 @@ export const AuthProvider = ({ children }) => {
     const [brandLogo, setBrandLogo] = useState('');
     const [brandBgColor, setBrandBgColor] = useState(null);
     const [edition, setEdition] = useState(null);
+    const [featureFlags, setFeatureFlags] = useState({
+        enable_doris_disaggregated: false,
+    });
 
     const fetchEdition = async () => {
         /**
-         * Fetch deployment edition ('community' | 'enterprise') from /feature-flags.
+         * Fetch deployment edition ('community' | 'enterprise') and feature flags from /feature-flags.
          */
         try {
             const baseUrl = apiClient.defaults.baseURL || '/api/v1';
@@ -28,6 +31,9 @@ export const AuthProvider = ({ children }) => {
                 if (data.edition) {
                     setEdition(data.edition);
                 }
+                setFeatureFlags({
+                    enable_doris_disaggregated: Boolean(data.enable_doris_disaggregated),
+                });
             }
         } catch (err) {
             console.error('Failed to fetch deployment edition:', err);
@@ -175,7 +181,7 @@ export const AuthProvider = ({ children }) => {
     };
 
     return (
-        <AuthContext.Provider value={{ user, loading, error, login, loginLocal, logout, handleCallback, completeOidcRegistration, checkAuth, acceptLicense, edition, fetchEdition, brandName, brandLogo, brandBgColor, fetchBrand }}>
+        <AuthContext.Provider value={{ user, loading, error, login, loginLocal, logout, handleCallback, completeOidcRegistration, checkAuth, acceptLicense, edition, featureFlags, fetchEdition, brandName, brandLogo, brandBgColor, fetchBrand }}>
             {children}
         </AuthContext.Provider>
     );

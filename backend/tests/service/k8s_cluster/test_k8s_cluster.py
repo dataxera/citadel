@@ -1100,8 +1100,11 @@ async def test_install_other_integrations_lock_images(test_stack):
     assert 'tag: "v1.99.0-test"' in nifikop_manifest
 
 
-def test_sync_core_integrations_initializes_sync_state(client: TestClient):
+def test_sync_core_integrations_initializes_sync_state(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
     """Triggering sync_core_integrations should persist initial sync_state in DB so progress survives refresh."""
+    monkeypatch.setattr(settings, "enable_doris_disaggregated", True)
     p1 = client.post(
         "/api/v1/k8s_clusters",
         json={
@@ -1144,8 +1147,11 @@ def test_sync_core_integrations_initializes_sync_state(client: TestClient):
 
 
 @pytest.mark.asyncio
-async def test_sync_core_integrations_orchestration_dispatches_tasks(client: TestClient):
+async def test_sync_core_integrations_orchestration_dispatches_tasks(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
     """_sync_core_integrations_task runs ArgoCD first then dispatches individual integration tasks."""
+    monkeypatch.setattr(settings, "enable_doris_disaggregated", True)
     from unittest.mock import AsyncMock
     from citadel.tasks.k8s_cluster_status import _sync_core_integrations_task
 
@@ -1238,8 +1244,11 @@ async def test_sync_core_integrations_argocd_failure_marks_error(client: TestCli
 
 
 @pytest.mark.asyncio
-async def test_sync_core_integration_task_updates_progress_and_completes(client: TestClient):
+async def test_sync_core_integration_task_updates_progress_and_completes(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
     """Each individual integration task updates sync_state and the final one marks sync completed."""
+    monkeypatch.setattr(settings, "enable_doris_disaggregated", True)
     from unittest.mock import AsyncMock
     from citadel.tasks.k8s_cluster_status import (
         _sync_core_integrations_task,
@@ -1572,8 +1581,11 @@ async def test_poll_k8s_cluster_no_drift_when_matching(client: TestClient, mock_
 
 
 @pytest.mark.asyncio
-async def test_sync_core_integrations_resume_skips_completed_tasks(client: TestClient):
+async def test_sync_core_integrations_resume_skips_completed_tasks(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
     """Recovery resumes interrupted sync by dispatching only incomplete, unlocked tasks."""
+    monkeypatch.setattr(settings, "enable_doris_disaggregated", True)
     from datetime import timedelta
     from sqlmodel import select
     from sqlmodel.ext.asyncio.session import AsyncSession
@@ -1676,8 +1688,11 @@ async def test_install_fdb_operator_requires_supporting_stack():
         await action_old.run()
 
 
-def test_install_fdb_operator_action_respects_stack_support(client: TestClient):
-    """Verify install_fdb_operator and sync_core_integrations respect stack cluster_integrations."""
+def test_install_fdb_operator_action_respects_stack_support(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    """Verify install_fdb_operator and sync_core_integrations respect stack cluster_integrations and feature flag."""
+    monkeypatch.setattr(settings, "enable_doris_disaggregated", True)
     # Create an older stack without fdb_operator
     old_stack = client.post(
         "/api/v1/stacks",
@@ -2105,8 +2120,11 @@ async def test_sync_core_integration_task_runs_when_not_installed(client: TestCl
 
 
 @pytest.mark.asyncio
-async def test_sync_core_integrations_resume_reconciles_all_done_state(client: TestClient):
+async def test_sync_core_integrations_resume_reconciles_all_done_state(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
     """If all tasks are done but top-level status remained in_progress, recovery finalizes it."""
+    monkeypatch.setattr(settings, "enable_doris_disaggregated", True)
     from sqlmodel import select
     from sqlmodel.ext.asyncio.session import AsyncSession
     from sqlalchemy.orm.attributes import flag_modified

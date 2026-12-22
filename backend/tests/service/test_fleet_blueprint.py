@@ -47,8 +47,16 @@ def _get_sync_engine():
     return create_engine(settings.db_uri)
 
 
-def test_list_blueprints(client: TestClient):
-    """GET /api/v1/fleet/_blueprints returns all starter blueprints with steps and presets."""
+def test_list_blueprints(client: TestClient, monkeypatch: pytest.MonkeyPatch):
+    """GET /api/v1/fleet/_blueprints hides decoupled blueprint by default and shows it when flags are enabled."""
+    # Disabled by default
+    resp_default = client.get("/api/v1/fleet/_blueprints")
+    assert resp_default.status_code == 200, resp_default.text
+    default_ids = {bp["id"] for bp in resp_default.json()["data"]}
+    assert "analytical-warehouse-decoupled" not in default_ids
+
+    # Enabled when feature flag is on
+    monkeypatch.setattr(settings, "enable_doris_disaggregated", True)
     resp = client.get("/api/v1/fleet/_blueprints")
     assert resp.status_code == 200, resp.text
     data = resp.json()["data"]
@@ -759,10 +767,27 @@ def _upgrade_cluster_to_stack_0_2_0(cluster_id: int) -> None:
         session.commit()
 
 
-def test_provision_blueprint_analytical_warehouse_decoupled_wires_fks_and_s3(
+def test_provision_blueprint_analytical_warehouse_decoupled_disabled_by_default(
     client: TestClient, test_project: dict
 ):
+    """Provisioning analytical-warehouse-decoupled is rejected (403) when feature flags are disabled."""
+    resp = client.post(
+        "/api/v1/fleet/_provision-blueprint",
+        json={
+            "blueprint_id": "analytical-warehouse-decoupled",
+            "project_id": test_project["id"],
+            "name_prefix": "dwdis",
+            "deploy_immediately": False,
+        },
+    )
+    assert resp.status_code == 403, resp.text
+
+
+def test_provision_blueprint_analytical_warehouse_decoupled_wires_fks_and_s3(
+    client: TestClient, test_project: dict, monkeypatch: pytest.MonkeyPatch
+):
     """Provisioning analytical-warehouse-decoupled creates FDB, decoupled Doris, PG, Superset with wired FKs."""
+    monkeypatch.setattr(settings, "enable_doris_disaggregated", True)
     _upgrade_cluster_to_stack_0_2_0(test_project["k8s_cluster_id"])
     s3_id = _create_s3_storage("test-decoupled-s3")
 
@@ -811,9 +836,10 @@ def test_provision_blueprint_analytical_warehouse_decoupled_wires_fks_and_s3(
 
 
 def test_provision_blueprint_analytical_warehouse_decoupled_requires_s3_and_location(
-    client: TestClient, test_project: dict
+    client: TestClient, test_project: dict, monkeypatch: pytest.MonkeyPatch
 ):
     """Decoupled analytical warehouse requires both s3_storage_id and valid s3_location."""
+    monkeypatch.setattr(settings, "enable_doris_disaggregated", True)
     _upgrade_cluster_to_stack_0_2_0(test_project["k8s_cluster_id"])
 
     resp_no_s3 = client.post(
@@ -855,9 +881,10 @@ def test_provision_blueprint_analytical_warehouse_decoupled_requires_s3_and_loca
 
 
 def test_provision_blueprint_analytical_warehouse_decoupled_rejects_old_stack(
-    client: TestClient, test_project: dict
+    client: TestClient, test_project: dict, monkeypatch: pytest.MonkeyPatch
 ):
     """Decoupled analytical warehouse rejects clusters running Citadel stack < 0.2.0."""
+    monkeypatch.setattr(settings, "enable_doris_disaggregated", True)
     s3_id = _create_s3_storage("test-decoupled-s3-oldstack")
     resp = client.post(
         "/api/v1/fleet/_provision-blueprint",

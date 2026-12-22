@@ -142,9 +142,24 @@ class BlueprintProvisionRequest(BaseModel):
         return cleaned
 
 
+def _is_blueprint_enabled(blueprint: BlueprintDefinition) -> bool:
+    """Return whether all services required by a blueprint are enabled by feature flags."""
+    for step in blueprint.steps:
+        if (
+            step.service_key in ("foundationdb", "doris_disaggregated")
+            and not settings.enable_doris_disaggregated
+        ):
+            return False
+    return True
+
+
 def list_blueprints() -> list[dict[str, Any]]:
-    """Return all starter blueprints from the catalog as serialized dictionaries."""
-    return [bp.model_dump() for bp in BLUEPRINT_CATALOG.values()]
+    """Return all enabled starter blueprints from the catalog as serialized dictionaries."""
+    return [
+        bp.model_dump()
+        for bp in BLUEPRINT_CATALOG.values()
+        if _is_blueprint_enabled(bp)
+    ]
 
 
 def _resolve_fk_wiring(
@@ -170,6 +185,11 @@ async def provision_blueprint(
     if not blueprint:
         raise HTTPException(
             status_code=404, detail=f"Blueprint '{payload.blueprint_id}' not found"
+        )
+    if not _is_blueprint_enabled(blueprint):
+        raise HTTPException(
+            status_code=403,
+            detail=f"Blueprint '{payload.blueprint_id}' is disabled by feature flags",
         )
 
     project = await session.get(Project, payload.project_id)

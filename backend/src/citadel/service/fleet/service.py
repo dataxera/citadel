@@ -862,6 +862,11 @@ async def collect_fleet_overview(
     services_offline = 0
 
     for entry in PLATFORM_REGISTRY:
+        if (
+            entry["key"] in ("foundationdb", "doris_disaggregated")
+            and not settings.enable_doris_disaggregated
+        ):
+            continue
         model_cls = entry["model"]
         state_cls = entry["state_model"]
 

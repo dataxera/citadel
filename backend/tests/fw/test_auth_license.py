@@ -41,16 +41,28 @@ def test_settings_edition_validation():
 
 
 def test_feature_flags_includes_edition(client: TestClient):
-    """Verify /feature-flags returns the configured edition."""
+    """Verify /feature-flags returns the configured edition and feature flags."""
     settings.edition = "enterprise"
     resp = client.get("/feature-flags")
     assert resp.status_code == 200
     assert resp.json()["edition"] == "enterprise"
+    assert resp.json()["enable_doris_disaggregated"] is False
 
     settings.edition = "community"
     resp = client.get("/feature-flags")
     assert resp.status_code == 200
     assert resp.json()["edition"] == "community"
+
+
+def test_feature_flags_doris_disaggregated(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    """Verify /feature-flags toggles enable_doris_disaggregated."""
+    monkeypatch.setattr(settings, "enable_doris_disaggregated", True)
+    resp = client.get("/feature-flags")
+    assert resp.status_code == 200
+    assert resp.json()["enable_doris_disaggregated"] is True
+    assert "enable_foundationdb" not in resp.json()
 
 
 def test_get_license_community_and_enterprise(client: TestClient):

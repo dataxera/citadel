@@ -40,9 +40,9 @@ const BASE_COMMAND_ITEMS = [
     { name: 'Projects', to: '/projects', category: 'Environment', icon: Briefcase, keywords: 'tenants namespaces' },
     { name: 'Database Sources', to: '/database-sources', category: 'Data Sources', icon: Database, keywords: 'connections' },
     { name: 'PostgreSQL', to: '/platform/pgsql', category: 'Infrastructure', icon: Database, keywords: 'pg cloudnativepg' },
-    { name: 'FoundationDB', to: '/platform/foundationdb', category: 'Infrastructure', icon: HardDrive, keywords: 'fdb kv metadata' },
+    { name: 'FoundationDB', to: '/platform/foundationdb', category: 'Infrastructure', icon: HardDrive, keywords: 'fdb kv metadata', featureFlag: 'enable_doris_disaggregated' },
     { name: 'Apache Doris', to: '/platform/doris', category: 'Infrastructure', icon: Database, keywords: 'olap warehouse' },
-    { name: 'Apache Doris (Disaggregated)', to: '/platform/doris-disaggregated', category: 'Infrastructure', icon: Database, keywords: 'olap warehouse decoupled fdb s3' },
+    { name: 'Apache Doris (Disaggregated)', to: '/platform/doris-disaggregated', category: 'Infrastructure', icon: Database, keywords: 'olap warehouse decoupled fdb s3', featureFlag: 'enable_doris_disaggregated' },
     { name: 'Hive Metastore', to: '/platform/hive-metastore', category: 'Infrastructure', icon: Boxes, keywords: 'hms catalog' },
     { name: 'Trino', to: '/platform/trino', category: 'Infrastructure', icon: Wind, keywords: 'sql query' },
     { name: 'Apache Kafka', to: '/platform/kafka', category: 'Infrastructure', icon: RefreshCcw, keywords: 'streaming' },
@@ -71,15 +71,18 @@ const SUPERADMIN_COMMAND_ITEMS = [
  */
 const CommandPalette = ({ isOpen, onClose, darkMode, projects = [], onSelectProject }) => {
     const navigate = useNavigate();
-    const { user } = useAuth();
+    const { user, featureFlags } = useAuth();
     const [query, setQuery] = useState('');
     const [activeIndex, setActiveIndex] = useState(0);
     const inputRef = useRef(null);
 
     const allItems = useMemo(() => {
+        const visibleBase = BASE_COMMAND_ITEMS.filter(
+            (item) => !item.featureFlag || Boolean(featureFlags?.[item.featureFlag])
+        );
         const nav = user?.is_superadmin
-            ? [...BASE_COMMAND_ITEMS, ...SUPERADMIN_COMMAND_ITEMS]
-            : BASE_COMMAND_ITEMS;
+            ? [...visibleBase, ...SUPERADMIN_COMMAND_ITEMS]
+            : visibleBase;
 
         const projectItems = projects.map((p) => ({
             name: `Switch Project: ${p.title || p.name}`,
@@ -100,7 +103,7 @@ const CommandPalette = ({ isOpen, onClose, darkMode, projects = [], onSelectProj
         }
 
         return [...nav, ...projectItems];
-    }, [user?.is_superadmin, projects, onSelectProject]);
+    }, [user?.is_superadmin, featureFlags, projects, onSelectProject]);
 
     const filtered = useMemo(() => {
         const q = query.trim().toLowerCase();

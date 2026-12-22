@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPLv3+
 
 from unittest.mock import AsyncMock, patch
+import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import Session, create_engine, select
 
@@ -17,8 +18,8 @@ def _get_sync_engine():
     return create_engine(settings.db_uri)
 
 
-def test_fleet_overview_empty(client: TestClient):
-    """Empty fleet returns healthy summary with zeroed counts and all 11 platform types."""
+def test_fleet_overview_empty(client: TestClient, monkeypatch: pytest.MonkeyPatch):
+    """Empty fleet returns healthy summary with feature-flagged platforms hidden by default."""
     resp = client.get("/api/v1/fleet/_overview")
     assert resp.status_code == 200, resp.text
     data = resp.json()["data"]
@@ -32,7 +33,15 @@ def test_fleet_overview_empty(client: TestClient):
     assert data["actions_required"] == []
     assert data["clusters"] == []
     assert data["alerts"] == []
-    assert len(data["platforms"]) == 11
+    assert len(data["platforms"]) == 9
+    platform_keys = {p["key"] for p in data["platforms"]}
+    assert "foundationdb" not in platform_keys
+    assert "doris_disaggregated" not in platform_keys
+
+    monkeypatch.setattr(settings, "enable_doris_disaggregated", True)
+    resp_enabled = client.get("/api/v1/fleet/_overview")
+    assert resp_enabled.status_code == 200, resp_enabled.text
+    assert len(resp_enabled.json()["data"]["platforms"]) == 11
 
 
 def test_fleet_overview_healthy_fleet(
@@ -130,8 +139,8 @@ def test_fleet_overview_healthy_fleet(
     assert cluster_card["pv_bound"] == 1
     assert cluster_card["storage_total_gib"] == 150.0
     assert cluster_card["storage_used_gib"] == 32.5
-    assert cluster_card["integrations_installed"] == 9
-    assert cluster_card["integrations_total"] == 9
+    assert cluster_card["integrations_installed"] == 8
+    assert cluster_card["integrations_total"] == 8
     assert cluster_card["projects_count"] == 1
     assert cluster_card["services_total"] == 1
     assert cluster_card["services_online"] == 1

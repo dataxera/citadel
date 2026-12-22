@@ -72,9 +72,9 @@ const DATA_SOURCE_ITEMS = [
 
 const INFRA_ITEMS = [
     { name: 'PostgreSQL', to: '/platform/pgsql', icon: Database },
-    { name: 'FoundationDB', to: '/platform/foundationdb', icon: HardDrive },
+    { name: 'FoundationDB', to: '/platform/foundationdb', icon: HardDrive, featureFlag: 'enable_doris_disaggregated' },
     { name: 'Apache Doris', to: '/platform/doris', icon: Database },
-    { name: 'Apache Doris (Disaggregated)', to: '/platform/doris-disaggregated', icon: Database },
+    { name: 'Apache Doris (Disaggregated)', to: '/platform/doris-disaggregated', icon: Database, featureFlag: 'enable_doris_disaggregated' },
     { name: 'Hive Metastore', to: '/platform/hive-metastore', icon: Boxes },
     { name: 'Trino', to: '/platform/trino', icon: Wind },
     { name: 'Apache Kafka', to: '/platform/kafka', icon: RefreshCcw },
@@ -85,7 +85,7 @@ const INFRA_ITEMS = [
 ];
 
 const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, isMobileOpen = false, onCloseMobile, onNavItemClick, platformAlerts = {} }) => {
-    const { user, brandName, brandLogo, brandBgColor, edition } = useAuth();
+    const { user, brandName, brandLogo, brandBgColor, edition, featureFlags } = useAuth();
     const location = useLocation();
     const sidebarBg = darkMode ? "bg-[#0c0e12]" : "bg-white";
     const borderCol = darkMode ? "border-slate-800" : "border-slate-200";
@@ -119,13 +119,17 @@ const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, isMobileOpen = false, o
         return user?.is_superadmin ? [...ADMIN_ITEMS, ...SUPERADMIN_ITEMS] : ADMIN_ITEMS;
     }, [user?.is_superadmin]);
 
+    const visibleInfraItems = useMemo(() => {
+        return INFRA_ITEMS.filter((item) => !item.featureFlag || Boolean(featureFlags?.[item.featureFlag]));
+    }, [featureFlags]);
+
     const sections = useMemo(() => ([
         { title: 'Environment', items: ENVIRONMENT_ITEMS },
         { title: 'Data Sources', items: DATA_SOURCE_ITEMS },
-        { title: 'Infrastructure', items: INFRA_ITEMS },
+        { title: 'Infrastructure', items: visibleInfraItems },
         { title: 'Integrations', items: INTEGRATION_ITEMS },
         { title: 'Administration', items: adminAndSuperadminItems },
-    ]), [adminAndSuperadminItems]);
+    ]), [adminAndSuperadminItems, visibleInfraItems]);
 
     const filterQuery = navFilter.trim().toLowerCase();
 

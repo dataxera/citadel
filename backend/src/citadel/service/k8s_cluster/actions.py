@@ -17,6 +17,7 @@ from packaging.version import InvalidVersion, Version
 
 from sqlmodel import select
 from sqlalchemy.orm.attributes import flag_modified
+from citadel.config import settings
 from citadel.fw.action import BaseAction
 from citadel.fw.argocd_drift import (
     extract_argo_app_sources,
@@ -47,28 +48,34 @@ STACK_REQUIRED_CLUSTER_INTEGRATIONS: frozenset[str] = frozenset({"fdb_operator"}
 
 
 def get_cluster_integrations_for_stack(stack: Any | None) -> list[tuple[str, str, str]]:
-    """Return the subset of CORE_INTEGRATIONS supported by the given Stack.
+    """Return the subset of CORE_INTEGRATIONS supported by the given Stack and feature flags.
 
     When ``stack`` is ``None``, returns all base integrations that do not require
     explicit stack support. When ``stack`` is provided, filters ``CORE_INTEGRATIONS``
     by ``stack.get_cluster_integrations(...)``, preserving canonical order.
+    Feature-flagged integrations (such as ``fdb_operator``) are excluded when disabled.
     """
     if stack is None:
-        return [
+        integrations = [
             item
             for item in CORE_INTEGRATIONS
             if item[0] not in STACK_REQUIRED_CLUSTER_INTEGRATIONS
         ]
-    known_keys = [key for key, _, _ in CORE_INTEGRATIONS]
-    supported_keys = stack.get_cluster_integrations(known_keys=known_keys)
-    if not supported_keys:
-        return [
-            item
-            for item in CORE_INTEGRATIONS
-            if item[0] not in STACK_REQUIRED_CLUSTER_INTEGRATIONS
-        ]
-    allowed = set(supported_keys)
-    return [item for item in CORE_INTEGRATIONS if item[0] in allowed]
+    else:
+        known_keys = [key for key, _, _ in CORE_INTEGRATIONS]
+        supported_keys = stack.get_cluster_integrations(known_keys=known_keys)
+        if not supported_keys:
+            integrations = [
+                item
+                for item in CORE_INTEGRATIONS
+                if item[0] not in STACK_REQUIRED_CLUSTER_INTEGRATIONS
+            ]
+        else:
+            allowed = set(supported_keys)
+            integrations = [item for item in CORE_INTEGRATIONS if item[0] in allowed]
+    if not settings.enable_doris_disaggregated:
+        integrations = [item for item in integrations if item[0] != "fdb_operator"]
+    return integrations
 
 # Operators that conflict if already installed outside Citadel's ArgoCD management.
 # kube_prometheus_stack is intentionally excluded because it skips install if Prometheus already exists.

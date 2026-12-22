@@ -230,6 +230,7 @@ async def feature_flags(session: AsyncSession):
         "enable_dex": settings.enable_dex,
         "has_users": has_users,
         "edition": edition,
+        "enable_doris_disaggregated": settings.enable_doris_disaggregated,
     }
 
 
