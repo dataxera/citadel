@@ -36,7 +36,7 @@ from citadel.tasks.resiliency import (
     release_task_lock,
     run_with_lock_heartbeat,
 )
-from citadel.tasks.tracker import sync_task_run
+from citadel.tasks.tracker import BackgroundTaskRun, sync_task_run
 
 logger = logging.getLogger(__name__)
 
@@ -545,17 +545,66 @@ async def _run_restore_workflow(platform_id: int) -> None:
             await done_session.commit()
 
 
+async def _mark_restore_workflow_error(platform_id: int, exc: Exception) -> None:
+    """Persist an error status when a Doris restore task fails outside step handlers."""
+    engine = get_engine()
+    error_msg = str(exc)[:500]
+    now_iso = _now_iso()
+    try:
+        async with AsyncSession(engine) as session:
+            state = await _load_state_for_update(session, platform_id)
+            if not state:
+                return
+            rs = deepcopy((state.extra_data or {}).get("restore_state") or {})
+            if not rs or rs.get("status") != "in_progress":
+                return
+            rs["status"] = "error"
+            rs["error"] = error_msg
+            rs["completed_at"] = now_iso
+            for step in rs.get("steps") or []:
+                if step.get("status") == "running":
+                    step["status"] = "failed"
+                    step["message"] = error_msg
+                    step["updated_at"] = now_iso
+            _persist_restore_state(state, rs)
+            await sync_task_run(
+                session,
+                rs.get("run_id"),
+                status="error",
+                steps=rs.get("steps"),
+                context=rs.get("context"),
+                error=error_msg,
+                completed_at=now_iso,
+            )
+            await session.commit()
+    except Exception:
+        logger.exception(
+            "Failed to persist terminal error state for Doris restore platform %s",
+            platform_id,
+        )
+
+
 async def _execute_doris_restore_async(platform_id: int) -> None:
     """Acquire Redis lock with heartbeat and execute the Doris restore workflow."""
     key = _lock_key(platform_id)
-    token = await acquire_task_lock(key)
-    if not token:
+    acquired = await acquire_task_lock(key)
+    if not acquired:
         logger.info("Skipping Doris restore for platform %s; lock '%s' already held", platform_id, key)
         return
     try:
-        await run_with_lock_heartbeat(key, token, _run_restore_workflow(platform_id))
+        await run_with_lock_heartbeat(
+            key, lambda: _run_restore_workflow(platform_id)
+        )
+    except Exception as exc:
+        logger.exception(
+            "Unhandled error executing Doris restore workflow for platform %s: %s",
+            platform_id,
+            exc,
+        )
+        await _mark_restore_workflow_error(platform_id, exc)
+        raise
     finally:
-        await release_task_lock(key, token)
+        await release_task_lock(key)
 
 
 @app.task(acks_late=True, reject_on_worker_lost=True)
@@ -574,6 +623,7 @@ async def _recover_stuck_doris_restore_tasks(stale_seconds: int = 60) -> int:
         stmt = select(DorisPlatformState).with_for_update()
         states = (await session.exec(stmt)).all()
         to_dispatch: list[int] = []
+        active_run_ids: set[int] = set()
 
         for state in states:
             extra = state.extra_data if isinstance(state.extra_data, dict) else {}
@@ -599,6 +649,9 @@ async def _recover_stuck_doris_restore_tasks(stale_seconds: int = 60) -> int:
                 )
                 continue
 
+            if rs.get("run_id"):
+                active_run_ids.add(int(rs["run_id"]))
+
             if await is_task_locked(_lock_key(state.platform_id)):
                 continue
 
@@ -623,6 +676,24 @@ async def _recover_stuck_doris_restore_tasks(stale_seconds: int = 60) -> int:
             first_step["updated_at"] = _now_iso()
             _persist_restore_state(state, rs)
             to_dispatch.append(state.platform_id)
+
+        orphan_stmt = select(BackgroundTaskRun).where(
+            BackgroundTaskRun.task_type == "doris_restore",
+            BackgroundTaskRun.status == "in_progress",
+        )
+        for run in (await session.exec(orphan_stmt)).all():
+            if run.id in active_run_ids:
+                continue
+            now_iso = _now_iso()
+            await sync_task_run(
+                session,
+                run.id,
+                status="error",
+                steps=run.steps,
+                context=run.context,
+                error="Workflow state is no longer active or target cluster was removed.",
+                completed_at=now_iso,
+            )
 
         await session.commit()
 

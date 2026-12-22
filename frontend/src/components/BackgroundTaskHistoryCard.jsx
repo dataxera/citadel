@@ -170,7 +170,11 @@ const BackgroundTaskHistoryCard = ({
                                         subtitle={run.error || (run.completed_at ? `Completed ${formatDateTime(run.completed_at)}` : `Started ${formatDateTime(run.started_at)}`)}
                                         steps={run.steps || []}
                                         stepIdPrefix={`bg-run-${run.id}-step`}
-                                        onResume={isActiveRun && isLatestRun ? onResume : undefined}
+                                        onResume={
+                                            isActiveRun && isLatestRun && onResume
+                                                ? () => onResume(run)
+                                                : undefined
+                                        }
                                         resuming={resuming}
                                         allowResumeInProgress={allowResumeInProgress}
                                     />

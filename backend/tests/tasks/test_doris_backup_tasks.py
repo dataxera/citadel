@@ -22,6 +22,7 @@ from citadel.tasks.doris_backup_tasks import (
     _step_restore_databases,
     _step_verify_and_cleanup,
 )
+from citadel.tasks.tracker import BackgroundTaskRun
 
 
 def _mock_session_context(session):
@@ -137,7 +138,9 @@ async def test_doris_restore_recovery_respects_active_lock_and_reconciles():
     session = MagicMock()
     exec_res = MagicMock()
     exec_res.all.return_value = [locked_state, done_state, stale_state]
-    session.exec = AsyncMock(return_value=exec_res)
+    orphan_res = MagicMock()
+    orphan_res.all.return_value = []
+    session.exec = AsyncMock(side_effect=[exec_res, orphan_res])
     session.commit = AsyncMock()
 
     async def _is_locked(key: str) -> bool:
@@ -164,11 +167,92 @@ async def test_doris_restore_recovery_respects_active_lock_and_reconciles():
 async def test_doris_restore_idempotent_duplicate_delivery():
     """Duplicate Celery delivery exits immediately when the Redis lock is already held."""
     with (
-        patch("citadel.tasks.doris_backup_tasks.acquire_task_lock", new=AsyncMock(return_value=None)),
+        patch("citadel.tasks.doris_backup_tasks.acquire_task_lock", new=AsyncMock(return_value=False)),
         patch("citadel.tasks.doris_backup_tasks._run_restore_workflow", new=AsyncMock()) as mock_run,
     ):
         await _execute_doris_restore_async(12)
     mock_run.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_doris_restore_executes_with_lock_heartbeat_and_releases():
+    """Acquired lock runs workflow under heartbeat renewal and releases lock afterward."""
+    mock_run = AsyncMock()
+    mock_release = AsyncMock()
+    with (
+        patch("citadel.tasks.doris_backup_tasks.acquire_task_lock", new=AsyncMock(return_value=True)) as mock_acquire,
+        patch("citadel.tasks.doris_backup_tasks.release_task_lock", mock_release),
+        patch("citadel.tasks.doris_backup_tasks._run_restore_workflow", mock_run),
+    ):
+        await _execute_doris_restore_async(12)
+
+    mock_acquire.assert_awaited_once_with("doris_restore:12")
+    mock_run.assert_awaited_once_with(12)
+    mock_release.assert_awaited_once_with("doris_restore:12")
+
+
+@pytest.mark.asyncio
+async def test_doris_restore_releases_lock_when_workflow_raises():
+    """Lock is still released and workflow marked error if an unexpected exception occurs."""
+    mock_run = AsyncMock(side_effect=RuntimeError("boom"))
+    mock_release = AsyncMock()
+    mock_mark_err = AsyncMock()
+    with (
+        patch("citadel.tasks.doris_backup_tasks.acquire_task_lock", new=AsyncMock(return_value=True)),
+        patch("citadel.tasks.doris_backup_tasks.release_task_lock", mock_release),
+        patch("citadel.tasks.doris_backup_tasks._run_restore_workflow", mock_run),
+        patch("citadel.tasks.doris_backup_tasks._mark_restore_workflow_error", mock_mark_err),
+    ):
+        with pytest.raises(RuntimeError, match="boom"):
+            await _execute_doris_restore_async(12)
+
+    mock_mark_err.assert_awaited_once()
+    assert mock_mark_err.await_args.args[0] == 12
+    assert isinstance(mock_mark_err.await_args.args[1], RuntimeError)
+    mock_release.assert_awaited_once_with("doris_restore:12")
+
+
+@pytest.mark.asyncio
+async def test_doris_restore_recovery_reconciles_orphaned_task_runs():
+    """Orphaned in_progress BackgroundTaskRun rows are marked error when owning state is missing."""
+    orphan_run = BackgroundTaskRun(
+        id=99,
+        task_type="doris_restore",
+        resource_type="doris",
+        resource_id=999,
+        related_resource_type="doris",
+        related_resource_id=1,
+        resource_name="deleted-target",
+        operation="restore:new_cluster",
+        status="in_progress",
+        steps=[],
+        context={},
+    )
+
+    state_res = MagicMock()
+    state_res.all.return_value = []
+    orphan_res = MagicMock()
+    orphan_res.all.return_value = [orphan_run]
+
+    session = MagicMock()
+    session.exec = AsyncMock(side_effect=[state_res, orphan_res])
+    session.commit = AsyncMock()
+
+    mock_sync = AsyncMock()
+    with (
+        patch("citadel.tasks.doris_backup_tasks.get_engine", return_value=MagicMock()),
+        patch(
+            "citadel.tasks.doris_backup_tasks.AsyncSession",
+            side_effect=lambda *args, **kwargs: _mock_session_context(session),
+        ),
+        patch("citadel.tasks.doris_backup_tasks.sync_task_run", mock_sync),
+    ):
+        dispatched = await _recover_stuck_doris_restore_tasks(stale_seconds=60)
+
+    assert dispatched == 0
+    mock_sync.assert_awaited_once()
+    assert mock_sync.await_args.args[1] == 99
+    assert mock_sync.await_args.kwargs["status"] == "error"
 
 
 @pytest.mark.asyncio

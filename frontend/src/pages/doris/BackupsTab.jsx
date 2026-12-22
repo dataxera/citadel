@@ -24,9 +24,10 @@ import {
     XCircle,
 } from 'lucide-react';
 import Modal from '../../components/Modal';
+import MultiStepTaskWidget from '../../components/MultiStepTaskWidget';
+import BackgroundTaskHistoryCard from '../../components/BackgroundTaskHistoryCard';
 import { useNotification } from '../../providers/NotificationProvider';
 import { useVisibilityPolling } from '../../hooks/useStatePolling';
-import apiClient from '../../services/api';
 import { cn } from '../../utils/cn';
 
 const STATUS_STYLES = {
@@ -115,7 +116,6 @@ const BackupsTab = ({
         cronjob: null,
         restore_state: null,
     });
-    const [restoreHistory, setRestoreHistory] = useState([]);
     const [loading, setLoading] = useState(false);
 
     const [triggerModalOpen, setTriggerModalOpen] = useState(false);
@@ -166,21 +166,8 @@ const BackupsTab = ({
         if (!platformId) return;
         setLoading(true);
         try {
-            const [data, runsRes] = await Promise.all([
-                listBackups(platformId),
-                apiClient
-                    .get('/background-task-runs', {
-                        params: {
-                            task_type: 'doris_restore',
-                            resource_type: 'doris',
-                            resource_id: platformId,
-                            limit: 10,
-                        },
-                    })
-                    .catch(() => ({ data: { data: [] } })),
-            ]);
+            const data = await listBackups(platformId);
             setBackupData(data || { enabled: false, configured: false, snapshots: [], jobs: [] });
-            setRestoreHistory(runsRes?.data?.data || []);
         } catch (err) {
             showError(`Failed to load backups: ${err.response?.data?.detail || err.message}`);
         } finally {
@@ -384,10 +371,11 @@ const BackupsTab = ({
         }
     };
 
-    const handleResumeRestore = async () => {
+    const handleResumeRestore = async (run) => {
+        const targetId = run?.resource_id || platformId;
         setIsResuming(true);
         try {
-            await resumeRestoreWorkflow(platformId);
+            await resumeRestoreWorkflow(targetId);
             showSuccess('Restore workflow resumed');
             await fetchBackups();
             if (onRefreshState) await onRefreshState();
@@ -415,29 +403,111 @@ const BackupsTab = ({
         (d) => d.status === 'finished'
     );
 
+    const renderRestoreProgressAndHistory = () => {
+        const showActiveWidget = Boolean(activeRestoreState);
+        const backupId = activeRestoreState?.context?.backup_id;
+        const targetMode = activeRestoreState?.target_mode || activeRestoreState?.context?.target_mode;
+        const activeTitle =
+            activeRestoreState?.status === 'in_progress'
+                ? `Restoring Snapshot${backupId ? `: ${backupId}` : ''}`
+                : activeRestoreState?.status === 'completed'
+                    ? `Restore Completed${backupId ? `: ${backupId}` : ''}`
+                    : `Restore Failed${backupId ? `: ${backupId}` : ''}`;
+        const activeSubtitle =
+            activeRestoreState?.error ||
+            (targetMode ? `Target mode: ${targetMode.replaceAll('_', ' ')}` : undefined);
+
+        return (
+            <div id="doris-restore-progress-section" className="space-y-4">
+                {showActiveWidget && (
+                    <MultiStepTaskWidget
+                        id="doris-restore-progress"
+                        toggleId="doris-restore-accordion-toggle"
+                        resumeId="doris-restore-resume-btn"
+                        status={activeRestoreState.status}
+                        title={activeTitle}
+                        subtitle={activeSubtitle}
+                        steps={activeRestoreState.steps || []}
+                        stepIdPrefix="doris-restore-step"
+                        onResume={
+                            ['in_progress', 'error'].includes(activeRestoreState.status)
+                                ? handleResumeRestore
+                                : undefined
+                        }
+                        resuming={isResuming}
+                        allowResumeInProgress={true}
+                    />
+                )}
+                <BackgroundTaskHistoryCard
+                    id="doris-restore-history-card"
+                    taskType="doris_restore"
+                    resourceType="doris"
+                    resourceId={platformId}
+                    title="Restore Run History"
+                    subtitle="Historical snapshot restore executions and step-by-step state"
+                    emptyText="No restore runs recorded for this cluster yet."
+                    refreshKey={activeRestoreState?.updated_at || activeRestoreState?.status}
+                    onResume={handleResumeRestore}
+                    resuming={isResuming}
+                    allowResumeInProgress={true}
+                    renderRunDetails={(run) => {
+                        const ctx = run.context || {};
+                        if (!ctx.backup_id && !ctx.source_name && !ctx.target_name) return null;
+                        return (
+                            <div
+                                id={`doris-restore-run-details-${run.id}`}
+                                className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/60 px-3 py-2 text-xs text-slate-600 dark:text-slate-300"
+                            >
+                                {ctx.backup_id && (
+                                    <span>
+                                        Snapshot: <code className="font-mono font-semibold">{ctx.backup_id}</code>
+                                    </span>
+                                )}
+                                {ctx.target_mode && (
+                                    <span>Mode: {String(ctx.target_mode).replaceAll('_', ' ')}</span>
+                                )}
+                                {(ctx.source_name || ctx.target_name) && (
+                                    <span>
+                                        <span className="font-medium">{ctx.source_name || '—'}</span>
+                                        {' → '}
+                                        <span className="font-medium">{ctx.target_name || '—'}</span>
+                                    </span>
+                                )}
+                            </div>
+                        );
+                    }}
+                />
+            </div>
+        );
+    };
+
     if (!hasBackupConfig) {
         return (
-            <div id="doris-backups-unconfigured" className={cardClass}>
-                <div className="flex flex-col items-start gap-3">
-                    <div className="flex items-center gap-2 text-base font-semibold">
-                        <Archive size={18} className="text-cyan-500" />
-                        Native SQL Backups Not Configured
+            <div className="space-y-6">
+                <div id="doris-backups-unconfigured" className={cardClass}>
+                    <div className="flex flex-col items-start gap-3">
+                        <div className="flex items-center gap-2 text-base font-semibold">
+                            <Archive size={18} className="text-cyan-500" />
+                            Native SQL Backups Not Configured
+                        </div>
+                        <p className="text-sm text-slate-500 dark:text-slate-400">
+                            Configure an S3 storage connection and backup destination in the Configuration tab to enable scheduled or on-demand native Doris <code className="font-mono">BACKUP SNAPSHOT</code> backups and restores.
+                        </p>
+                        {onOpenConfigure && (
+                            <button
+                                id="doris-backups-configure-btn"
+                                type="button"
+                                onClick={onOpenConfigure}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold"
+                            >
+                                <Settings size={14} />
+                                Open Configuration
+                            </button>
+                        )}
                     </div>
-                    <p className="text-sm text-slate-500 dark:text-slate-400">
-                        Configure an S3 storage connection and backup destination in the Configuration tab to enable scheduled or on-demand native Doris <code className="font-mono">BACKUP SNAPSHOT</code> backups and restores.
-                    </p>
-                    {onOpenConfigure && (
-                        <button
-                            id="doris-backups-configure-btn"
-                            type="button"
-                            onClick={onOpenConfigure}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold"
-                        >
-                            <Settings size={14} />
-                            Open Configuration
-                        </button>
-                    )}
                 </div>
+                {(activeRestoreState || selectedPlatform?.restored_from_id) &&
+                    renderRestoreProgressAndHistory()}
             </div>
         );
     }
@@ -552,80 +622,7 @@ const BackupsTab = ({
                 </div>
             </div>
 
-            {(activeRestoreState || restoreHistory.length > 0) && (
-                <div id="doris-restore-history-panel" className={cardClass}>
-                    <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                        <h4 className="text-sm font-semibold flex items-center gap-2">
-                            <RotateCcw size={16} className="text-cyan-500" />
-                            Restore Progress &amp; History
-                        </h4>
-                        {activeRestoreState &&
-                            ['in_progress', 'error'].includes(activeRestoreState.status) && (
-                                <button
-                                    id="doris-restore-resume-btn"
-                                    type="button"
-                                    onClick={handleResumeRestore}
-                                    disabled={isResuming}
-                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white text-xs font-semibold"
-                                >
-                                    <RotateCcw size={13} />
-                                    {isResuming ? 'Resuming...' : 'Resume Restore'}
-                                </button>
-                            )}
-                    </div>
-                    {activeRestoreState && (
-                        <div className="space-y-2 mb-4 p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50">
-                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                                <span className="font-semibold">
-                                    Active Restore: <code className="font-mono">{activeRestoreState.context?.backup_id}</code> ({activeRestoreState.target_mode})
-                                </span>
-                                <StatusPill status={activeRestoreState.status} />
-                            </div>
-                            <ul className="space-y-1.5 text-xs">
-                                {(activeRestoreState.steps || []).map((step) => (
-                                    <li key={step.key} className="flex items-start justify-between gap-2">
-                                        <div>
-                                            <div className="font-medium">{step.label}</div>
-                                            {step.message && (
-                                                <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                                                    {step.message}
-                                                </div>
-                                            )}
-                                        </div>
-                                        <StatusPill status={step.status} />
-                                    </li>
-                                ))}
-                            </ul>
-                        </div>
-                    )}
-                    {restoreHistory.length > 0 && (
-                        <div className="overflow-x-auto">
-                            <table className="w-full text-xs text-left">
-                                <thead className="text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
-                                    <tr>
-                                        <th className="py-2 pr-3">Snapshot</th>
-                                        <th className="py-2 pr-3">Mode</th>
-                                        <th className="py-2 pr-3">Status</th>
-                                        <th className="py-2 pr-3">Started</th>
-                                        <th className="py-2">Duration</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800/70">
-                                    {restoreHistory.map((run) => (
-                                        <tr key={run.id}>
-                                            <td className="py-2 pr-3 font-mono">{run.context?.backup_id || '—'}</td>
-                                            <td className="py-2 pr-3">{run.context?.target_mode || run.operation}</td>
-                                            <td className="py-2 pr-3"><StatusPill status={run.status} /></td>
-                                            <td className="py-2 pr-3">{formatDateTime(run.started_at)}</td>
-                                            <td className="py-2">{formatDuration(run.started_at, run.completed_at)}</td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
-                    )}
-                </div>
-            )}
+            {renderRestoreProgressAndHistory()}
 
             <div className={cardClass}>
                 <h4 className="text-sm font-semibold mb-3">S3 Snapshots</h4>

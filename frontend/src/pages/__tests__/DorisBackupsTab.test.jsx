@@ -7,6 +7,7 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import apiClient from '../../services/api';
 import BackupsTab from '../doris/BackupsTab';
 
 const mockShowSuccess = vi.fn();
@@ -332,6 +333,111 @@ describe('Doris BackupsTab', () => {
                 screen.getByText(/CREATE REPOSITORY failed with UnsupportedOperationException/)
             ).toBeInTheDocument();
             expect(screen.getByText(/Traceback\.\.\./)).toBeInTheDocument();
+        });
+    });
+
+    it('renders MultiStepTaskWidget and BackgroundTaskHistoryCard for active restore even without backup config', async () => {
+        const doris = makeDorisHook({
+            listBackups: vi.fn().mockResolvedValue({
+                enabled: false,
+                configured: false,
+                snapshots: [],
+                jobs: [],
+                cronjob: null,
+                restore_state: null,
+            }),
+        });
+        const activeRestore = {
+            status: 'in_progress',
+            target_mode: 'new_cluster',
+            updated_at: '2026-12-22T12:00:00Z',
+            context: {
+                backup_id: 'bkp-20261221-020000',
+                source_name: 'doris-src',
+                target_name: 'doris-rst',
+            },
+            steps: [
+                { key: 'deploy_and_wait_target', label: 'Deploy target', status: 'completed', message: 'Ready' },
+                { key: 'restore_databases', label: 'Restore databases', status: 'running', message: 'Restoring sales' },
+            ],
+        };
+        render(
+            <MemoryRouter>
+                <BackupsTab
+                    platformId={3}
+                    selectedPlatform={{ id: 3, name: 'doris-rst', restored_from_id: 1 }}
+                    platformState={{ active: true, status: 'online', extra_data: { restore_state: activeRestore } }}
+                    isActive={true}
+                    doris={doris}
+                />
+            </MemoryRouter>
+        );
+
+        await waitFor(() => {
+            expect(screen.getByText('Restoring Snapshot: bkp-20261221-020000')).toBeInTheDocument();
+            expect(screen.getByText('Restore Run History')).toBeInTheDocument();
+        });
+        expect(document.getElementById('doris-restore-progress')).toBeInTheDocument();
+        expect(document.getElementById('doris-restore-history-card')).toBeInTheDocument();
+        expect(document.getElementById('doris-restore-resume-btn')).toBeInTheDocument();
+
+        fireEvent.click(document.getElementById('doris-restore-resume-btn'));
+        await waitFor(() => {
+            expect(doris.resumeRestoreWorkflow).toHaveBeenCalledWith(3);
+        });
+    });
+
+    it('resumes the target cluster resource_id when clicking Resume on a cross-cluster run from the source cluster', async () => {
+        apiClient.get.mockResolvedValueOnce({
+            data: {
+                data: [
+                    {
+                        id: 24,
+                        task_type: 'doris_restore',
+                        resource_type: 'doris',
+                        resource_id: 99,
+                        related_resource_type: 'doris',
+                        related_resource_id: 1,
+                        resource_name: 'doris-rst-123',
+                        operation: 'restore:new_cluster',
+                        status: 'in_progress',
+                        started_at: '2026-12-22T14:40:46Z',
+                        steps: [
+                            { key: 'deploy_and_wait_target', label: 'Deploy target', status: 'pending' },
+                        ],
+                        context: {
+                            backup_id: 'manual-20261222-141425',
+                            target_mode: 'new_cluster',
+                            source_name: 'doris-edmbv07x',
+                            target_name: 'doris-rst-123',
+                        },
+                    },
+                ],
+            },
+        });
+        const doris = makeDorisHook();
+        render(
+            <MemoryRouter>
+                <BackupsTab
+                    platformId={1}
+                    selectedPlatform={{
+                        id: 1,
+                        name: 'doris-edmbv07x',
+                        s3_storage_id: 10,
+                        backup_destination: 's3://bucket/doris',
+                    }}
+                    isActive={true}
+                    doris={doris}
+                />
+            </MemoryRouter>
+        );
+
+        await waitFor(() => {
+            expect(screen.getByText('Run #24 Steps')).toBeInTheDocument();
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
+        await waitFor(() => {
+            expect(doris.resumeRestoreWorkflow).toHaveBeenCalledWith(99);
         });
     });
 });

@@ -96,11 +96,12 @@ const DisasterRecoveryTab = ({
     const [error, setError] = useState(null);
     const [resuming, setResuming] = useState(false);
 
-    const handleResumeDr = async () => {
-        if (!platformId || !resumeDrWorkflow) return;
+    const handleResumeDr = async (run) => {
+        const targetId = run?.resource_id || platformId;
+        if (!targetId || !resumeDrWorkflow) return;
         setResuming(true);
         try {
-            await resumeDrWorkflow(platformId);
+            await resumeDrWorkflow(targetId);
             showSuccess('DR failover workflow resumed');
             if (onRefreshState) await onRefreshState();
         } catch (err) {
