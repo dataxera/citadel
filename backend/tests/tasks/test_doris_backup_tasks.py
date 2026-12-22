@@ -77,9 +77,8 @@ def _make_state_and_model(target_mode: str = "same_cluster"):
 @pytest.mark.asyncio
 async def test_doris_restore_partial_progress_resumes_incomplete_steps():
     """Completed steps are skipped; only pending/running steps execute."""
-    model, state, rs = _make_state_and_model("new_cluster")
+    model, state, rs = _make_state_and_model("existing_cluster")
     rs["steps"][0]["status"] = "completed"
-    rs["steps"][1]["status"] = "completed"
     state.extra_data["restore_state"] = rs
 
     session = MagicMock()
@@ -89,7 +88,6 @@ async def test_doris_restore_partial_progress_resumes_incomplete_steps():
     session.exec = AsyncMock(return_value=exec_res)
     session.commit = AsyncMock()
 
-    step_deploy = AsyncMock()
     step_repo = AsyncMock()
     step_restore = AsyncMock()
     step_verify = AsyncMock()
@@ -101,14 +99,12 @@ async def test_doris_restore_partial_progress_resumes_incomplete_steps():
             side_effect=lambda *args, **kwargs: _mock_session_context(session),
         ),
         patch("citadel.tasks.doris_backup_tasks.sync_task_run", new=AsyncMock()),
-        patch("citadel.tasks.doris_backup_tasks._step_deploy_and_wait_target", step_deploy),
         patch("citadel.tasks.doris_backup_tasks._step_configure_repository", step_repo),
         patch("citadel.tasks.doris_backup_tasks._step_restore_databases", step_restore),
         patch("citadel.tasks.doris_backup_tasks._step_verify_and_cleanup", step_verify),
     ):
         await _run_restore_workflow(12)
 
-    step_deploy.assert_not_awaited()
     step_repo.assert_not_awaited()
     step_restore.assert_awaited_once()
     step_verify.assert_awaited_once()
@@ -223,7 +219,7 @@ async def test_doris_restore_recovery_reconciles_orphaned_task_runs():
         related_resource_type="doris",
         related_resource_id=1,
         resource_name="deleted-target",
-        operation="restore:new_cluster",
+        operation="restore:existing_cluster",
         status="in_progress",
         steps=[],
         context={},

@@ -4,7 +4,6 @@ SPDX-License-Identifier: AGPLv3+
 */
 
 import React, { useState, useCallback, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
 import {
     Archive,
     CalendarClock,
@@ -88,12 +87,10 @@ const BackupsTab = ({
     platformState,
     isActive,
     doris,
-    projects = [],
     s3Storages = [],
     onOpenConfigure,
     onRefreshState,
 }) => {
-    const navigate = useNavigate();
     const { showSuccess, showError } = useNotification();
     const {
         platforms = [],
@@ -140,19 +137,11 @@ const BackupsTab = ({
     const [restoreForm, setRestoreForm] = useState({
         target_mode: 'same_cluster',
         target_doris_id: '',
-        target_name: '',
-        target_title: '',
-        target_project_id: '',
-        fe_replicas: 1,
-        be_replicas: 1,
-        fe_storage_size: '10Gi',
-        be_storage_size: '50Gi',
         replication_num: '',
         databases: [],
         use_override_s3: false,
         override_s3_storage_id: '',
         override_backup_destination: '',
-        deploy: true,
     });
     const [showOverrideS3, setShowOverrideS3] = useState(false);
     const [isRestoring, setIsRestoring] = useState(false);
@@ -288,33 +277,16 @@ const BackupsTab = ({
         const otherClusters = platforms.filter(
             (p) => String(p.id) !== String(platformId)
         );
-        const suffix = (snapshot.backup_id || 'rst')
-            .toLowerCase()
-            .replace(/[^a-z0-9]/g, '')
-            .slice(-6) || 'rst';
-        const maxPrefixLen = 32 - suffix.length - 5;
-        const prefix = (selectedPlatform?.name || 'doris')
-            .slice(0, Math.max(1, maxPrefixLen))
-            .replace(/-+$/, '');
-
         setRestoreTarget(snapshot);
         setShowOverrideS3(false);
         setRestoreForm({
             target_mode: 'same_cluster',
             target_doris_id: otherClusters.length > 0 ? String(otherClusters[0].id) : '',
-            target_name: `${prefix}-rst-${suffix}`.slice(0, 32).replace(/-+$/, ''),
-            target_title: `${selectedPlatform?.title || selectedPlatform?.name || 'Doris'} (Restored)`,
-            target_project_id: selectedPlatform?.project_id ? String(selectedPlatform.project_id) : '',
-            fe_replicas: selectedPlatform?.fe_replicas || 1,
-            be_replicas: selectedPlatform?.be_replicas || 1,
-            fe_storage_size: selectedPlatform?.fe_storage_size || '10Gi',
-            be_storage_size: selectedPlatform?.be_storage_size || '50Gi',
             replication_num: '',
             databases: finishedDbs,
             use_override_s3: false,
             override_s3_storage_id: s3Storages.length > 0 ? String(s3Storages[0].id) : '',
             override_backup_destination: selectedPlatform?.backup_destination || '',
-            deploy: true,
         });
     };
 
@@ -330,20 +302,9 @@ const BackupsTab = ({
                 replication_num: restoreForm.replication_num
                     ? Number(restoreForm.replication_num)
                     : undefined,
-                deploy: Boolean(restoreForm.deploy),
             };
             if (restoreForm.target_mode === 'existing_cluster') {
                 payload.target_doris_id = Number(restoreForm.target_doris_id);
-            } else if (restoreForm.target_mode === 'new_cluster') {
-                payload.target_name = restoreForm.target_name.trim();
-                payload.target_title = restoreForm.target_title.trim() || undefined;
-                payload.target_project_id = restoreForm.target_project_id
-                    ? Number(restoreForm.target_project_id)
-                    : undefined;
-                payload.fe_replicas = Number(restoreForm.fe_replicas) || 1;
-                payload.be_replicas = Number(restoreForm.be_replicas) || 1;
-                payload.fe_storage_size = restoreForm.fe_storage_size.trim() || '10Gi';
-                payload.be_storage_size = restoreForm.be_storage_size.trim() || '50Gi';
             }
             if (restoreForm.use_override_s3) {
                 payload.override_s3_storage_id = restoreForm.override_s3_storage_id
@@ -352,18 +313,13 @@ const BackupsTab = ({
                 payload.override_backup_destination =
                     restoreForm.override_backup_destination.trim() || undefined;
             }
-            const res = await restoreFromBackup(platformId, payload);
+            await restoreFromBackup(platformId, payload);
             showSuccess(
-                restoreForm.target_mode === 'new_cluster'
-                    ? `Restore initiated into new cluster "${res?.target?.name || payload.target_name}"`
-                    : `Restore workflow started for snapshot "${restoreTarget.backup_id}"`
+                `Restore workflow started for snapshot "${restoreTarget.backup_id}"`
             );
             setRestoreTarget(null);
             await fetchBackups();
             if (onRefreshState) await onRefreshState();
-            if (restoreForm.target_mode === 'new_cluster' && res?.target?.id) {
-                navigate(`/platform/doris/${res.target.id}`);
-            }
         } catch (err) {
             showError(`Failed to start restore: ${err.response?.data?.detail || err.message}`);
         } finally {
@@ -1015,11 +971,10 @@ const BackupsTab = ({
                 <form id="doris-restore-backup-form" onSubmit={handleRestoreSubmit} className="space-y-4 text-xs">
                     <div>
                         <div className="font-medium mb-1.5">Restore Target</div>
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                             {[
                                 { id: 'same_cluster', label: 'Same Cluster' },
                                 { id: 'existing_cluster', label: 'Existing Cluster' },
-                                { id: 'new_cluster', label: 'New Cluster' },
                             ].map((opt) => (
                                 <label
                                     key={opt.id}
@@ -1069,121 +1024,6 @@ const BackupsTab = ({
                                     ))
                                 )}
                             </select>
-                        </div>
-                    )}
-
-                    {restoreForm.target_mode === 'new_cluster' && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <div>
-                                <label htmlFor="doris-restore-new-name" className="block font-medium mb-1">
-                                    New Cluster Name
-                                </label>
-                                <input
-                                    id="doris-restore-new-name"
-                                    type="text"
-                                    required
-                                    maxLength={32}
-                                    value={restoreForm.target_name}
-                                    onChange={(e) =>
-                                        setRestoreForm((prev) => ({ ...prev, target_name: e.target.value }))
-                                    }
-                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
-                                />
-                            </div>
-                            <div>
-                                <label htmlFor="doris-restore-new-title" className="block font-medium mb-1">
-                                    Title
-                                </label>
-                                <input
-                                    id="doris-restore-new-title"
-                                    type="text"
-                                    value={restoreForm.target_title}
-                                    onChange={(e) =>
-                                        setRestoreForm((prev) => ({ ...prev, target_title: e.target.value }))
-                                    }
-                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
-                                />
-                            </div>
-                            <div>
-                                <label htmlFor="doris-restore-new-project" className="block font-medium mb-1">
-                                    Target Project
-                                </label>
-                                <select
-                                    id="doris-restore-new-project"
-                                    value={restoreForm.target_project_id}
-                                    onChange={(e) =>
-                                        setRestoreForm((prev) => ({ ...prev, target_project_id: e.target.value }))
-                                    }
-                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
-                                >
-                                    {projects.map((p) => (
-                                        <option key={p.id} value={p.id}>
-                                            {p.title || p.name}
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
-                            <div className="grid grid-cols-2 gap-2">
-                                <div>
-                                    <label htmlFor="doris-restore-fe-replicas" className="block font-medium mb-1">
-                                        FE Replicas
-                                    </label>
-                                    <input
-                                        id="doris-restore-fe-replicas"
-                                        type="number"
-                                        min={1}
-                                        step={2}
-                                        value={restoreForm.fe_replicas}
-                                        onChange={(e) =>
-                                            setRestoreForm((prev) => ({ ...prev, fe_replicas: e.target.value }))
-                                        }
-                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-sm"
-                                    />
-                                </div>
-                                <div>
-                                    <label htmlFor="doris-restore-be-replicas" className="block font-medium mb-1">
-                                        BE Replicas
-                                    </label>
-                                    <input
-                                        id="doris-restore-be-replicas"
-                                        type="number"
-                                        min={1}
-                                        value={restoreForm.be_replicas}
-                                        onChange={(e) =>
-                                            setRestoreForm((prev) => ({ ...prev, be_replicas: e.target.value }))
-                                        }
-                                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-sm"
-                                    />
-                                </div>
-                            </div>
-                            <div>
-                                <label htmlFor="doris-restore-fe-storage" className="block font-medium mb-1">
-                                    FE Storage Size
-                                </label>
-                                <input
-                                    id="doris-restore-fe-storage"
-                                    type="text"
-                                    value={restoreForm.fe_storage_size}
-                                    onChange={(e) =>
-                                        setRestoreForm((prev) => ({ ...prev, fe_storage_size: e.target.value }))
-                                    }
-                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
-                                />
-                            </div>
-                            <div>
-                                <label htmlFor="doris-restore-be-storage" className="block font-medium mb-1">
-                                    BE Storage Size
-                                </label>
-                                <input
-                                    id="doris-restore-be-storage"
-                                    type="text"
-                                    value={restoreForm.be_storage_size}
-                                    onChange={(e) =>
-                                        setRestoreForm((prev) => ({ ...prev, be_storage_size: e.target.value }))
-                                    }
-                                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
-                                />
-                            </div>
                         </div>
                     )}
 

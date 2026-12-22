@@ -41,7 +41,6 @@ from citadel.tasks.tracker import BackgroundTaskRun, sync_task_run
 logger = logging.getLogger(__name__)
 
 RESTORE_LOCK_PREFIX = "doris_restore"
-DEFAULT_WAIT_TIMEOUT_SECONDS = 900
 DEFAULT_RESTORE_POLL_TIMEOUT_SECONDS = 3600
 DEFAULT_POLL_INTERVAL_SECONDS = 5
 
@@ -101,94 +100,13 @@ def _all_steps_terminal(restore_state: dict[str, Any]) -> bool:
     )
 
 
-async def _step_deploy_and_wait_target(
-    svc: DorisPlatformService,
-    target: DorisPlatform,
-    restore_state: dict[str, Any],
-    on_progress: Any = None,
-) -> None:
-    """Deploy a newly provisioned Doris cluster and wait until FE and all BEs are alive."""
-    if on_progress:
-        await on_progress(f"Deploying target Doris cluster '{target.name}'...")
-    await svc.deploy(target)
-
-    kubeconfig = await svc.kubeconfig(target)
-    namespace = await svc._resolve_namespace(target)
-    admin_pass = _decrypt_or_raw(target.admin_password)
-    deadline = asyncio.get_running_loop().time() + DEFAULT_WAIT_TIMEOUT_SECONDS
-    last_detail = ""
-
-    def _check_ready() -> tuple[bool, str]:
-        k8s_client = svc._build_k8s_client(kubeconfig)
-        core_v1 = client.CoreV1Api(k8s_client)
-        pods = core_v1.list_namespaced_pod(namespace=namespace)
-        fe_ready = sum(
-            1
-            for p in pods.items
-            if p.metadata.name.startswith(f"{target.name}-fe-")
-            and p.status.phase == "Running"
-            and all(c.ready for c in (p.status.container_statuses or []))
-        )
-        be_ready = sum(
-            1
-            for p in pods.items
-            if p.metadata.name.startswith(f"{target.name}-be-")
-            and p.status.phase == "Running"
-            and all(c.ready for c in (p.status.container_statuses or []))
-        )
-        if fe_ready < target.fe_replicas or be_ready < target.be_replicas:
-            return (
-                False,
-                f"Waiting for pods (FE {fe_ready}/{target.fe_replicas}, BE {be_ready}/{target.be_replicas})",
-            )
-        try:
-            exec_doris_sql_in_fe_pod(
-                core_v1, namespace, target.name, admin_pass, "SELECT 1;", timeout=30
-            )
-            be_rows = parse_tsv_rows(
-                exec_doris_sql_in_fe_pod(
-                    core_v1,
-                    namespace,
-                    target.name,
-                    admin_pass,
-                    "SHOW BACKENDS;",
-                    timeout=30,
-                )
-            )
-            alive_count = sum(
-                1 for r in be_rows if (r.get("Alive") or "").lower() == "true"
-            )
-            if alive_count < target.be_replicas:
-                return (
-                    False,
-                    f"Waiting for alive Doris backends ({alive_count}/{target.be_replicas})",
-                )
-            return True, f"Target ready (FE {fe_ready}/{target.fe_replicas}, BE alive {alive_count})"
-        except Exception as exc:
-            return False, f"Waiting for Doris SQL readiness ({exc})"
-
-    while True:
-        ready, detail = await asyncio.to_thread(_check_ready)
-        if detail != last_detail:
-            last_detail = detail
-            if on_progress:
-                await on_progress(detail)
-        if ready:
-            return
-        if asyncio.get_running_loop().time() >= deadline:
-            raise TimeoutError(
-                f"Timed out waiting for target Doris cluster '{target.name}' ({detail})"
-            )
-        await asyncio.sleep(DEFAULT_POLL_INTERVAL_SECONDS)
-
-
 async def _step_configure_repository(
     svc: DorisPlatformService,
     target: DorisPlatform,
     restore_state: dict[str, Any],
     on_progress: Any = None,
 ) -> None:
-    """Create or verify the S3 repository (read-only for cross-cluster or new-cluster restores)."""
+    """Create or verify the S3 repository (read-only for cross-cluster restores)."""
     ctx = restore_state.get("context") or {}
     target_mode = ctx.get("target_mode") or "same_cluster"
     read_only = target_mode != "same_cluster"
@@ -468,11 +386,7 @@ async def _run_restore_workflow(platform_id: int) -> None:
                 if not step_model:
                     raise RuntimeError(f"Doris platform {platform_id} disappeared during restore")
                 doris_svc = DorisPlatformService(req, step_session)
-                if step_key == "deploy_and_wait_target":
-                    await _step_deploy_and_wait_target(
-                        doris_svc, step_model, restore_state, on_progress=_update_progress
-                    )
-                elif step_key == "configure_repository":
+                if step_key == "configure_repository":
                     await _step_configure_repository(
                         doris_svc, step_model, restore_state, on_progress=_update_progress
                     )

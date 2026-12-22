@@ -18,10 +18,10 @@ Apache Doris natively supports asynchronous `BACKUP SNAPSHOT` and `RESTORE SNAPS
    - Each run ensures the S3 repository exists, iterates user databases (excluding `information_schema`, `__internal_schema`, and `mysql`; optionally filtered by `backup_databases`), runs `BACKUP SNAPSHOT`, polls `SHOW BACKUP`, records `SHOW SNAPSHOT` timestamps, uploads a manifest JSON to `_citadel_doris_backups/{cluster_name}/{backup_id}.json`, and prunes older snapshots when retention is exceeded on successful runs.
    - Delete operations remove Doris snapshot S3 prefixes (`__palo_repository_{repo}/__ss_{snap}/`) and the Citadel manifest after strict prefix-boundary checks (since Doris SQL `DROP REPOSITORY` does not delete remote S3 files).
 2. **Crash-Resilient Multi-Target Restore Workflow (`doris_backup_tasks.py`)**:
-   - Support three restore targets via `POST /api/v1/platform/doris/{id}/_restore`:
+   - Support two restore targets via `POST /api/v1/platform/doris/{id}/_restore`:
      - `same_cluster`: reuses the writable backup repository.
      - `existing_cluster`: attaches a temporary `READ ONLY` repository and drops it after verification.
-     - `new_cluster`: provisions a cloned `DorisPlatform` (`restored_from_id = source.id`, `enable_backup = False`), waits for FE/BE readiness and alive backends, attaches a temporary `READ ONLY` repository, restores selected databases, verifies table counts, and drops the temporary repository.
+     - *(Amended 2026-12-22: `new_cluster` restore provisioning was removed because `doris-operator` exhibited a missed-requeue race condition leaving newly restore-provisioned clusters with `beStatus: initializing` and no BE StatefulSet; users should provision a target Doris cluster normally and restore into it with `existing_cluster`.)*
    - Default `replication_num` to `min(3, target.be_replicas)` unless explicitly overridden.
    - Optional DR S3 override (`override_s3_storage_id`, `override_backup_destination`) lets restores read from externally replicated S3 buckets.
    - Persist step progress in `DorisPlatformState.extra_data["restore_state"]` and `BackgroundTaskRun`, protected by Redis heartbeat locks, `acks_late=True`, periodic Beat watchdog (`recover_stuck_doris_restore_tasks`), FastAPI startup hook, Celery `worker_ready` hook, and `POST /_restore-resume`.
@@ -35,10 +35,10 @@ Apache Doris natively supports asynchronous `BACKUP SNAPSHOT` and `RESTORE SNAPS
 - **Positive**:
   - Uses Apache Doris's native, upstream-supported backup/restore engine with no brittle BDBJE manipulation.
   - Scheduled backups continue running autonomously via Kubernetes `CronJob` even if Citadel is offline, and backup listings still read S3 manifests if the Kubernetes cluster is unreachable.
-  - Supports granular per-database restore across same, existing, and newly provisioned clusters with crash recovery.
+  - Supports granular per-database restore onto the same or an existing active cluster with crash recovery.
 - **Trade-offs**:
   - Backup snapshots are per-database logical/tablet snapshots rather than instant block-level snapshots of the whole cluster.
-  - Restoring into `new_cluster` waits for FE/BE provisioning and `SHOW BACKENDS` health before beginning `RESTORE SNAPSHOT`.
+  - Restoring into a separate cluster requires deploying that target Doris cluster first and then selecting `existing_cluster`.
 
 <!--
 SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail

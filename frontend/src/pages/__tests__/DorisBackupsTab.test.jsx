@@ -154,7 +154,7 @@ describe('Doris BackupsTab', () => {
         });
     });
 
-    it('supports restore modal across same_cluster, existing_cluster, and new_cluster modes', async () => {
+    it('supports restore modal across same_cluster and existing_cluster modes', async () => {
         const doris = makeDorisHook();
         render(
             <MemoryRouter>
@@ -173,7 +173,6 @@ describe('Doris BackupsTab', () => {
                     }}
                     isActive={true}
                     doris={doris}
-                    projects={[{ id: 1, name: 'proj1', title: 'Project 1' }]}
                     s3Storages={[{ id: 10, name: 'minio', title: 'MinIO' }]}
                 />
             </MemoryRouter>
@@ -184,23 +183,19 @@ describe('Doris BackupsTab', () => {
         });
 
         fireEvent.click(screen.getByText('Restore'));
+        expect(screen.queryByText('New Cluster')).not.toBeInTheDocument();
         fireEvent.click(screen.getByText('Existing Cluster'));
         expect(screen.getByLabelText('Target Active Doris Cluster')).toBeInTheDocument();
 
-        fireEvent.click(screen.getByText('New Cluster'));
-        expect(screen.getByLabelText('New Cluster Name')).toBeInTheDocument();
-        fireEvent.change(screen.getByLabelText('New Cluster Name'), {
-            target: { value: 'doris-cloned' },
-        });
         fireEvent.click(screen.getByText('Start Restore'));
 
         await waitFor(() => {
             expect(doris.restoreFromBackup).toHaveBeenCalledWith(
                 1,
                 expect.objectContaining({
-                    target_mode: 'new_cluster',
+                    target_mode: 'existing_cluster',
                     backup_id: 'bkp-20261221-020000',
-                    target_name: 'doris-cloned',
+                    target_doris_id: 2,
                     databases: ['sales'],
                 })
             );
@@ -349,7 +344,7 @@ describe('Doris BackupsTab', () => {
         });
         const activeRestore = {
             status: 'in_progress',
-            target_mode: 'new_cluster',
+            target_mode: 'existing_cluster',
             updated_at: '2026-12-22T12:00:00Z',
             context: {
                 backup_id: 'bkp-20261221-020000',
@@ -357,7 +352,7 @@ describe('Doris BackupsTab', () => {
                 target_name: 'doris-rst',
             },
             steps: [
-                { key: 'deploy_and_wait_target', label: 'Deploy target', status: 'completed', message: 'Ready' },
+                { key: 'configure_repository', label: 'Configure repository', status: 'completed', message: 'Ready' },
                 { key: 'restore_databases', label: 'Restore databases', status: 'running', message: 'Restoring sales' },
             ],
         };
@@ -399,15 +394,15 @@ describe('Doris BackupsTab', () => {
                         related_resource_type: 'doris',
                         related_resource_id: 1,
                         resource_name: 'doris-rst-123',
-                        operation: 'restore:new_cluster',
+                        operation: 'restore:existing_cluster',
                         status: 'in_progress',
                         started_at: '2026-12-22T14:40:46Z',
                         steps: [
-                            { key: 'deploy_and_wait_target', label: 'Deploy target', status: 'pending' },
+                            { key: 'configure_repository', label: 'Configure repository', status: 'pending' },
                         ],
                         context: {
                             backup_id: 'manual-20261222-141425',
-                            target_mode: 'new_cluster',
+                            target_mode: 'existing_cluster',
                             source_name: 'doris-edmbv07x',
                             target_name: 'doris-rst-123',
                         },

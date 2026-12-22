@@ -68,46 +68,32 @@ def build_doris_restore_state(
 ) -> dict[str, Any]:
     """Build initial restore_state payload for a crash-resilient Doris SQL restore workflow."""
     now = ts_now().isoformat()
-    steps: list[dict[str, Any]] = []
-    if target_mode == "new_cluster":
-        steps.append(
-            {
-                "key": "deploy_and_wait_target",
-                "label": "Deploy target Doris cluster & wait for FE/BE readiness",
-                "status": "pending",
-                "message": "Queued for execution",
-                "updated_at": now,
-                "attempts": 0,
-            }
-        )
-    steps.extend(
-        [
-            {
-                "key": "configure_repository",
-                "label": "Configure S3 backup repository in Doris",
-                "status": "pending",
-                "message": "Waiting for previous step",
-                "updated_at": now,
-                "attempts": 0,
-            },
-            {
-                "key": "restore_databases",
-                "label": "Restore database snapshots from S3",
-                "status": "pending",
-                "message": "Waiting for previous step",
-                "updated_at": now,
-                "attempts": 0,
-            },
-            {
-                "key": "verify_and_cleanup",
-                "label": "Verify restored tables & clean up temporary repository",
-                "status": "pending",
-                "message": "Waiting for previous step",
-                "updated_at": now,
-                "attempts": 0,
-            },
-        ]
-    )
+    steps: list[dict[str, Any]] = [
+        {
+            "key": "configure_repository",
+            "label": "Configure S3 backup repository in Doris",
+            "status": "pending",
+            "message": "Queued for execution",
+            "updated_at": now,
+            "attempts": 0,
+        },
+        {
+            "key": "restore_databases",
+            "label": "Restore database snapshots from S3",
+            "status": "pending",
+            "message": "Waiting for previous step",
+            "updated_at": now,
+            "attempts": 0,
+        },
+        {
+            "key": "verify_and_cleanup",
+            "label": "Verify restored tables & clean up temporary repository",
+            "status": "pending",
+            "message": "Waiting for previous step",
+            "updated_at": now,
+            "attempts": 0,
+        },
+    ]
     return {
         "run_id": run_id,
         "operation": "restore",
@@ -1212,23 +1198,15 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
         target_mode: str,
         backup_id: str,
         target_doris_id: int | None = None,
-        target_name: str | None = None,
-        target_title: str | None = None,
-        target_project_id: int | None = None,
-        fe_replicas: int | None = None,
-        be_replicas: int | None = None,
-        fe_storage_size: str | None = None,
-        be_storage_size: str | None = None,
         databases: list[str] | None = None,
         replication_num: int | None = None,
         override_s3_storage_id: int | None = None,
         override_backup_destination: str | None = None,
-        deploy: bool = True,
     ) -> dict[str, Any]:
         """Validate inputs and enqueue a crash-resilient native Doris SQL restore workflow."""
-        if target_mode not in ("same_cluster", "existing_cluster", "new_cluster"):
+        if target_mode not in ("same_cluster", "existing_cluster"):
             raise ValueError(
-                "target_mode must be one of: same_cluster, existing_cluster, new_cluster"
+                "target_mode must be one of: same_cluster, existing_cluster"
             )
 
         safe_backup_id = validate_backup_id(backup_id)
@@ -1296,7 +1274,7 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
                 manifest.get("repo_name") or repository_name_for(source_model.name)
             )
             cleanup_repo = False
-        elif target_mode == "existing_cluster":
+        else:
             if not target_doris_id:
                 raise ValueError("target_doris_id is required when target_mode is existing_cluster")
             target_model = await self.get(target_doris_id)
@@ -1325,82 +1303,6 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
             )
             repo_name = source_repo
             cleanup_repo = target_model.id != source_model.id
-        else:
-            clean_name = (target_name or "").strip()
-            if not clean_name:
-                raise ValueError("target_name is required when target_mode is new_cluster")
-            if len(clean_name) > 32:
-                raise ValueError("target_name cannot exceed 32 characters")
-            dest_project_id = target_project_id or source_model.project_id
-            if user and not user.is_superadmin:
-                target_project = await self.session.get(Project, dest_project_id)
-                if not await has_permission(
-                    self.request,
-                    self.get_permission("create"),
-                    context=target_project,
-                    user=user,
-                    session=self.session,
-                ):
-                    raise PermissionError("Missing create permission on target project")
-                if deploy and not await has_permission(
-                    self.request,
-                    self.get_permission("execute"),
-                    context=target_project,
-                    user=user,
-                    session=self.session,
-                ):
-                    raise PermissionError("Missing execute permission on target project")
-
-            new_cluster = DorisPlatform(
-                name=clean_name,
-                title=(target_title or "").strip()
-                or f"{source_model.title or source_model.name} (Restored)",
-                project_id=dest_project_id,
-                fe_replicas=fe_replicas or source_model.fe_replicas,
-                be_replicas=be_replicas or source_model.be_replicas,
-                fe_storage_size=(fe_storage_size or "").strip() or source_model.fe_storage_size,
-                be_storage_size=(be_storage_size or "").strip() or source_model.be_storage_size,
-                fe_cpu_request=source_model.fe_cpu_request,
-                fe_cpu_limit=source_model.fe_cpu_limit,
-                fe_mem_request=source_model.fe_mem_request,
-                fe_mem_limit=source_model.fe_mem_limit,
-                fe_jvm_xms_gb=source_model.fe_jvm_xms_gb,
-                fe_jvm_xmx_gb=source_model.fe_jvm_xmx_gb,
-                fe_jvm_extra_opts=source_model.fe_jvm_extra_opts or "-XX:+UseG1GC",
-                be_cpu_request=source_model.be_cpu_request,
-                be_cpu_limit=source_model.be_cpu_limit,
-                be_mem_request=source_model.be_mem_request,
-                be_mem_limit=source_model.be_mem_limit,
-                be_mem_limit_pct=source_model.be_mem_limit_pct or 80,
-                be_max_compaction_threads=source_model.be_max_compaction_threads or 4,
-                fe_cluster_role=source_model.fe_cluster_role,
-                fe_deployment_method=source_model.fe_deployment_method,
-                be_cluster_role=source_model.be_cluster_role,
-                be_deployment_method=source_model.be_deployment_method,
-                enable_backup=False,
-                restored_from_id=source_model.id,
-            )
-            target_model = await self.create(new_cluster)
-            if not deploy:
-                return {
-                    "target": await self.post_process_model(target_model),
-                    "restore_state": None,
-                }
-            target_state = await self.platform_state(target_model)
-            if not target_state:
-                target_state = DorisPlatformState(
-                    platform_id=target_model.id,
-                    active=True,
-                    status="pending",
-                    message="Queued for restore deployment",
-                    extra_data={},
-                )
-                self.session.add(target_state)
-                await self.session.flush()
-            repo_name = str(
-                manifest.get("repo_name") or repository_name_for(source_model.name)
-            )
-            cleanup_repo = True
 
         effective_rep = replication_num or min(3, target_model.be_replicas)
         if effective_rep < 1 or effective_rep > target_model.be_replicas:

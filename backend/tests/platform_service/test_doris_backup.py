@@ -400,8 +400,8 @@ async def test_doris_list_backups_offline_k8s_and_poller_preserves_restore_state
 
 
 @pytest.mark.asyncio
-async def test_doris_start_restore_all_three_modes_and_rbac(mock_service_deps):
-    """Verify start_restore supports same_cluster, existing_cluster, new_cluster and enforces RBAC."""
+async def test_doris_start_restore_modes_and_rbac(mock_service_deps):
+    """Verify start_restore supports same_cluster and existing_cluster, rejects new_cluster, and enforces RBAC."""
     request, session = mock_service_deps
     svc = DorisPlatformService(request, session)
     source = DorisPlatform(
@@ -476,20 +476,13 @@ async def test_doris_start_restore_all_three_modes_and_rbac(mock_service_deps):
         assert res_exist["restore_state"]["context"]["replication_num"] == 3
         mock_send.assert_called_once()
 
-        # 3. new_cluster
-        mock_send.reset_mock()
-        res_new = await svc.start_restore(
-            source,
-            target_mode="new_cluster",
-            backup_id="bkp-1",
-            target_name="doris-restored",
-            be_replicas=2,
-            deploy=True,
-        )
-        assert res_new["target"].restored_from_id == 1
-        assert res_new["restore_state"]["steps"][0]["key"] == "deploy_and_wait_target"
-        assert res_new["restore_state"]["context"]["cleanup_repo"] is True
-        mock_send.assert_called_once()
+        # 3. new_cluster is rejected
+        with pytest.raises(ValueError, match="same_cluster, existing_cluster"):
+            await svc.start_restore(
+                source,
+                target_mode="new_cluster",
+                backup_id="bkp-1",
+            )
 
         # 4. RBAC denied for non-superadmin targeting another project
         with (

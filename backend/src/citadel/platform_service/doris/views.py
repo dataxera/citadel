@@ -20,21 +20,13 @@ class TriggerDorisBackupPayload(BaseModel):
 class RestoreDorisBackupPayload(BaseModel):
     """Request body for restoring a coupled Doris SQL snapshot backup."""
 
-    target_mode: Literal["same_cluster", "existing_cluster", "new_cluster"] = "same_cluster"
+    target_mode: Literal["same_cluster", "existing_cluster"] = "same_cluster"
     backup_id: str
     target_doris_id: Optional[int] = None
-    target_name: Optional[str] = None
-    target_title: Optional[str] = None
-    target_project_id: Optional[int] = None
-    fe_replicas: Optional[int] = None
-    be_replicas: Optional[int] = None
-    fe_storage_size: Optional[str] = None
-    be_storage_size: Optional[str] = None
     databases: Optional[list[str]] = None
     replication_num: Optional[int] = None
     override_s3_storage_id: Optional[int] = None
     override_backup_destination: Optional[str] = None
-    deploy: bool = True
 
 
 @DorisPlatformService.model_view(
@@ -180,7 +172,7 @@ async def restore_doris_backup(
     payload: RestoreDorisBackupPayload,
     svc: DorisPlatformService = Depends(DorisPlatformService.get_service),
 ):
-    """Restore a coupled Doris backup snapshot onto the same, another active, or a new cluster."""
+    """Restore a coupled Doris backup snapshot onto the same or another active cluster."""
     source_model = await svc.get(id)
     try:
         data = await svc.start_restore(
@@ -188,18 +180,10 @@ async def restore_doris_backup(
             target_mode=payload.target_mode,
             backup_id=payload.backup_id,
             target_doris_id=payload.target_doris_id,
-            target_name=payload.target_name,
-            target_title=payload.target_title,
-            target_project_id=payload.target_project_id,
-            fe_replicas=payload.fe_replicas,
-            be_replicas=payload.be_replicas,
-            fe_storage_size=payload.fe_storage_size,
-            be_storage_size=payload.be_storage_size,
             databases=payload.databases,
             replication_num=payload.replication_num,
             override_s3_storage_id=payload.override_s3_storage_id,
             override_backup_destination=payload.override_backup_destination,
-            deploy=payload.deploy,
         )
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
