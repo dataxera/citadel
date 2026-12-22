@@ -22,6 +22,7 @@ const FoundationDBPage = () => (
         createTitle="Provision FoundationDB Cluster"
         serviceLabel="FoundationDB"
         notFoundTitle="FoundationDB Cluster Not Found"
+        techPreview
     />
 );
 

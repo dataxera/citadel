@@ -8,6 +8,7 @@ import { useOutletContext, useParams, useNavigate, useSearchParams, useMatch } f
 import { ResourceLoading, ResourceNotFound } from './ResourceRouteState';
 import { DEFAULT_SERVICE_TAB } from './service_tabs';
 import PrerequisiteBanner from './PrerequisiteBanner';
+import TechPreviewBanner from './TechPreviewBanner';
 import ResourceCreatePage from './ResourceCreatePage';
 
 /**
@@ -29,6 +30,7 @@ const PlatformResourcePage = (props) => {
         createDescription,
         notFoundTitle = 'Deployment Not Found',
         notFoundDescription = 'The requested deployment could not be found or may have been deleted.',
+        techPreview = false,
     } = props;
     const { darkMode, selectedProject, projects = [] } = useOutletContext();
     const { id } = useParams();
@@ -126,6 +128,9 @@ const PlatformResourcePage = (props) => {
     return (
         <>
             <PrerequisiteBanner projects={projects} serviceLabel={props.serviceLabel || 'this service'} />
+            {techPreview && (
+                <TechPreviewBanner serviceLabel={props.serviceLabel || listTitle} />
+            )}
             <ListingView {...listingProps} />
         </>
     );

@@ -22,6 +22,7 @@ const DorisDisaggregatedPage = () => (
         createTitle="Provision Disaggregated Doris Cluster"
         serviceLabel="Apache Doris (Disaggregated)"
         notFoundTitle="Apache Doris (Disaggregated) Cluster Not Found"
+        techPreview
     />
 );
 
