@@ -38,6 +38,9 @@ spec:
             tag: "{{ fe_image_tag }}"
           service:
             type: ClusterIP
+          secrets:
+            - secretName: {{ name }}-tls
+              mountPath: /etc/doris/tls
           resource:
             requests:
               cpu: "{{ fe_cpu_request }}"
@@ -53,10 +56,21 @@ spec:
               sys_log_level = INFO
               sys_log_mode = NORMAL
               http_port = 8030
+              https_port = 8443
               rpc_port = 9020
               query_port = 9030
               edit_log_port = 9010
               enable_fqdn_mode = true
+              enable_https = true
+              key_store_path = /etc/doris/tls/keystore.jks
+              key_store_password = changeit
+              key_store_type = JKS
+              key_store_alias = certificate
+              enable_ssl = true
+              mysql_ssl_default_server_certificate = /etc/doris/tls/keystore.p12
+              mysql_ssl_default_server_certificate_password = changeit
+              mysql_ssl_default_ca_certificate = /etc/doris/tls/truststore.p12
+              mysql_ssl_default_ca_certificate_password = changeit
           persistentVolumeClaim:
             metaPersistentVolume:
               storage: "{{ fe_storage_size }}"

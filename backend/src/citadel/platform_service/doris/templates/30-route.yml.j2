@@ -1,7 +1,31 @@
 # SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 # SPDX-License-Identifier: AGPLv3+
 
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ name }}-fe-https
+  namespace: {{ namespace }}
+  labels:
+    {% if project_title %}
+    project: "{{ project_title }}"
+    {% endif %}
+    {% if service_title %}
+    service: "{{ service_title }}"
+    {% endif %}
+    manager: citadel
+spec:
+  type: ClusterIP
+  ports:
+    - name: https
+      port: 8443
+      targetPort: 8443
+      protocol: TCP
+  selector:
+    app.doris.ownerreference/name: {{ name }}-fe
+    app.kubernetes.io/component: fe
 {% if ingress_domain %}
+---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -26,6 +50,31 @@ spec:
             type: PathPrefix
             value: /
       backendRefs:
-        - name: {{ fe_service_name }}
-          port: 8030
+        - name: {{ name }}-fe-https
+          port: 8443
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: BackendTLSPolicy
+metadata:
+  name: {{ name }}-tls-policy
+  namespace: {{ namespace }}
+  labels:
+    {% if project_title %}
+    project: "{{ project_title }}"
+    {% endif %}
+    {% if service_title %}
+    service: "{{ service_title }}"
+    {% endif %}
+    manager: citadel
+spec:
+  targetRefs:
+    - group: ""
+      kind: Service
+      name: {{ name }}-fe-https
+  validation:
+    hostname: {{ name }}.{{ ingress_domain }}
+    caCertificateRefs:
+      - group: ""
+        kind: Secret
+        name: {{ name }}-tls
 {% endif %}

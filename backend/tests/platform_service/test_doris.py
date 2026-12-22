@@ -270,19 +270,21 @@ async def test_doris_render_manifests(mock_service_dependencies):
 
     svc._resolve_namespace = AsyncMock(return_value="proj1")
     mock_project = MagicMock(
-        name="proj1",
         title="Project One",
         ingress_domain="apps.example.com",
         k8s_cluster_id=None,
     )
+    mock_project.name = "proj1"
     svc.project = AsyncMock(return_value=mock_project)
 
     manifests = await svc.render_manifests(model)
     docs = [d for d in yaml.safe_load_all(manifests) if d]
     assert "kind: Application" in manifests
+    assert "kind: Certificate" in manifests
     assert "kind: Secret" in manifests
     assert "kind: Service" in manifests
     assert "kind: HTTPRoute" in manifests
+    assert "kind: BackendTLSPolicy" in manifests
     assert "kind: Job" in manifests
     assert "doris-main" in manifests
     assert "doris-main-mysql-lb" in manifests
@@ -295,11 +297,69 @@ async def test_doris_render_manifests(mock_service_dependencies):
     assert not any(d.get("kind") == "ConfigMap" for d in docs)
     assert not any(d.get("kind") == "CronJob" for d in docs)
 
+    cert = next(d for d in docs if d.get("kind") == "Certificate")
+    assert cert["metadata"]["name"] == "doris-main-tls"
+    assert cert["metadata"]["namespace"] == "proj1"
+    assert cert["spec"]["secretName"] == "doris-main-tls"
+    assert cert["spec"]["issuerRef"] == {
+        "name": "proj1-selfsigned-issuer",
+        "kind": "Issuer",
+        "group": "cert-manager.io",
+    }
+    assert "doris-main-fe-service.proj1.svc.cluster.local" in cert["spec"]["dnsNames"]
+    assert "doris-main-fe-https.proj1.svc.cluster.local" in cert["spec"]["dnsNames"]
+    assert "doris-main.apps.example.com" in cert["spec"]["dnsNames"]
+    assert cert["spec"]["keystores"]["jks"]["create"] is True
+    assert cert["spec"]["keystores"]["jks"]["passwordSecretRef"] == {
+        "name": "doris-main-tls-passwords",
+        "key": "jks-password",
+    }
+    assert cert["spec"]["keystores"]["pkcs12"]["create"] is True
+    assert cert["spec"]["keystores"]["pkcs12"]["passwordSecretRef"] == {
+        "name": "doris-main-tls-passwords",
+        "key": "pkcs12-password",
+    }
+
+    tls_pw_secret = next(
+        d
+        for d in docs
+        if d.get("kind") == "Secret" and d["metadata"]["name"] == "doris-main-tls-passwords"
+    )
+    assert "jks-password" in tls_pw_secret["data"]
+    assert "pkcs12-password" in tls_pw_secret["data"]
+
+    https_svc = next(
+        d
+        for d in docs
+        if d.get("kind") == "Service" and d["metadata"]["name"] == "doris-main-fe-https"
+    )
+    assert https_svc["spec"]["type"] == "ClusterIP"
+    assert https_svc["spec"]["ports"] == [
+        {"name": "https", "port": 8443, "targetPort": 8443, "protocol": "TCP"}
+    ]
+    assert https_svc["spec"]["selector"] == {
+        "app.doris.ownerreference/name": "doris-main-fe",
+        "app.kubernetes.io/component": "fe",
+    }
+
     route = next(d for d in docs if d.get("kind") == "HTTPRoute")
     assert route["spec"]["rules"][0]["backendRefs"][0] == {
-        "name": "doris-main-fe-service",
-        "port": 8030,
+        "name": "doris-main-fe-https",
+        "port": 8443,
     }
+
+    tls_policy = next(d for d in docs if d.get("kind") == "BackendTLSPolicy")
+    assert tls_policy["metadata"]["name"] == "doris-main-tls-policy"
+    assert tls_policy["spec"]["targetRefs"] == [
+        {"group": "", "kind": "Service", "name": "doris-main-fe-https"}
+    ]
+    assert (
+        tls_policy["spec"]["validation"]["hostname"]
+        == "doris-main.apps.example.com"
+    )
+    assert tls_policy["spec"]["validation"]["caCertificateRefs"] == [
+        {"group": "", "kind": "Secret", "name": "doris-main-tls"}
+    ]
 
     lb_svc = next(
         d for d in docs if d.get("kind") == "Service" and d["metadata"]["name"] == "doris-main-mysql-lb"
@@ -316,10 +376,21 @@ async def test_doris_render_manifests(mock_service_dependencies):
 
     app = next(d for d in docs if d.get("kind") == "Application")
     vals = yaml.safe_load(app["spec"]["source"]["helm"]["values"])
+    assert vals["feSpec"]["secrets"] == [
+        {"secretName": "doris-main-tls", "mountPath": "/etc/doris/tls"}
+    ]
     fe_conf = vals["feSpec"]["configMap"]["fe.conf"]
     assert "JAVA_OPTS_FOR_JDK_17" in fe_conf
     assert "-Xms3072m" in fe_conf
     assert "-Xmx3072m" in fe_conf
+    assert "enable_https = true" in fe_conf
+    assert "https_port = 8443" in fe_conf
+    assert "key_store_path = /etc/doris/tls/keystore.jks" in fe_conf
+    assert "key_store_type = JKS" in fe_conf
+    assert "key_store_alias = certificate" in fe_conf
+    assert "enable_ssl = true" in fe_conf
+    assert "mysql_ssl_default_server_certificate = /etc/doris/tls/keystore.p12" in fe_conf
+    assert "mysql_ssl_default_ca_certificate = /etc/doris/tls/truststore.p12" in fe_conf
     be_conf = vals["beSpec"]["configMap"]["be.conf"]
     assert "mem_limit = 80%" in be_conf
     assert "max_compaction_threads = 4" in be_conf
@@ -378,6 +449,13 @@ async def test_doris_poller(mock_service_dependencies):
         )
         await poller.poll()
         assert state.query_uri == "mysql://root:supersecret123@doris-test-fe-service.default.svc.cluster.local:9030"
+
+        svc.project = AsyncMock(return_value=MagicMock(ingress_domain=None))
+        await poller.poll()
+        assert (
+            state.fe_http_uri
+            == "https://doris-test-fe-https.default.svc.cluster.local:8443"
+        )
 
 
 @pytest.mark.asyncio

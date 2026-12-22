@@ -1,0 +1,59 @@
+# SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
+# SPDX-License-Identifier: AGPLv3+
+
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ name }}-tls
+  namespace: {{ namespace }}
+spec:
+  secretName: {{ name }}-tls
+  commonName: {{ fe_service_name }}.{{ namespace }}.svc.cluster.local
+  duration: 2160h # 90d
+  renewBefore: 360h # 15d
+  subject:
+    organizations:
+      - citadel
+  isCA: false
+  privateKey:
+    algorithm: ECDSA
+    encoding: PKCS8
+    size: 384
+  usages:
+    - server auth
+    - client auth
+  dnsNames:
+    - {{ name }}
+    - {{ name }}.{{ namespace }}
+    - {{ name }}.{{ namespace }}.svc
+    - {{ name }}.{{ namespace }}.svc.cluster.local
+    - {{ fe_service_name }}
+    - {{ fe_service_name }}.{{ namespace }}
+    - {{ fe_service_name }}.{{ namespace }}.svc
+    - {{ fe_service_name }}.{{ namespace }}.svc.cluster.local
+    - {{ name }}-fe-https
+    - {{ name }}-fe-https.{{ namespace }}
+    - {{ name }}-fe-https.{{ namespace }}.svc
+    - {{ name }}-fe-https.{{ namespace }}.svc.cluster.local
+    {% if ingress_domain %}
+    - {{ name }}.{{ ingress_domain }}
+    {% endif %}
+    - "*.{{ name }}-fe-internal"
+    - "*.{{ name }}-fe-internal.{{ namespace }}"
+    - "*.{{ name }}-fe-internal.{{ namespace }}.svc"
+    - "*.{{ name }}-fe-internal.{{ namespace }}.svc.cluster.local"
+  issuerRef:
+    name: {{ project_name }}-selfsigned-issuer
+    kind: Issuer
+    group: cert-manager.io
+  keystores:
+    jks:
+      create: true
+      passwordSecretRef:
+        name: {{ name }}-tls-passwords
+        key: jks-password
+    pkcs12:
+      create: true
+      passwordSecretRef:
+        name: {{ name }}-tls-passwords
+        key: pkcs12-password

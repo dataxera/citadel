@@ -429,3 +429,26 @@ class TestImageVersionAndNextImageVersion:
             assert "Packaging Helm chart ..." in result.output
             assert "Pushing PgSQL container images for version 18-rev.2" in result.output
             assert "Starting next chart development cycle 0.1.1-alpha" in result.output
+
+    def test_doris_full_chart_release(self):
+        """Verify dry-run full release cycle for the Citadel doris Helm chart."""
+        runner = CliRunner()
+        with patch("dxc_releaser.base.subprocess.run", return_value=_completed(0, stdout="")):
+            result = runner.invoke(
+                cli,
+                [
+                    "--dry-run",
+                    "-y",
+                    "doris",
+                    "full",
+                    "--chart-version",
+                    "0.1.0",
+                    "--next-chart-version",
+                    "0.1.1-alpha",
+                ],
+            )
+            assert result.exit_code == 0, result.output
+            assert "Preparing doris Helm chart release 0.1.0" in result.output
+            assert "Packaging Helm chart ..." in result.output
+            assert "Pushing Helm package doris-0.1.0.tgz" in result.output
+            assert "Starting next chart development cycle 0.1.1-alpha" in result.output

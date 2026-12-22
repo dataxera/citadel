@@ -192,7 +192,9 @@ class DorisPoller:
             if project.ingress_domain:
                 state.fe_http_uri = f"https://{self.model.name}.{project.ingress_domain}"
             else:
-                state.fe_http_uri = f"http://{fe_svc}.{namespace}.svc.cluster.local:8030"
+                state.fe_http_uri = (
+                    f"https://{self.model.name}-fe-https.{namespace}.svc.cluster.local:8443"
+                )
 
         state.admin_user = "root"
         state.admin_password = admin_pass

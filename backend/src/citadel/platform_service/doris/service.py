@@ -523,7 +523,7 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
         )
 
         chart_repo, chart_name, chart_version = await self.resolve_chart(
-            model, "doris", "main", "https://charts.selectdb.com", "doris", "25.8.0"
+            model, "doris", "main", "ghcr.io/dataxera/citadel/charts", "doris", "0.1.0"
         )
         vars["chart_repo"] = chart_repo
         vars["chart_name"] = chart_name
