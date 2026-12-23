@@ -16,6 +16,7 @@ import { useResourcePermissions } from '../../hooks/usePermissions';
 import { cn } from '../../utils/cn';
 import { getActiveProjectIntegrations, projectNeedsIntegrationSync } from './projectIntegrations';
 import StatusBadge from '../../components/StatusBadge';
+import DataTable from '../../components/DataTable';
 import ServiceDetailHeader from '../../components/service_tabs/ServiceDetailHeader';
 import ServiceViewTabs from '../../components/service_tabs/ServiceViewTabs';
 import ConfigurationTab from '../../components/service_tabs/ConfigurationTab';
@@ -661,63 +662,83 @@ const ServiceView = ({
         const hasResources = issuers.length > 0 || certificates.length > 0;
 
         const renderCertTable = (certs, idPrefix) => (
-            <div className="overflow-x-auto">
-                <table className="dxc-table table-fixed">
-                    <thead>
-                        <tr>
-                            <th className="dxc-table-th w-[28%]">Certificate</th>
-                            <th className="dxc-table-th w-[13%]">Namespace</th>
-                            <th className="dxc-table-th w-[27%]">Secret</th>
-                            <th className="dxc-table-th w-[10%]">Status</th>
-                            <th className="dxc-table-th w-[22%] text-right">Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {certs.map((cert) => (
-                            <tr key={cert.name} className="dxc-table-tr">
-                                <td className="dxc-table-td font-medium text-slate-900 dark:text-white">
-                                    <div className="flex items-center gap-2 min-w-0">
-                                        <Key size={14} className="text-indigo-400 shrink-0" />
-                                        <span className="truncate" title={cert.name}>{cert.name}</span>
-                                    </div>
-                                </td>
-                                <td className="dxc-table-td font-mono text-xs truncate" title={cert.namespace || '—'}>{cert.namespace || '—'}</td>
-                                <td className="dxc-table-td font-mono text-xs truncate" title={cert.secret_name || '—'}>{cert.secret_name || '—'}</td>
-                                <td className="dxc-table-td">
-                                    <span title={cert.status_reason || cert.status}>
-                                        <StatusBadge status={cert.status} />
-                                    </span>
-                                </td>
-                                <td className="dxc-table-td text-right">
-                                    <div className="inline-flex items-center gap-2">
-                                        <button
-                                            type="button"
-                                            onClick={() => handleViewCertDetails(cert)}
-                                            className="dxc-btn-secondary min-h-[32px] py-1 px-2.5 text-xs flex items-center gap-1.5"
-                                            title="View Details"
-                                            id={`${idPrefix}-details-${cert.name}`}
-                                        >
-                                            <Eye size={13} />
-                                            Details
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => handleRenewCert(cert)}
-                                            disabled={renewingCertName === cert.name}
-                                            className="dxc-btn-secondary min-h-[32px] py-1 px-2.5 text-xs flex items-center gap-1.5 disabled:opacity-50 text-indigo-500 hover:text-indigo-600 dark:text-indigo-400"
-                                            title="Renew Certificate"
-                                            id={`${idPrefix}-renew-${cert.name}`}
-                                        >
-                                            <RefreshCw size={13} className={renewingCertName === cert.name ? "animate-spin" : ""} />
-                                            {renewingCertName === cert.name ? "Renewing..." : "Renew"}
-                                        </button>
-                                    </div>
-                                </td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-            </div>
+            <DataTable
+                bordered={false}
+                tableClassName="table-fixed"
+                rows={certs}
+                rowKey={(cert) => cert.name}
+                columns={[
+                    {
+                        key: 'name',
+                        label: 'Certificate',
+                        headerClassName: 'w-[28%]',
+                        className: 'font-medium text-slate-900 dark:text-white',
+                        render: (cert) => (
+                            <div className="flex items-center gap-2 min-w-0">
+                                <Key size={14} className="text-indigo-400 shrink-0" />
+                                <span className="truncate" title={cert.name}>{cert.name}</span>
+                            </div>
+                        ),
+                    },
+                    {
+                        key: 'namespace',
+                        label: 'Namespace',
+                        headerClassName: 'w-[13%]',
+                        mono: true,
+                        className: 'truncate',
+                        render: (cert) => <span title={cert.namespace || '—'}>{cert.namespace || '—'}</span>,
+                    },
+                    {
+                        key: 'secret_name',
+                        label: 'Secret',
+                        headerClassName: 'w-[27%]',
+                        mono: true,
+                        className: 'truncate',
+                        render: (cert) => <span title={cert.secret_name || '—'}>{cert.secret_name || '—'}</span>,
+                    },
+                    {
+                        key: 'status',
+                        label: 'Status',
+                        headerClassName: 'w-[10%]',
+                        render: (cert) => (
+                            <span title={cert.status_reason || cert.status}>
+                                <StatusBadge status={cert.status} />
+                            </span>
+                        ),
+                    },
+                    {
+                        key: 'actions',
+                        label: 'Actions',
+                        align: 'right',
+                        headerClassName: 'w-[22%]',
+                        render: (cert) => (
+                            <div className="inline-flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => handleViewCertDetails(cert)}
+                                    className="dxc-btn-secondary min-h-[32px] py-1 px-2.5 text-xs flex items-center gap-1.5"
+                                    title="View Details"
+                                    id={`${idPrefix}-details-${cert.name}`}
+                                >
+                                    <Eye size={13} />
+                                    Details
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => handleRenewCert(cert)}
+                                    disabled={renewingCertName === cert.name}
+                                    className="dxc-btn-secondary min-h-[32px] py-1 px-2.5 text-xs flex items-center gap-1.5 disabled:opacity-50 text-indigo-500 hover:text-indigo-600 dark:text-indigo-400"
+                                    title="Renew Certificate"
+                                    id={`${idPrefix}-renew-${cert.name}`}
+                                >
+                                    <RefreshCw size={13} className={renewingCertName === cert.name ? "animate-spin" : ""} />
+                                    {renewingCertName === cert.name ? "Renewing..." : "Renew"}
+                                </button>
+                            </div>
+                        ),
+                    },
+                ]}
+            />
         );
 
         return (
@@ -841,51 +862,46 @@ const ServiceView = ({
                     No local users configured for this project.
                 </div>
             ) : (
-                <div className="overflow-x-auto">
-                    <table className="dxc-table">
-                        <thead>
-                            <tr>
-                                <th className="dxc-table-th">Username</th>
-                                <th className="dxc-table-th">Email Address</th>
-                                <th className="dxc-table-th text-right">Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {projectUsers.map((usr) => (
-                                <tr key={usr.id} className="dxc-table-tr">
-                                    <td className="dxc-table-td font-medium">{usr.username}</td>
-                                    <td className="dxc-table-td">{usr.email || '—'}</td>
-                                    <td className="dxc-table-td text-right">
-                                        <div className="inline-flex items-center gap-1">
-                                            {canUpdateLocalUser && (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setEditItem(usr)}
-                                                    className="dxc-btn-icon-sm"
-                                                    title="Edit user"
-                                                    aria-label="Edit user"
-                                                >
-                                                    <Edit size={15} />
-                                                </button>
-                                            )}
-                                            {canDeleteLocalUser && (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setDeleteItem(usr)}
-                                                    className="dxc-btn-icon-sm-danger"
-                                                    title="Delete user"
-                                                    aria-label="Delete user"
-                                                >
-                                                    <Trash2 size={15} />
-                                                </button>
-                                            )}
-                                        </div>
-                                    </td>
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                </div>
+                <DataTable
+                    bordered={false}
+                    paginated
+                    rows={projectUsers}
+                    columns={[
+                        { key: 'username', label: 'Username', className: 'font-medium text-slate-900 dark:text-white' },
+                        { key: 'email', label: 'Email Address', render: (usr) => usr.email || '—' },
+                        {
+                            key: 'actions',
+                            label: 'Actions',
+                            align: 'right',
+                            render: (usr) => (
+                                <div className="inline-flex items-center gap-1">
+                                    {canUpdateLocalUser && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setEditItem(usr)}
+                                            className="dxc-btn-icon-sm"
+                                            title="Edit user"
+                                            aria-label="Edit user"
+                                        >
+                                            <Edit size={15} />
+                                        </button>
+                                    )}
+                                    {canDeleteLocalUser && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setDeleteItem(usr)}
+                                            className="dxc-btn-icon-sm-danger"
+                                            title="Delete user"
+                                            aria-label="Delete user"
+                                        >
+                                            <Trash2 size={15} />
+                                        </button>
+                                    )}
+                                </div>
+                            ),
+                        },
+                    ]}
+                />
             )}
         </PanelCard>
     ) : null;

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Server, Layers } from 'lucide-react';
 import Modal from '../../components/Modal';
+import DataTable from '../../components/DataTable';
 
 const formatPresetLabel = (p) => {
     const parts = [];
@@ -118,59 +119,60 @@ const RackTopologyModal = ({
                     {nodes.length === 0 ? (
                         <p className="text-xs text-slate-500">No nodes discovered in this cluster yet.</p>
                     ) : (
-                        <div className="overflow-x-auto max-h-72">
-                            <table className="w-full text-left border-collapse">
-                                <thead>
-                                    <tr className="border-b border-slate-200/70 dark:border-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                                        <th className="py-2 pr-3">Node</th>
-                                        <th className="py-2 pl-2">Region / Zone / Rack</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-slate-200/50 dark:divide-slate-800/60 text-xs">
-                                    {nodes.map((node) => {
-                                        const currentVal = selectedByHost[node.hostname] || '';
-                                        const isLegacyOrCustom =
-                                            currentVal &&
-                                            !presetOptions.some((opt) => opt.key === currentVal);
-
-                                        return (
-                                            <tr key={node.hostname}>
-                                                <td className="py-2.5 pr-3 font-semibold text-slate-800 dark:text-slate-200 whitespace-nowrap">
-                                                    <div className="flex items-center gap-1.5">
-                                                        <Server size={13} className="text-slate-400" />
-                                                        {node.hostname}
-                                                    </div>
-                                                </td>
-                                                <td className="py-2.5 pl-2">
-                                                    <select
-                                                        id={`assign-node-topology-${node.hostname}`}
-                                                        value={currentVal}
-                                                        onChange={(e) =>
-                                                            setSelectedByHost((prev) => ({
-                                                                ...prev,
-                                                                [node.hostname]: e.target.value,
-                                                            }))
-                                                        }
-                                                        className="dxc-input w-full text-xs font-mono"
-                                                    >
-                                                        <option value="">— Unassigned —</option>
-                                                        {isLegacyOrCustom && (
-                                                            <option value={currentVal} disabled>
-                                                                {formatPresetLabel(JSON.parse(currentVal))} (not in presets)
-                                                            </option>
-                                                        )}
-                                                        {presetOptions.map((opt) => (
-                                                            <option key={opt.key} value={opt.key}>
-                                                                {opt.label}
-                                                            </option>
-                                                        ))}
-                                                    </select>
-                                                </td>
-                                            </tr>
-                                        );
-                                    })}
-                                </tbody>
-                            </table>
+                        <div className="max-h-72 overflow-y-auto">
+                            <DataTable
+                                rows={nodes}
+                                rowKey={(node) => node.hostname}
+                                columns={[
+                                    {
+                                        key: 'hostname',
+                                        label: 'Node',
+                                        nowrap: true,
+                                        className: 'font-semibold text-slate-800 dark:text-slate-200',
+                                        render: (node) => (
+                                            <div className="flex items-center gap-1.5">
+                                                <Server size={13} className="text-slate-400" />
+                                                {node.hostname}
+                                            </div>
+                                        ),
+                                    },
+                                    {
+                                        key: 'topology',
+                                        label: 'Region / Zone / Rack',
+                                        render: (node) => {
+                                            const currentVal = selectedByHost[node.hostname] || '';
+                                            const isLegacyOrCustom =
+                                                currentVal &&
+                                                !presetOptions.some((opt) => opt.key === currentVal);
+                                            return (
+                                                <select
+                                                    id={`assign-node-topology-${node.hostname}`}
+                                                    value={currentVal}
+                                                    onChange={(e) =>
+                                                        setSelectedByHost((prev) => ({
+                                                            ...prev,
+                                                            [node.hostname]: e.target.value,
+                                                        }))
+                                                    }
+                                                    className="dxc-input w-full text-xs font-mono"
+                                                >
+                                                    <option value="">— Unassigned —</option>
+                                                    {isLegacyOrCustom && (
+                                                        <option value={currentVal} disabled>
+                                                            {formatPresetLabel(JSON.parse(currentVal))} (not in presets)
+                                                        </option>
+                                                    )}
+                                                    {presetOptions.map((opt) => (
+                                                        <option key={opt.key} value={opt.key}>
+                                                            {opt.label}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            );
+                                        },
+                                    },
+                                ]}
+                            />
                         </div>
                     )}
                 </div>

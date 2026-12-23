@@ -20,10 +20,17 @@ from citadel.fw.model import get_engine, ts_now
 from citadel.backup_service.doris.backup_helpers import (
     build_drop_repository_sql,
     build_restore_snapshot_sql,
+    build_s3_client,
+    build_s3_tvf_insert_sql,
     exec_doris_sql_in_fe_pod,
+    get_s3_json_by_key,
+    parse_s3_uri,
     parse_tsv_rows,
+    sanitize_log_text,
+    should_use_path_style,
     validate_identifier,
 )
+from citadel.service.s3_storage.model import S3Storage
 from citadel.platform_service.doris.model import DorisPlatform, DorisPlatformState
 from citadel.platform_service.doris.service import (
     DorisPlatformService,
@@ -136,6 +143,9 @@ async def _step_restore_databases(
     ctx = restore_state.setdefault("context", {})
     repo_name = str(ctx.get("repo_name") or "")
     replication_num = int(ctx.get("replication_num") or min(3, target.be_replicas))
+    reserve_replica = bool(ctx.get("reserve_replica"))
+    scope_mode = str(ctx.get("scope_mode") or "include")
+    table_entries_by_db = ctx.get("table_entries_by_db") or {}
     completed_dbs = set(ctx.get("completed_databases") or [])
     kubeconfig = await svc.kubeconfig(target)
     namespace = await svc._resolve_namespace(target)
@@ -145,6 +155,7 @@ async def _step_restore_databases(
         db_name = validate_identifier(str(entry["database"]), "database name")
         snap_name = str(entry["snapshot_name"])
         backup_ts = str(entry["backup_timestamp"])
+        db_table_entries = table_entries_by_db.get(db_name) or None
         if db_name in completed_dbs:
             continue
 
@@ -183,7 +194,10 @@ async def _step_restore_databases(
                 snap_name,
                 repo_name,
                 backup_ts,
-                replication_num=replication_num,
+                replication_num=None if reserve_replica else replication_num,
+                reserve_replica=reserve_replica,
+                scope_mode=scope_mode,
+                table_entries=db_table_entries,
             )
             exec_doris_sql_in_fe_pod(
                 core_v1, namespace, target.name, admin_pass, restore_sql
@@ -621,3 +635,308 @@ async def _recover_stuck_doris_restore_tasks(stale_seconds: int = 60) -> int:
 def recover_stuck_doris_restore_tasks(stale_seconds: int = 60) -> int:
     """Periodic watchdog task to recover stuck coupled Doris restore workflows."""
     return run_async(_recover_stuck_doris_restore_tasks(stale_seconds=stale_seconds))
+
+
+DDL_REPLAY_ORDER: tuple[str, ...] = (
+    "catalog",
+    "database",
+    "table",
+    "view",
+    "materialized_view",
+    "role",
+    "user",
+    "grant",
+)
+
+
+def _is_already_exists_error(exc: Exception) -> bool:
+    """Return True when a Doris SQL error indicates the object already exists."""
+    msg = str(exc).lower()
+    return (
+        "already exists" in msg
+        or "errcode = 2" in msg and "exist" in msg
+        or "duplicate" in msg and "exist" in msg
+    )
+
+
+def _drop_sql_for_statement(stmt: dict[str, Any]) -> str | None:
+    """Build a DROP IF EXISTS statement for conflict_mode='replace'."""
+    kind = str(stmt.get("kind") or "")
+    db = stmt.get("database")
+    name = str(stmt.get("name") or "")
+    if not name:
+        return None
+    if kind == "catalog":
+        return f"DROP CATALOG IF EXISTS `{validate_identifier(name, 'catalog')}`;"
+    if kind == "database":
+        return f"DROP DATABASE IF EXISTS `{validate_identifier(name, 'database')}`;"
+    if kind == "table" and db:
+        return f"DROP TABLE IF EXISTS `{validate_identifier(db, 'database')}`.`{validate_identifier(name, 'table')}`;"
+    if kind == "view" and db:
+        return f"DROP VIEW IF EXISTS `{validate_identifier(db, 'database')}`.`{validate_identifier(name, 'view')}`;"
+    if kind == "materialized_view" and db:
+        return f"DROP MATERIALIZED VIEW IF EXISTS `{validate_identifier(db, 'database')}`.`{validate_identifier(name, 'materialized view')}`;"
+    return None
+
+
+async def _execute_ddl_restore_async(platform_id: int) -> dict[str, Any]:
+    """Replay a Doris DDL & Metadata bundle from S3 in dependency order."""
+    key = _lock_key(platform_id)
+    if not await acquire_task_lock(key):
+        return {"status": "skipped", "reason": "locked"}
+    engine = get_engine()
+    req = _make_background_request()
+    warnings: list[str] = []
+    applied = 0
+    skipped = 0
+    try:
+        async with AsyncSession(engine) as session:
+            target = await session.get(DorisPlatform, platform_id)
+            state = await _load_state_for_update(session, platform_id)
+            if not target or not state:
+                return {"status": "missing"}
+            rs = deepcopy((state.extra_data or {}).get("restore_state") or {})
+            if not rs or rs.get("status") != "in_progress":
+                return {"status": "idle"}
+            ctx = rs.setdefault("context", {})
+            s3_storage = await session.get(S3Storage, int(ctx["s3_storage_id"]))
+            if not s3_storage:
+                raise RuntimeError("S3 storage not found for DDL restore")
+            bucket, _ = parse_s3_uri(str(ctx["backup_destination"]))
+            bundle_key = f"{str(ctx['s3_prefix']).rstrip('/')}/bundle.json"
+            s3_client = build_s3_client(s3_storage)
+            bundle = await asyncio.to_thread(get_s3_json_by_key, s3_client, bucket, bundle_key)
+            if not bundle:
+                raise RuntimeError(f"DDL bundle '{bundle_key}' not found in S3")
+
+            conflict_mode = str(ctx.get("conflict_mode") or "skip").lower()
+            allowed_types = set(ctx.get("object_types") or DDL_REPLAY_ORDER)
+            allowed_dbs = {d for d in (ctx.get("databases") or []) if d}
+            statements = list(bundle.get("statements") or [])
+            order_idx = {k: i for i, k in enumerate(DDL_REPLAY_ORDER)}
+            statements.sort(key=lambda s: order_idx.get(str(s.get("kind") or ""), 99))
+
+            doris_svc = DorisPlatformService(req, session)
+            kubeconfig = await doris_svc.kubeconfig(target)
+            namespace = await doris_svc._resolve_namespace(target)
+            admin_pass = _decrypt_or_raw(target.admin_password)
+
+            def _replay() -> tuple[int, int, list[str]]:
+                k8s_client = doris_svc._build_k8s_client(kubeconfig)
+                core_v1 = client.CoreV1Api(k8s_client)
+                local_applied = 0
+                local_skipped = 0
+                local_warnings: list[str] = []
+                for stmt in statements:
+                    kind = str(stmt.get("kind") or "")
+                    if kind not in allowed_types:
+                        continue
+                    db_name = stmt.get("database")
+                    if allowed_dbs and db_name and db_name not in allowed_dbs:
+                        continue
+                    sql = str(stmt.get("sql") or "").strip()
+                    if not sql or sql.startswith("--"):
+                        local_skipped += 1
+                        continue
+                    if stmt.get("warning"):
+                        local_warnings.append(f"[{kind}] {stmt.get('name')}: {stmt['warning']}")
+                    if kind == "table" and db_name:
+                        exec_doris_sql_in_fe_pod(
+                            core_v1,
+                            namespace,
+                            target.name,
+                            admin_pass,
+                            f"CREATE DATABASE IF NOT EXISTS `{validate_identifier(db_name, 'database')}`;",
+                        )
+                    if conflict_mode == "replace":
+                        drop_sql = _drop_sql_for_statement(stmt)
+                        if drop_sql:
+                            exec_doris_sql_in_fe_pod(
+                                core_v1, namespace, target.name, admin_pass, drop_sql
+                            )
+                    exec_sql = f"USE `{validate_identifier(db_name, 'database')}`; {sql}" if (
+                        db_name and kind in ("table", "view", "materialized_view")
+                    ) else sql
+                    if not exec_sql.endswith(";"):
+                        exec_sql += ";"
+                    try:
+                        exec_doris_sql_in_fe_pod(
+                            core_v1, namespace, target.name, admin_pass, exec_sql
+                        )
+                        local_applied += 1
+                    except Exception as exc:
+                        if conflict_mode == "skip" and _is_already_exists_error(exc):
+                            local_skipped += 1
+                            continue
+                        if kind in ("user", "role", "grant"):
+                            local_warnings.append(
+                                f"[{kind}] {stmt.get('name')}: {sanitize_log_text(str(exc))[:200]}"
+                            )
+                            local_skipped += 1
+                            continue
+                        raise
+                return local_applied, local_skipped, local_warnings
+
+            applied, skipped, warnings = await asyncio.to_thread(_replay)
+            ctx["applied_count"] = applied
+            ctx["skipped_count"] = skipped
+            ctx["warnings"] = warnings
+            now_iso = _now_iso()
+            rs["status"] = "completed"
+            rs["error"] = None
+            rs["completed_at"] = now_iso
+            for step in rs.get("steps") or []:
+                step["status"] = "completed"
+                step["updated_at"] = now_iso
+                step["message"] = f"Applied {applied}, skipped {skipped}"
+            _persist_restore_state(state, rs)
+            await sync_task_run(
+                session,
+                rs.get("run_id"),
+                status="completed",
+                steps=rs.get("steps"),
+                context=ctx,
+                completed_at=now_iso,
+            )
+            await session.commit()
+            return {"status": "completed", "applied": applied, "skipped": skipped, "warnings": warnings}
+    except Exception as exc:
+        logger.exception("DDL restore failed for platform %s: %s", platform_id, exc)
+        await _mark_restore_workflow_error(platform_id, exc)
+        raise
+    finally:
+        await release_task_lock(key)
+
+
+@app.task(acks_late=True, reject_on_worker_lost=True)
+def execute_doris_ddl_restore_task(platform_id: int) -> dict[str, Any]:
+    """Celery task entrypoint to replay a Doris DDL & Metadata backup bundle."""
+    return run_async(_execute_ddl_restore_async(platform_id))
+
+
+async def _execute_export_restore_async(platform_id: int) -> dict[str, Any]:
+    """Restore exported Parquet tables from S3 into Doris via S3 TVF INSERT INTO."""
+    key = _lock_key(platform_id)
+    if not await acquire_task_lock(key):
+        return {"status": "skipped", "reason": "locked"}
+    engine = get_engine()
+    req = _make_background_request()
+    try:
+        async with AsyncSession(engine) as session:
+            target = await session.get(DorisPlatform, platform_id)
+            state = await _load_state_for_update(session, platform_id)
+            if not target or not state:
+                return {"status": "missing"}
+            rs = deepcopy((state.extra_data or {}).get("restore_state") or {})
+            if not rs or rs.get("status") != "in_progress":
+                return {"status": "idle"}
+            ctx = rs.setdefault("context", {})
+            s3_storage = await session.get(S3Storage, int(ctx["s3_storage_id"]))
+            if not s3_storage:
+                raise RuntimeError("S3 storage not found for export restore")
+            bucket, _ = parse_s3_uri(str(ctx["backup_destination"]))
+            endpoint = (s3_storage.endpoint_url or "").strip()
+            region = s3_storage.region or "us-east-1"
+            access_key = s3_storage.access_key or ""
+            secret_key = _decrypt_or_raw(s3_storage.secret_key or "")
+            use_path_style = should_use_path_style(endpoint)
+            truncate_before = bool(ctx.get("truncate_before_load"))
+            target_db_override = ctx.get("target_database") or None
+            table_mappings = ctx.get("table_mappings") or {}
+            tables = list(ctx.get("tables") or [])
+
+            doris_svc = DorisPlatformService(req, session)
+            kubeconfig = await doris_svc.kubeconfig(target)
+            namespace = await doris_svc._resolve_namespace(target)
+            admin_pass = _decrypt_or_raw(target.admin_password)
+
+            def _load_tables() -> dict[str, int]:
+                k8s_client = doris_svc._build_k8s_client(kubeconfig)
+                core_v1 = client.CoreV1Api(k8s_client)
+                counts: dict[str, int] = {}
+                for entry in tables:
+                    src_db = validate_identifier(str(entry["database"]), "source database")
+                    src_tbl = validate_identifier(str(entry["table"]), "source table")
+                    dst_db = validate_identifier(
+                        str(target_db_override or src_db), "target database"
+                    )
+                    dst_tbl = validate_identifier(
+                        str(table_mappings.get(f"{src_db}.{src_tbl}") or src_tbl),
+                        "target table",
+                    )
+                    tbl_prefix = str(entry["s3_prefix"]).rstrip("/")
+                    s3_uri = f"s3://{bucket}/{tbl_prefix}/*.parquet"
+                    if truncate_before:
+                        exec_doris_sql_in_fe_pod(
+                            core_v1,
+                            namespace,
+                            target.name,
+                            admin_pass,
+                            f"TRUNCATE TABLE `{dst_db}`.`{dst_tbl}`;",
+                        )
+                    insert_sql = build_s3_tvf_insert_sql(
+                        target_db=dst_db,
+                        target_table=dst_tbl,
+                        s3_uri=s3_uri,
+                        endpoint=endpoint,
+                        region=region,
+                        access_key=access_key,
+                        secret_key=secret_key,
+                        file_format="parquet",
+                        use_path_style=use_path_style,
+                    )
+                    exec_doris_sql_in_fe_pod(
+                        core_v1,
+                        namespace,
+                        target.name,
+                        admin_pass,
+                        insert_sql,
+                        timeout=DEFAULT_RESTORE_POLL_TIMEOUT_SECONDS,
+                    )
+                    cnt_rows = parse_tsv_rows(
+                        exec_doris_sql_in_fe_pod(
+                            core_v1,
+                            namespace,
+                            target.name,
+                            admin_pass,
+                            f"SELECT COUNT(*) AS cnt FROM `{dst_db}`.`{dst_tbl}`;",
+                        )
+                    )
+                    counts[f"{dst_db}.{dst_tbl}"] = int(
+                        (cnt_rows[0].get("cnt") if cnt_rows else 0) or 0
+                    )
+                return counts
+
+            row_counts = await asyncio.to_thread(_load_tables)
+            ctx["row_counts"] = row_counts
+            now_iso = _now_iso()
+            rs["status"] = "completed"
+            rs["error"] = None
+            rs["completed_at"] = now_iso
+            for step in rs.get("steps") or []:
+                step["status"] = "completed"
+                step["updated_at"] = now_iso
+                step["message"] = f"Loaded {len(row_counts)} table(s)"
+            _persist_restore_state(state, rs)
+            await sync_task_run(
+                session,
+                rs.get("run_id"),
+                status="completed",
+                steps=rs.get("steps"),
+                context=ctx,
+                completed_at=now_iso,
+            )
+            await session.commit()
+            return {"status": "completed", "row_counts": row_counts}
+    except Exception as exc:
+        logger.exception("Export restore failed for platform %s: %s", platform_id, exc)
+        await _mark_restore_workflow_error(platform_id, exc)
+        raise
+    finally:
+        await release_task_lock(key)
+
+
+@app.task(acks_late=True, reject_on_worker_lost=True)
+def execute_doris_export_restore_task(platform_id: int) -> dict[str, Any]:
+    """Celery task entrypoint to restore Doris Parquet exports via S3 TVF."""
+    return run_async(_execute_export_restore_async(platform_id))

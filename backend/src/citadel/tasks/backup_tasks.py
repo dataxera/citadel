@@ -100,6 +100,56 @@ def sync_doris_backup_repository_task(repo_id: int) -> dict:
     return run_async(_sync_doris_repo(repo_id))
 
 
+async def _sync_doris_ddl_repo(repo_id: int) -> dict:
+    """Sync S3 DDL & Metadata backup manifests for a single Doris backup repository."""
+    lock_key = f"backup_sync:doris_ddl:{repo_id}"
+    acquired = await acquire_task_lock(lock_key, ttl=300)
+    if not acquired:
+        return {"status": "skipped", "reason": "locked"}
+    try:
+        async with AsyncSession(get_engine()) as session:
+            svc = DorisBackupService(_make_bg_request(), session)
+            repo = await session.get(DorisBackupRepository, repo_id)
+            if not repo:
+                return {"status": "missing"}
+            result = await svc.sync_ddl_backups(repo)
+            await session.commit()
+            return result
+    finally:
+        await release_task_lock(lock_key)
+
+
+async def _sync_doris_export_repo(repo_id: int) -> dict:
+    """Sync S3 Parquet Export manifests for a single Doris backup repository."""
+    lock_key = f"backup_sync:doris_export:{repo_id}"
+    acquired = await acquire_task_lock(lock_key, ttl=300)
+    if not acquired:
+        return {"status": "skipped", "reason": "locked"}
+    try:
+        async with AsyncSession(get_engine()) as session:
+            svc = DorisBackupService(_make_bg_request(), session)
+            repo = await session.get(DorisBackupRepository, repo_id)
+            if not repo:
+                return {"status": "missing"}
+            result = await svc.sync_export_backups(repo)
+            await session.commit()
+            return result
+    finally:
+        await release_task_lock(lock_key)
+
+
+@app.task(name="citadel.tasks.backup_tasks.sync_doris_ddl_repository_task")
+def sync_doris_ddl_repository_task(repo_id: int) -> dict:
+    """Celery task to sync DDL & Metadata backup records for a Doris repository."""
+    return run_async(_sync_doris_ddl_repo(repo_id))
+
+
+@app.task(name="citadel.tasks.backup_tasks.sync_doris_export_repository_task")
+def sync_doris_export_repository_task(repo_id: int) -> dict:
+    """Celery task to sync Parquet export records for a Doris repository."""
+    return run_async(_sync_doris_export_repo(repo_id))
+
+
 @app.task(name="citadel.tasks.backup_tasks.sync_all_backup_repositories_task")
 def sync_all_backup_repositories_task() -> dict:
     """Periodic Celery task to synchronize all PostgreSQL and Doris backup repositories."""

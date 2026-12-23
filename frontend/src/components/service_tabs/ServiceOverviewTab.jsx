@@ -19,6 +19,7 @@ import apiClient from '../../services/api';
 import { useResourcePermissions } from '../../hooks/usePermissions';
 import { useVisibilityPolling } from '../../hooks/useStatePolling';
 import { cn } from '../../utils/cn';
+import DataTable from '../DataTable';
 import PageLayout from '../PageLayout';
 import PodsTable from '../PodsTable';
 import StoragePanel from '../StoragePanel';
@@ -386,49 +387,48 @@ const ServiceOverviewTab = ({
                 {services.length === 0 ? (
                     <div className="p-6 text-sm text-slate-500 text-center">No Kubernetes services found for this service.</div>
                 ) : (
-                    <div className="overflow-x-auto">
-                        <table className="w-full text-left text-sm">
-                            <thead className="bg-slate-50 dark:bg-slate-800/50 text-xs uppercase text-slate-500">
-                                <tr>
-                                    <th className="px-5 py-3">Service</th>
-                                    <th className="px-5 py-3">Type</th>
-                                    <th className="px-5 py-3">Cluster IP</th>
-                                    <th className="px-5 py-3">External IPs</th>
-                                    <th className="px-5 py-3">Ports & Probe Status</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                                {services.map((svc) => (
-                                    <tr key={svc.name} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
-                                        <td className="px-5 py-3 font-mono text-xs font-semibold text-slate-800 dark:text-slate-200">
-                                            {svc.name}
-                                        </td>
-                                        <td className="px-5 py-3 text-xs">{svc.type}</td>
-                                        <td className="px-5 py-3 font-mono text-xs text-slate-500">{svc.cluster_ip || '—'}</td>
-                                        <td className="px-5 py-3 font-mono text-xs text-slate-500">
-                                            {svc.external_ips?.length ? svc.external_ips.join(', ') : '—'}
-                                        </td>
-                                        <td className="px-5 py-3">
-                                            <div className="flex flex-wrap gap-2">
-                                                {(svc.ports || []).map((p, idx) => (
-                                                    <div
-                                                        key={`${svc.name}-${p.port}-${idx}`}
-                                                        className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 text-xs"
-                                                    >
-                                                        <span className="font-mono font-semibold">
-                                                            {p.port}/{p.protocol}
-                                                        </span>
-                                                        {p.name && <span className="text-slate-400">({p.name})</span>}
-                                                        <ProbeBadge probe={p.probe} />
-                                                    </div>
-                                                ))}
+                    <DataTable
+                        bordered={false}
+                        rows={services}
+                        rowKey={(svc) => svc.name}
+                        columns={[
+                            {
+                                key: 'name',
+                                label: 'Service',
+                                mono: true,
+                                className: 'font-semibold text-slate-800 dark:text-slate-200',
+                            },
+                            { key: 'type', label: 'Type' },
+                            { key: 'cluster_ip', label: 'Cluster IP', mono: true, className: 'text-slate-500', render: (svc) => svc.cluster_ip || '—' },
+                            {
+                                key: 'external_ips',
+                                label: 'External IPs',
+                                mono: true,
+                                className: 'text-slate-500',
+                                render: (svc) => (svc.external_ips?.length ? svc.external_ips.join(', ') : '—'),
+                            },
+                            {
+                                key: 'ports',
+                                label: 'Ports & Probe Status',
+                                render: (svc) => (
+                                    <div className="flex flex-wrap gap-2">
+                                        {(svc.ports || []).map((p, idx) => (
+                                            <div
+                                                key={`${svc.name}-${p.port}-${idx}`}
+                                                className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 text-xs"
+                                            >
+                                                <span className="font-mono font-semibold">
+                                                    {p.port}/{p.protocol}
+                                                </span>
+                                                {p.name && <span className="text-slate-400">({p.name})</span>}
+                                                <ProbeBadge probe={p.probe} />
                                             </div>
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
+                                        ))}
+                                    </div>
+                                ),
+                            },
+                        ]}
+                    />
                 )}
             </div>
 

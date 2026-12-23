@@ -20,6 +20,7 @@ import {
     AlertTriangle,
     XCircle,
 } from 'lucide-react';
+import DataTable from '../../components/DataTable';
 import Modal from '../../components/Modal';
 import { useNotification } from '../../providers/NotificationProvider';
 import { useVisibilityPolling } from '../../hooks/useStatePolling';
@@ -496,103 +497,103 @@ const BackupsTab = ({
                         No backups found for this cluster yet.
                     </div>
                 ) : (
-                    <div className="overflow-x-auto">
-                        <table className="w-full text-left text-xs">
-                            <thead className="bg-slate-100/70 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 uppercase tracking-wider">
-                                <tr>
-                                    <th className="px-4 py-3">Name</th>
-                                    <th className="px-4 py-3">Status</th>
-                                    <th className="px-4 py-3">Type</th>
-                                    <th className="px-4 py-3">Backup Path</th>
-                                    <th className="px-4 py-3">Started</th>
-                                    <th className="px-4 py-3">Duration</th>
-                                    <th className="px-4 py-3 text-right">Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                                {backups.map((b) => {
+                    <DataTable
+                        bordered={false}
+                        paginated
+                        rows={backups}
+                        rowKey={(b) => b.name}
+                        columns={[
+                            {
+                                key: 'name',
+                                label: 'Name',
+                                mono: true,
+                                className: 'font-medium text-slate-900 dark:text-slate-100',
+                            },
+                            {
+                                key: 'phase',
+                                label: 'Status',
+                                render: (b) => {
                                     const phaseKey = (b.phase || 'pending').toLowerCase();
                                     const phaseClass =
                                         PHASE_STYLES[phaseKey] ||
                                         'bg-slate-500/15 text-slate-300 border-slate-500/30';
+                                    return (
+                                        <span
+                                            className={cn(
+                                                'inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-medium capitalize',
+                                                phaseClass
+                                            )}
+                                        >
+                                            {phaseKey === 'completed' && <CheckCircle2 size={12} />}
+                                            {phaseKey === 'failed' && <XCircle size={12} />}
+                                            {['running', 'pending', 'paused'].includes(phaseKey) && (
+                                                <Clock size={12} />
+                                            )}
+                                            {b.phase}
+                                        </span>
+                                    );
+                                },
+                            },
+                            {
+                                key: 'trigger_type',
+                                label: 'Type',
+                                className: 'capitalize',
+                                render: (b) => b.trigger_type || 'manual',
+                            },
+                            { key: 'backup_name', label: 'Backup Path', mono: true, render: (b) => b.backup_name || '—' },
+                            { key: 'started_at', label: 'Started', nowrap: true, render: (b) => formatDateTime(b.started_at || b.creation_timestamp) },
+                            {
+                                key: 'duration',
+                                label: 'Duration',
+                                nowrap: true,
+                                render: (b) => (b.trigger_type === 'continuous' ? 'Continuous' : formatDuration(b.started_at, b.stopped_at)),
+                            },
+                            {
+                                key: 'actions',
+                                label: 'Actions',
+                                align: 'right',
+                                render: (b) => {
+                                    const phaseKey = (b.phase || 'pending').toLowerCase();
                                     const isContinuous = b.trigger_type === 'continuous';
                                     const canRestore = isContinuous
                                         ? Boolean(b.backup_name && (b.running || b.paused || b.backup_state === 'Stopped'))
                                         : phaseKey === 'completed';
-
                                     return (
-                                        <tr
-                                            key={b.name}
-                                            className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
-                                        >
-                                            <td className="px-4 py-3 font-mono font-medium text-slate-900 dark:text-slate-100">
-                                                {b.name}
-                                            </td>
-                                            <td className="px-4 py-3">
-                                                <span
-                                                    className={cn(
-                                                        'inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-medium capitalize',
-                                                        phaseClass
-                                                    )}
+                                        <div className="inline-flex items-center gap-1.5">
+                                            <button
+                                                type="button"
+                                                onClick={() => handleOpenDetails(b)}
+                                                title="Backup Details"
+                                                className="dxc-fdb-backup-details-btn p-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                            >
+                                                <Info size={14} />
+                                            </button>
+                                            <button
+                                                type="button"
+                                                disabled={!canRestore}
+                                                onClick={() => openRestoreModal(b)}
+                                                title="Restore to New Cluster"
+                                                className="dxc-fdb-backup-restore-btn inline-flex items-center gap-1 px-2 py-1 rounded-md border border-blue-500/40 text-blue-400 hover:bg-blue-500/10 disabled:opacity-40 disabled:cursor-not-allowed"
+                                            >
+                                                <RotateCcw size={13} />
+                                                Restore
+                                            </button>
+                                            {!isContinuous && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setDeleteTarget(b)}
+                                                    title="Delete Backup Job"
+                                                    className="dxc-fdb-backup-delete-btn p-1.5 rounded-md border border-rose-500/30 text-rose-400 hover:bg-rose-500/10"
                                                 >
-                                                    {phaseKey === 'completed' && <CheckCircle2 size={12} />}
-                                                    {phaseKey === 'failed' && <XCircle size={12} />}
-                                                    {['running', 'pending', 'paused'].includes(phaseKey) && (
-                                                        <Clock size={12} />
-                                                    )}
-                                                    {b.phase}
-                                                </span>
-                                            </td>
-                                            <td className="px-4 py-3 capitalize text-slate-600 dark:text-slate-300">
-                                                {b.trigger_type || 'manual'}
-                                            </td>
-                                            <td className="px-4 py-3 font-mono text-slate-600 dark:text-slate-300">
-                                                {b.backup_name || '—'}
-                                            </td>
-                                            <td className="px-4 py-3 text-slate-600 dark:text-slate-300">
-                                                {formatDateTime(b.started_at || b.creation_timestamp)}
-                                            </td>
-                                            <td className="px-4 py-3 text-slate-600 dark:text-slate-300">
-                                                {isContinuous ? 'Continuous' : formatDuration(b.started_at, b.stopped_at)}
-                                            </td>
-                                            <td className="px-4 py-3 text-right">
-                                                <div className="inline-flex items-center gap-1.5">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => handleOpenDetails(b)}
-                                                        title="Backup Details"
-                                                        className="dxc-fdb-backup-details-btn p-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-                                                    >
-                                                        <Info size={14} />
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        disabled={!canRestore}
-                                                        onClick={() => openRestoreModal(b)}
-                                                        title="Restore to New Cluster"
-                                                        className="dxc-fdb-backup-restore-btn inline-flex items-center gap-1 px-2 py-1 rounded-md border border-blue-500/40 text-blue-400 hover:bg-blue-500/10 disabled:opacity-40 disabled:cursor-not-allowed"
-                                                    >
-                                                        <RotateCcw size={13} />
-                                                        Restore
-                                                    </button>
-                                                    {!isContinuous && (
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => setDeleteTarget(b)}
-                                                            title="Delete Backup Job"
-                                                            className="dxc-fdb-backup-delete-btn p-1.5 rounded-md border border-rose-500/30 text-rose-400 hover:bg-rose-500/10"
-                                                        >
-                                                            <Trash2 size={14} />
-                                                        </button>
-                                                    )}
-                                                </div>
-                                            </td>
-                                        </tr>
+                                                    <Trash2 size={14} />
+                                                </button>
+                                            )}
+                                        </div>
                                     );
-                                })}
-                            </tbody>
-                        </table>
-                    </div>
+                                },
+                            },
+                        ]}
+                    />
                 )}
             </div>
 

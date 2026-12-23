@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { cn } from '../utils/cn';
 import ContainerSelectModal from './ContainerSelectModal';
+import DataTable from './DataTable';
 import ResourceConfirmModal from './ResourceConfirmModal';
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
@@ -203,55 +204,65 @@ const PodsTable = ({
             {visiblePods.length === 0 ? (
                 <div className="p-6 text-sm text-slate-500 text-center">{emptyMessage}</div>
             ) : (
-                <div className="overflow-x-auto">
-                    <table id={id} className="w-full text-left text-sm">
-                        <thead className="bg-slate-50 dark:bg-slate-800/50 text-xs uppercase text-slate-500">
-                            <tr>
-                                <th className="px-5 py-3">Name</th>
-                                {showNamespace && <th className="px-5 py-3">Namespace</th>}
-                                <th className="px-5 py-3">Status</th>
-                                <th className="px-5 py-3">Ready</th>
-                                <th className="px-5 py-3">Restarts</th>
-                                <th className="px-5 py-3">Node</th>
-                                <th className="px-5 py-3">Pod IP</th>
-                                <th className="px-5 py-3">Age</th>
-                                {showActionsColumn && (
-                                    <th className="px-5 py-3 text-right">Actions</th>
-                                )}
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                            {pagedPods.map((pod) => {
-                                const podKey = `${pod.namespace || ''}/${pod.name}`;
-                                return (
-                                <tr
-                                    key={podKey}
-                                    className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30"
-                                >
-                                    <td className="px-5 py-3 font-mono text-xs font-semibold text-slate-800 dark:text-slate-200">
-                                        {pod.name}
-                                    </td>
-                                    {showNamespace && (
-                                        <td className="px-5 py-3 font-mono text-xs text-slate-600 dark:text-slate-300">
-                                            {pod.namespace || '—'}
-                                        </td>
-                                    )}
-                                    <td className="px-5 py-3">
-                                        <PodPhaseBadge phase={pod.phase} reason={pod.status_reason} />
-                                    </td>
-                                    <td className="px-5 py-3 font-mono text-xs">{pod.ready}</td>
-                                    <td className="px-5 py-3 font-mono text-xs">{pod.restarts}</td>
-                                    <td className="px-5 py-3 font-mono text-xs text-slate-500">
-                                        {pod.node_name || '—'}
-                                    </td>
-                                    <td className="px-5 py-3 font-mono text-xs text-slate-500">
-                                        {pod.pod_ip || '—'}
-                                    </td>
-                                    <td className="px-5 py-3 font-mono text-xs text-slate-500">
-                                        {formatPodAge(pod.created_at)}
-                                    </td>
-                                    {showActionsColumn && (
-                                        <td className="px-5 py-3 text-right">
+                <DataTable
+                    id={id}
+                    bordered={false}
+                    rows={pagedPods}
+                    rowKey={(pod) => `${pod.namespace || ''}/${pod.name}`}
+                    columns={[
+                        {
+                            key: 'name',
+                            label: 'Name',
+                            mono: true,
+                            className: 'font-semibold text-slate-800 dark:text-slate-200',
+                        },
+                        ...(showNamespace
+                            ? [
+                                {
+                                    key: 'namespace',
+                                    label: 'Namespace',
+                                    mono: true,
+                                    render: (pod) => pod.namespace || '—',
+                                },
+                            ]
+                            : []),
+                        {
+                            key: 'status',
+                            label: 'Status',
+                            render: (pod) => <PodPhaseBadge phase={pod.phase} reason={pod.status_reason} />,
+                        },
+                        { key: 'ready', label: 'Ready', mono: true },
+                        { key: 'restarts', label: 'Restarts', mono: true },
+                        {
+                            key: 'node_name',
+                            label: 'Node',
+                            mono: true,
+                            className: 'text-slate-500',
+                            render: (pod) => pod.node_name || '—',
+                        },
+                        {
+                            key: 'pod_ip',
+                            label: 'Pod IP',
+                            mono: true,
+                            className: 'text-slate-500',
+                            render: (pod) => pod.pod_ip || '—',
+                        },
+                        {
+                            key: 'age',
+                            label: 'Age',
+                            mono: true,
+                            className: 'text-slate-500',
+                            render: (pod) => formatPodAge(pod.created_at),
+                        },
+                        ...(showActionsColumn
+                            ? [
+                                {
+                                    key: 'actions',
+                                    label: 'Actions',
+                                    align: 'right',
+                                    render: (pod) => {
+                                        const podKey = `${pod.namespace || ''}/${pod.name}`;
+                                        return (
                                             <button
                                                 type="button"
                                                 aria-label={`Actions for pod ${podKey}`}
@@ -260,14 +271,13 @@ const PodsTable = ({
                                             >
                                                 <MoreVertical size={15} />
                                             </button>
-                                        </td>
-                                    )}
-                                </tr>
-                                );
-                            })}
-                        </tbody>
-                    </table>
-                </div>
+                                        );
+                                    },
+                                },
+                            ]
+                            : []),
+                    ]}
+                />
             )}
             {visiblePods.length > 0 && (
                 <div

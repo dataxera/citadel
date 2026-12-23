@@ -16,6 +16,7 @@ import {
     Trash2,
 } from 'lucide-react';
 import api from '../../../services/api';
+import DataTable from '../../../components/DataTable';
 import DynamicForm from '../../../components/DynamicForm';
 import Modal from '../../../components/Modal';
 import { useNotification } from '../../../providers/NotificationProvider';
@@ -358,7 +359,7 @@ const PgSqlBackupRepositoryView = ({ repoId, darkMode = true }) => {
                             type="button"
                             onClick={() => setActiveTab(tab.id)}
                             className={cn(
-                                'inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors',
+                                'dxc-service-tab-btn inline-flex min-h-[40px] items-center gap-1.5 px-3.5 py-2 text-sm font-semibold tracking-wide border-b-2 whitespace-nowrap transition-all',
                                 activeTab === tab.id
                                     ? 'border-blue-500 text-blue-600 dark:text-blue-400'
                                     : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
@@ -396,56 +397,80 @@ const PgSqlBackupRepositoryView = ({ repoId, darkMode = true }) => {
                             {filteredBackups.length} backup{filteredBackups.length === 1 ? '' : 's'}
                         </span>
                     </div>
-                    <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11141a]">
-                    <table className="w-full text-left text-xs">
-                        <thead className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400">
-                            <tr>
-                                <th className="px-4 py-3 font-semibold">Source Cluster</th>
-                                <th className="px-4 py-3 font-semibold">Backup</th>
-                                <th className="px-4 py-3 font-semibold">Project</th>
-                                <th className="px-4 py-3 font-semibold">Trigger</th>
-                                <th className="px-4 py-3 font-semibold">Status</th>
-                                <th className="px-4 py-3 font-semibold">Started</th>
-                                <th className="px-4 py-3 font-semibold">Completed</th>
-                                <th className="px-4 py-3 font-semibold text-right">Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
-                            {filteredBackups.length === 0 ? (
-                                <tr>
-                                    <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
-                                        {backupClusterFilter
-                                            ? `No backups recorded for cluster "${backupClusterFilter}".`
-                                            : 'No backups recorded yet. Trigger a manual backup or click Refresh.'}
-                                    </td>
-                                </tr>
-                            ) : (
-                                filteredBackups.map((rec) => {
+                    <DataTable
+                        id="pgsql-backups-table"
+                        title="Backups"
+                        showCount
+                        paginated
+                        rows={filteredBackups}
+                        emptyMessage={
+                            backupClusterFilter
+                                ? `No backups recorded for cluster "${backupClusterFilter}".`
+                                : 'No backups recorded yet. Trigger a manual backup or click Refresh.'
+                        }
+                        columns={[
+                            {
+                                key: 'source_cluster_name',
+                                label: 'Source Cluster',
+                                nowrap: true,
+                                className: 'font-medium text-slate-900 dark:text-white',
+                            },
+                            {
+                                key: 'backup_identifier',
+                                label: 'Backup',
+                                mono: true,
+                                nowrap: true,
+                            },
+                            {
+                                key: 'source_project_name',
+                                label: 'Project',
+                                render: (rec) => rec.source_project_name || '—',
+                            },
+                            {
+                                key: 'trigger_type',
+                                label: 'Trigger',
+                                nowrap: true,
+                                className: 'capitalize',
+                            },
+                            {
+                                key: 'status',
+                                label: 'Status',
+                                render: (rec) => (
+                                    <>
+                                        <span
+                                            title={rec.error_message || undefined}
+                                            className={cn('px-2.5 py-0.5 rounded-full text-xs font-semibold capitalize', STATUS_BADGE[rec.status] || STATUS_BADGE.pending)}
+                                        >
+                                            {rec.status}
+                                        </span>
+                                        {rec.error_message && (
+                                            <p className="text-xs text-rose-500 mt-1 max-w-xs truncate" title={rec.error_message}>
+                                                {rec.error_message}
+                                            </p>
+                                        )}
+                                    </>
+                                ),
+                            },
+                            {
+                                key: 'started_at',
+                                label: 'Started',
+                                nowrap: true,
+                                render: (rec) => formatDateTime(rec.started_at),
+                            },
+                            {
+                                key: 'completed_at',
+                                label: 'Completed',
+                                nowrap: true,
+                                render: (rec) => formatDateTime(rec.completed_at),
+                            },
+                            {
+                                key: 'actions',
+                                label: 'Actions',
+                                align: 'right',
+                                render: (rec) => {
                                     const canRestore = rec.status === 'completed';
                                     return (
-                                    <tr key={rec.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
-                                        <td className="px-4 py-3 font-medium text-slate-900 dark:text-white">{rec.source_cluster_name}</td>
-                                        <td className="px-4 py-3 font-mono text-slate-700 dark:text-slate-300">
-                                            {rec.backup_identifier}
-                                        </td>
-                                        <td className="px-4 py-3">{rec.source_project_name || '—'}</td>
-                                        <td className="px-4 py-3 capitalize">{rec.trigger_type}</td>
-                                        <td className="px-4 py-3">
-                                            <span
-                                                title={rec.error_message || undefined}
-                                                className={cn('px-2 py-0.5 rounded-full text-[11px] font-semibold capitalize', STATUS_BADGE[rec.status] || STATUS_BADGE.pending)}
-                                            >
-                                                {rec.status}
-                                            </span>
-                                            {rec.error_message && (
-                                                <p className="text-[11px] text-rose-500 mt-1 max-w-xs truncate" title={rec.error_message}>
-                                                    {rec.error_message}
-                                                </p>
-                                            )}
-                                        </td>
-                                        <td className="px-4 py-3 whitespace-nowrap">{formatDateTime(rec.started_at)}</td>
-                                        <td className="px-4 py-3 whitespace-nowrap">{formatDateTime(rec.completed_at)}</td>
-                                        <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap">
+                                        <div className="inline-flex items-center gap-1.5">
                                             <button
                                                 type="button"
                                                 disabled={!canRestore}
@@ -477,14 +502,12 @@ const PgSqlBackupRepositoryView = ({ repoId, darkMode = true }) => {
                                             >
                                                 <Trash2 size={12} />
                                             </button>
-                                        </td>
-                                    </tr>
+                                        </div>
                                     );
-                                })
-                            )}
-                        </tbody>
-                    </table>
-                    </div>
+                                },
+                            },
+                        ]}
+                    />
                 </div>
             )}
 
@@ -529,99 +552,104 @@ const PgSqlBackupRepositoryView = ({ repoId, darkMode = true }) => {
                                 Continuous WAL archiving windows for point-in-time recovery.
                             </p>
                         </div>
-                        <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11141a]">
-                            <table className="w-full text-left text-xs">
-                                <thead className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400">
-                                    <tr>
-                                        <th className="px-4 py-3 font-semibold">Source Cluster</th>
-                                        <th className="px-4 py-3 font-semibold">Earliest Recoverability</th>
-                                        <th className="px-4 py-3 font-semibold">Latest Archived WAL</th>
-                                        <th className="px-4 py-3 font-semibold">WAL Segments</th>
-                                        <th className="px-4 py-3 font-semibold">Total Size</th>
-                                        <th className="px-4 py-3 font-semibold text-right">Actions</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
-                                    {walLoading && recoveryWindows.length === 0 ? (
-                                        <tr>
-                                            <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
-                                                Scanning recovery windows from S3...
-                                            </td>
-                                        </tr>
-                                    ) : recoveryWindows.length === 0 ? (
-                                        <tr>
-                                            <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
-                                                {walClusterFilter
-                                                    ? `No recovery window found for cluster "${walClusterFilter}".`
-                                                    : 'No PostgreSQL clusters with archived backups or WAL segments yet.'}
-                                            </td>
-                                        </tr>
-                                    ) : (
-                                        recoveryWindows.map((win) => {
-                                            const walAge = formatRelativeAge(win.latest_wal_at);
-                                            const ageBadgeClass = walAge?.tone === 'fresh'
-                                                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                                                : walAge?.tone === 'warn'
-                                                    ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
-                                                    : 'bg-rose-500/15 text-rose-600 dark:text-rose-400';
-                                            return (
-                                            <tr key={win.cluster_s3_key || win.source_cluster_name} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
-                                                <td className="px-4 py-3 font-medium text-slate-900 dark:text-white">
-                                                    {win.source_cluster_name}
-                                                </td>
-                                                <td className="px-4 py-3 whitespace-nowrap">
-                                                    {win.earliest_backup_at
-                                                        ? formatDateTime(win.earliest_backup_at)
-                                                        : <span className="text-amber-600 dark:text-amber-400">No base backup</span>}
-                                                </td>
-                                                <td className="px-4 py-3 whitespace-nowrap">
-                                                    <span>{formatDateTime(win.latest_wal_at)}</span>
-                                                    {walAge && (
-                                                        <span className={cn('ml-2 px-1.5 py-0.5 rounded-full text-[10px] font-semibold', ageBadgeClass)}>
-                                                            {walAge.label}
-                                                        </span>
-                                                    )}
-                                                </td>
-                                                <td className="px-4 py-3">{win.wal_count}</td>
-                                                <td className="px-4 py-3">{formatBytes(win.total_size_bytes)}</td>
-                                                <td className="px-4 py-3 text-right">
-                                                    <button
-                                                        type="button"
-                                                        disabled={!win.has_base_backup}
-                                                        title={!win.has_base_backup ? 'Requires at least one completed base backup for PITR' : 'Restore cluster to a point in time'}
-                                                        onClick={() => {
-                                                            setRestoreRecord({
-                                                                id: null,
-                                                                source_cluster_name: win.source_cluster_name,
-                                                                cluster_s3_key: win.cluster_s3_key,
-                                                                earliest_backup_at: win.earliest_backup_at,
-                                                                latest_wal_at: win.latest_wal_at,
-                                                            });
-                                                            setRestoreForm({
-                                                                target_name: `${win.source_cluster_name}-pitr`,
-                                                                target_project_id: projects?.[0]?.id || '',
-                                                                target_time: toDateTimeLocalInput(win.latest_wal_at),
-                                                                instances: 3,
-                                                                storage_size: '5Gi',
-                                                            });
-                                                        }}
-                                                        className={cn(
-                                                            'inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium',
-                                                            win.has_base_backup
-                                                                ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400 hover:bg-blue-500/20'
-                                                                : 'bg-slate-500/10 text-slate-400 cursor-not-allowed'
-                                                        )}
-                                                    >
-                                                        <RotateCcw size={12} /> Restore
-                                                    </button>
-                                                </td>
-                                            </tr>
-                                            );
-                                        })
-                                    )}
-                                </tbody>
-                            </table>
-                        </div>
+                        <DataTable
+                            id="pgsql-wal-recovery-table"
+                            title="WAL Recovery Windows"
+                            showCount
+                            paginated
+                            rows={recoveryWindows}
+                            rowKey={(win) => win.cluster_s3_key || win.source_cluster_name}
+                            emptyMessage={
+                                walLoading && recoveryWindows.length === 0
+                                    ? 'Scanning recovery windows from S3...'
+                                    : walClusterFilter
+                                        ? `No recovery window found for cluster "${walClusterFilter}".`
+                                        : 'No PostgreSQL clusters with archived backups or WAL segments yet.'
+                            }
+                            columns={[
+                                {
+                                    key: 'source_cluster_name',
+                                    label: 'Source Cluster',
+                                    nowrap: true,
+                                    className: 'font-medium text-slate-900 dark:text-white',
+                                },
+                                {
+                                    key: 'earliest_backup_at',
+                                    label: 'Earliest Recoverability',
+                                    nowrap: true,
+                                    render: (win) =>
+                                        win.earliest_backup_at
+                                            ? formatDateTime(win.earliest_backup_at)
+                                            : <span className="text-amber-600 dark:text-amber-400">No base backup</span>,
+                                },
+                                {
+                                    key: 'latest_wal_at',
+                                    label: 'Latest Archived WAL',
+                                    nowrap: true,
+                                    render: (win) => {
+                                        const walAge = formatRelativeAge(win.latest_wal_at);
+                                        const ageBadgeClass = walAge?.tone === 'fresh'
+                                            ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                            : walAge?.tone === 'warn'
+                                                ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                                                : 'bg-rose-500/15 text-rose-600 dark:text-rose-400';
+                                        return (
+                                            <>
+                                                <span>{formatDateTime(win.latest_wal_at)}</span>
+                                                {walAge && (
+                                                    <span className={cn('ml-2 px-1.5 py-0.5 rounded-full text-[11px] font-semibold', ageBadgeClass)}>
+                                                        {walAge.label}
+                                                    </span>
+                                                )}
+                                            </>
+                                        );
+                                    },
+                                },
+                                { key: 'wal_count', label: 'WAL Segments', nowrap: true },
+                                {
+                                    key: 'total_size_bytes',
+                                    label: 'Total Size',
+                                    nowrap: true,
+                                    render: (win) => formatBytes(win.total_size_bytes),
+                                },
+                                {
+                                    key: 'actions',
+                                    label: 'Actions',
+                                    align: 'right',
+                                    render: (win) => (
+                                        <button
+                                            type="button"
+                                            disabled={!win.has_base_backup}
+                                            title={!win.has_base_backup ? 'Requires at least one completed base backup for PITR' : 'Restore cluster to a point in time'}
+                                            onClick={() => {
+                                                setRestoreRecord({
+                                                    id: null,
+                                                    source_cluster_name: win.source_cluster_name,
+                                                    cluster_s3_key: win.cluster_s3_key,
+                                                    earliest_backup_at: win.earliest_backup_at,
+                                                    latest_wal_at: win.latest_wal_at,
+                                                });
+                                                setRestoreForm({
+                                                    target_name: `${win.source_cluster_name}-pitr`,
+                                                    target_project_id: projects?.[0]?.id || '',
+                                                    target_time: toDateTimeLocalInput(win.latest_wal_at),
+                                                    instances: 3,
+                                                    storage_size: '5Gi',
+                                                });
+                                            }}
+                                            className={cn(
+                                                'inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium',
+                                                win.has_base_backup
+                                                    ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400 hover:bg-blue-500/20'
+                                                    : 'bg-slate-500/10 text-slate-400 cursor-not-allowed'
+                                            )}
+                                        >
+                                            <RotateCcw size={12} /> Restore
+                                        </button>
+                                    ),
+                                },
+                            ]}
+                        />
                     </div>
                 </div>
             )}
@@ -637,71 +665,75 @@ const PgSqlBackupRepositoryView = ({ repoId, darkMode = true }) => {
                             <Plus size={14} /> New Schedule
                         </button>
                     </div>
-                    <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11141a]">
-                        <table className="w-full text-left text-xs">
-                            <thead className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400">
-                                <tr>
-                                    <th className="px-4 py-3 font-semibold">Source Cluster</th>
-                                    <th className="px-4 py-3 font-semibold">Name</th>
-                                    <th className="px-4 py-3 font-semibold">Cron</th>
-                                    <th className="px-4 py-3 font-semibold">Status</th>
-                                    <th className="px-4 py-3 font-semibold">Last Run</th>
-                                    <th className="px-4 py-3 font-semibold text-right">Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
-                                {schedules.length === 0 ? (
-                                    <tr>
-                                        <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
-                                            No schedules configured yet.
-                                        </td>
-                                    </tr>
-                                ) : (
-                                    schedules.map((s) => (
-                                        <tr key={s.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
-                                            <td className="px-4 py-3 font-medium text-slate-900 dark:text-white">{s.cluster_name || '—'}</td>
-                                            <td className="px-4 py-3">{s.name}</td>
-                                            <td className="px-4 py-3 font-mono">{s.schedule}</td>
-                                            <td className="px-4 py-3">
-                                                <span className={cn(
-                                                    'px-2 py-0.5 rounded-full text-[11px] font-semibold',
-                                                    s.enabled
-                                                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                                                        : 'bg-slate-500/15 text-slate-600 dark:text-slate-400'
-                                                )}>
-                                                    {s.enabled ? 'Active' : 'Paused'}
-                                                </span>
-                                            </td>
-                                            <td className="px-4 py-3 whitespace-nowrap">
-                                                {s.last_run_at ? (
-                                                    <span>
-                                                        {formatDateTime(s.last_run_at)}
-                                                        {s.last_status ? ` (${s.last_status})` : ''}
-                                                    </span>
-                                                ) : '—'}
-                                            </td>
-                                            <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => handleToggleSchedule(s)}
-                                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-slate-500/10 text-slate-700 dark:text-slate-200 hover:bg-slate-500/20"
-                                                >
-                                                    {s.enabled ? <><Pause size={12} /> Pause</> : <><Play size={12} /> Resume</>}
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => handleDeleteSchedule(s.id)}
-                                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-rose-500 hover:bg-rose-500/10"
-                                                >
-                                                    <Trash2 size={12} /> Delete
-                                                </button>
-                                            </td>
-                                        </tr>
-                                    ))
-                                )}
-                            </tbody>
-                        </table>
-                    </div>
+                    <DataTable
+                        id="pgsql-schedules-table"
+                        title="Schedules"
+                        showCount
+                        paginated
+                        rows={schedules}
+                        emptyMessage="No schedules configured yet."
+                        columns={[
+                            {
+                                key: 'cluster_name',
+                                label: 'Source Cluster',
+                                nowrap: true,
+                                className: 'font-medium text-slate-900 dark:text-white',
+                                render: (s) => s.cluster_name || '—',
+                            },
+                            { key: 'name', label: 'Name', nowrap: true },
+                            { key: 'schedule', label: 'Cron', mono: true, nowrap: true },
+                            {
+                                key: 'enabled',
+                                label: 'Status',
+                                nowrap: true,
+                                render: (s) => (
+                                    <span className={cn(
+                                        'px-2.5 py-0.5 rounded-full text-xs font-semibold',
+                                        s.enabled
+                                            ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                            : 'bg-slate-500/15 text-slate-600 dark:text-slate-400'
+                                    )}>
+                                        {s.enabled ? 'Active' : 'Paused'}
+                                    </span>
+                                ),
+                            },
+                            {
+                                key: 'last_run_at',
+                                label: 'Last Run',
+                                nowrap: true,
+                                render: (s) =>
+                                    s.last_run_at ? (
+                                        <span>
+                                            {formatDateTime(s.last_run_at)}
+                                            {s.last_status ? ` (${s.last_status})` : ''}
+                                        </span>
+                                    ) : '—',
+                            },
+                            {
+                                key: 'actions',
+                                label: 'Actions',
+                                align: 'right',
+                                render: (s) => (
+                                    <div className="inline-flex items-center gap-1.5">
+                                        <button
+                                            type="button"
+                                            onClick={() => handleToggleSchedule(s)}
+                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-slate-500/10 text-slate-700 dark:text-slate-200 hover:bg-slate-500/20"
+                                        >
+                                            {s.enabled ? <><Pause size={12} /> Pause</> : <><Play size={12} /> Resume</>}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => handleDeleteSchedule(s.id)}
+                                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-rose-500 hover:bg-rose-500/10"
+                                        >
+                                            <Trash2 size={12} /> Delete
+                                        </button>
+                                    </div>
+                                ),
+                            },
+                        ]}
+                    />
                 </div>
             )}
 

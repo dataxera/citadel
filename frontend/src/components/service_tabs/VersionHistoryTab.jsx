@@ -16,6 +16,7 @@ import {
 import apiClient from '../../services/api';
 import { cn } from '../../utils/cn';
 import { useNotification } from '../../providers/NotificationProvider';
+import DataTable from '../DataTable';
 import Modal from '../Modal';
 import PanelCard from '../PanelCard';
 
@@ -321,35 +322,33 @@ const VersionHistoryTab = ({
                                                     <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
                                                         Differences vs Current Configuration
                                                     </div>
-                                                    <div className="overflow-x-auto">
-                                                        <table className="w-full text-xs font-mono border-collapse">
-                                                            <thead>
-                                                                <tr className="text-left text-slate-500 border-b border-slate-200 dark:border-slate-800">
-                                                                    <th className="py-1.5 pr-4">Field</th>
-                                                                    <th className="py-1.5 pr-4">v{ver.version} Value</th>
-                                                                    <th className="py-1.5">Current Value</th>
-                                                                </tr>
-                                                            </thead>
-                                                            <tbody>
-                                                                {diffEntries.map(([field, vals]) => (
-                                                                    <tr
-                                                                        key={field}
-                                                                        className="border-b last:border-b-0 border-slate-200/60 dark:border-slate-800/60"
-                                                                    >
-                                                                        <td className="py-2 pr-4 font-semibold text-slate-700 dark:text-slate-300 align-top">
-                                                                            {field}
-                                                                        </td>
-                                                                        <td className="py-2 pr-4 text-emerald-600 dark:text-emerald-400 whitespace-pre-wrap break-all align-top">
-                                                                            {formatDiffValue(vals.target)}
-                                                                        </td>
-                                                                        <td className="py-2 text-rose-600 dark:text-rose-400 whitespace-pre-wrap break-all align-top">
-                                                                            {formatDiffValue(vals.current)}
-                                                                        </td>
-                                                                    </tr>
-                                                                ))}
-                                                            </tbody>
-                                                        </table>
-                                                    </div>
+                                                    <DataTable
+                                                        bordered={false}
+                                                        rows={diffEntries.map(([field, vals]) => ({ field, ...vals }))}
+                                                        rowKey={(r) => r.field}
+                                                        columns={[
+                                                            {
+                                                                key: 'field',
+                                                                label: 'Field',
+                                                                mono: true,
+                                                                className: 'font-semibold text-slate-700 dark:text-slate-300 align-top',
+                                                            },
+                                                            {
+                                                                key: 'target',
+                                                                label: `v${ver.version} Value`,
+                                                                mono: true,
+                                                                className: 'text-emerald-600 dark:text-emerald-400 whitespace-pre-wrap break-all align-top',
+                                                                render: (r) => formatDiffValue(r.target),
+                                                            },
+                                                            {
+                                                                key: 'current',
+                                                                label: 'Current Value',
+                                                                mono: true,
+                                                                className: 'text-rose-600 dark:text-rose-400 whitespace-pre-wrap break-all align-top',
+                                                                render: (r) => formatDiffValue(r.current),
+                                                            },
+                                                        ]}
+                                                    />
                                                 </div>
                                             )}
                                         </div>

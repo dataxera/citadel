@@ -24,6 +24,7 @@ import ServiceViewTabs from '../../components/service_tabs/ServiceViewTabs';
 import ConfigurationTab from '../../components/service_tabs/ConfigurationTab';
 import AdministrativeTab from '../../components/service_tabs/AdministrativeTab';
 import PanelCard from '../../components/PanelCard';
+import DataTable from '../../components/DataTable';
 import MultiStepTaskWidget from '../../components/MultiStepTaskWidget';
 import BackgroundTaskHistoryCard from '../../components/BackgroundTaskHistoryCard';
 import PodsTable from '../../components/PodsTable';
@@ -113,8 +114,6 @@ const ServiceView = ({
     const [isTopologyPresetsOpen, setIsTopologyPresetsOpen] = useState(false);
     const [topologyData, setTopologyData] = useState(null);
     const [nodeTopologyTab, setNodeTopologyTab] = useState('table');
-    const [nodePageSize, setNodePageSize] = useState(10);
-    const [nodePage, setNodePage] = useState(1);
     const [clusterPods, setClusterPods] = useState([]);
     const [clusterNamespaces, setClusterNamespaces] = useState([]);
     const [selectedPodNamespace, setSelectedPodNamespace] = useState('');
@@ -316,82 +315,8 @@ const ServiceView = ({
             status,
         }));
 
-    const totalNodePages = Math.max(1, Math.ceil(nodeRows.length / nodePageSize));
-    const currentNodePage = Math.min(nodePage, totalNodePages);
-    const nodeStartIndex = (currentNodePage - 1) * nodePageSize;
-    const pagedNodeRows = nodeRows.slice(nodeStartIndex, nodeStartIndex + nodePageSize);
-
     const pvRows = Array.isArray(clusterState.pvs_details) ? clusterState.pvs_details : [];
     const pvcRows = Array.isArray(clusterState.pvcs_details) ? clusterState.pvcs_details : [];
-
-    const renderTablePagination = ({
-        idPrefix,
-        pageSize,
-        onPageSizeChange,
-        totalCount,
-        currentPage,
-        totalPages,
-        startIndex,
-        onPageChange,
-    }) => {
-        if (totalCount === 0) return null;
-        const endIndex = Math.min(startIndex + pageSize, totalCount);
-        return (
-            <div
-                id={`${idPrefix}-pagination-bar`}
-                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400"
-            >
-                <div className="flex items-center gap-3">
-                    <span>
-                        Showing <span className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">{startIndex + 1}</span>
-                        –
-                        <span className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">{endIndex}</span>
-                        {' '}of{' '}
-                        <span className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">{totalCount}</span>
-                    </span>
-                    <label htmlFor={`${idPrefix}-page-size-select`} className="inline-flex items-center gap-1.5">
-                        <span>Rows per page:</span>
-                        <select
-                            id={`${idPrefix}-page-size-select`}
-                            value={pageSize}
-                            onChange={(e) => onPageSizeChange(Number(e.target.value))}
-                            className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-semibold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
-                        >
-                            <option value={10}>10</option>
-                            <option value={20}>20</option>
-                            <option value={50}>50</option>
-                            <option value={100}>100</option>
-                        </select>
-                    </label>
-                </div>
-                <div className="flex items-center gap-2">
-                    <button
-                        id={`${idPrefix}-page-prev-btn`}
-                        type="button"
-                        disabled={currentPage <= 1}
-                        onClick={() => onPageChange(Math.max(1, currentPage - 1))}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 dark:border-slate-700 font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                    >
-                        <ChevronLeft size={14} />
-                        Prev
-                    </button>
-                    <span className="tabular-nums font-medium">
-                        Page {currentPage} / {totalPages}
-                    </span>
-                    <button
-                        id={`${idPrefix}-page-next-btn`}
-                        type="button"
-                        disabled={currentPage >= totalPages}
-                        onClick={() => onPageChange(Math.min(totalPages, currentPage + 1))}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 dark:border-slate-700 font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                    >
-                        Next
-                        <ChevronRight size={14} />
-                    </button>
-                </div>
-            </div>
-        );
-    };
 
     return (
         <div className="space-y-5 animate-in fade-in duration-500">
@@ -874,47 +799,35 @@ const ServiceView = ({
                         id: 'nodes',
                         label: 'Nodes & Topology',
                         content: (
-                            <PanelCard
-                                darkMode={darkMode}
-                                icon={Server}
-                                iconColorClass="text-indigo-400"
-                                iconBgClass="bg-indigo-500/10"
-                                title={`Node Topology (${clusterState.node_count || nodeRows.length || 0})`}
-                                subtitle="Compute nodes, roles, topology labels, and resource requests"
-                                bodyClassName={nodeRows.length > 0 && nodeTopologyTab === 'table' ? 'p-0' : 'p-4'}
-                                headerRight={
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <div className="inline-flex rounded-lg p-0.5 bg-slate-200/70 dark:bg-slate-800/80 border border-slate-300/60 dark:border-slate-700/60">
-                                            <button
-                                                id="node-topology-tab-table"
-                                                type="button"
-                                                onClick={() => setNodeTopologyTab('table')}
-                                                className={cn(
-                                                    "min-h-[30px] px-2.5 py-1 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all",
-                                                    nodeTopologyTab === 'table'
-                                                        ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm"
-                                                        : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
-                                                )}
-                                            >
-                                                <Table2 size={12} />
-                                                Table
-                                            </button>
-                                            <button
-                                                id="node-topology-tab-hierarchy"
-                                                type="button"
-                                                onClick={() => setNodeTopologyTab('hierarchy')}
-                                                className={cn(
-                                                    "min-h-[30px] px-2.5 py-1 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all",
-                                                    nodeTopologyTab === 'hierarchy'
-                                                        ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm"
-                                                        : "text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
-                                                )}
-                                            >
-                                                <GitBranch size={12} />
-                                                Hierarchy
-                                            </button>
-                                        </div>
-                                        {canConfigureNodes && (
+                            <div id="node-topology-widget">
+                                <DataTable
+                                    id="node-topology-table"
+                                    icon={<Server size={16} />}
+                                    iconClassName="bg-indigo-500/10 text-indigo-400"
+                                    title={`Node Topology (${clusterState.node_count || nodeRows.length || 0})`}
+                                    subtitle="Compute nodes, roles, topology labels, and resource requests"
+                                    emptyMessage="No nodes reported."
+                                    rows={nodeRows}
+                                    rowKey={(node) => node.hostname}
+                                    paginated
+                                    headerTabs={[
+                                        {
+                                            id: 'node-topology-tab-table',
+                                            label: 'Table',
+                                            icon: <Table2 size={12} />,
+                                            active: nodeTopologyTab === 'table',
+                                            onClick: () => setNodeTopologyTab('table'),
+                                        },
+                                        {
+                                            id: 'node-topology-tab-hierarchy',
+                                            label: 'Hierarchy',
+                                            icon: <GitBranch size={12} />,
+                                            active: nodeTopologyTab === 'hierarchy',
+                                            onClick: () => setNodeTopologyTab('hierarchy'),
+                                        },
+                                    ]}
+                                    headerActions={
+                                        canConfigureNodes ? (
                                             <>
                                                 <button
                                                     id="configure-topology-presets-btn"
@@ -935,14 +848,164 @@ const ServiceView = ({
                                                     Rack Topology
                                                 </button>
                                             </>
-                                        )}
-                                    </div>
-                                }
-                            >
-                                <div id="node-topology-widget">
-                                    {nodeRows.length === 0 ? (
-                                        <p className="text-sm text-slate-500">No nodes reported.</p>
-                                    ) : nodeTopologyTab === 'hierarchy' ? (
+                                        ) : null
+                                    }
+                                    columns={[
+                                        {
+                                            key: 'hostname',
+                                            label: 'Hostname',
+                                            mono: true,
+                                            nowrap: true,
+                                            className: 'font-semibold text-slate-800 dark:text-slate-100',
+                                        },
+                                        {
+                                            key: 'ip',
+                                            label: 'IP',
+                                            mono: true,
+                                            nowrap: true,
+                                            render: (node) => node.ip || '—',
+                                        },
+                                        {
+                                            key: 'status',
+                                            label: 'Status',
+                                            nowrap: true,
+                                            render: (node) => <StatusBadge status={node.status || 'Unknown'} />,
+                                        },
+                                        {
+                                            key: 'roles',
+                                            label: 'Roles',
+                                            nowrap: true,
+                                            render: (node) =>
+                                                Array.isArray(node.roles) && node.roles.length > 0 ? (
+                                                    <div className="flex flex-wrap gap-1">
+                                                        {node.roles.map((role) => (
+                                                            <span
+                                                                key={role}
+                                                                className="px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-200/70 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
+                                                            >
+                                                                {role}
+                                                            </span>
+                                                        ))}
+                                                    </div>
+                                                ) : (
+                                                    <span className="text-xs text-slate-400">—</span>
+                                                ),
+                                        },
+                                        {
+                                            key: 'gpu',
+                                            label: 'GPU',
+                                            nowrap: true,
+                                            render: (node) =>
+                                                node.gpu_vendor ? (
+                                                    <span
+                                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 uppercase"
+                                                        title={node.gpu_product || `${node.gpu_vendor.toUpperCase()} GPU`}
+                                                    >
+                                                        <Cpu size={11} />
+                                                        {node.gpu_count > 0 ? `${node.gpu_count}x ` : ''}{node.gpu_vendor}
+                                                    </span>
+                                                ) : (
+                                                    <span className="text-xs text-slate-400">—</span>
+                                                ),
+                                        },
+                                        {
+                                            key: 'topology',
+                                            label: 'Topology',
+                                            nowrap: true,
+                                            render: (node) =>
+                                                node.topology && Object.keys(node.topology).length > 0 ? (
+                                                    <div className="flex flex-wrap gap-1">
+                                                        {Object.entries(node.topology).map(([tier, val]) => (
+                                                            <span
+                                                                key={tier}
+                                                                className="px-2 py-0.5 rounded-md text-xs font-mono bg-indigo-500/10 border border-indigo-500/20 text-indigo-500 dark:text-indigo-400"
+                                                            >
+                                                                {tier}:{val}
+                                                            </span>
+                                                        ))}
+                                                    </div>
+                                                ) : (
+                                                    <span className="text-xs text-slate-400">—</span>
+                                                ),
+                                        },
+                                        {
+                                            key: 'age',
+                                            label: 'Age',
+                                            nowrap: true,
+                                            className: 'font-medium tabular-nums',
+                                            render: (node) => (
+                                                <span title={node.creation_timestamp || ''}>
+                                                    {formatNodeAge(node.creation_timestamp)}
+                                                </span>
+                                            ),
+                                        },
+                                        {
+                                            key: 'version',
+                                            label: 'Version',
+                                            mono: true,
+                                            nowrap: true,
+                                            render: (node) => node.version || '—',
+                                        },
+                                        {
+                                            key: 'cpu',
+                                            label: 'CPU (Req / Total)',
+                                            render: (node) => (
+                                                <NodeResourceCell
+                                                    requested={node.cpu_requested}
+                                                    total={node.cpu_total}
+                                                    unit="Cores"
+                                                    barClass="bg-blue-500"
+                                                />
+                                            ),
+                                        },
+                                        {
+                                            key: 'ram',
+                                            label: 'RAM (Req / Total)',
+                                            render: (node) => (
+                                                <NodeResourceCell
+                                                    requested={node.ram_requested}
+                                                    total={node.ram_total}
+                                                    unit="GiB"
+                                                    barClass="bg-purple-500"
+                                                />
+                                            ),
+                                        },
+                                        {
+                                            key: 'storage',
+                                            label: 'Ephemeral Storage',
+                                            render: (node) => (
+                                                <NodeResourceCell
+                                                    requested={node.ephemeral_storage_requested}
+                                                    total={node.ephemeral_storage_total}
+                                                    unit="GiB"
+                                                    barClass="bg-amber-500"
+                                                />
+                                            ),
+                                        },
+                                        {
+                                            key: 'actions',
+                                            label: 'Actions',
+                                            align: 'right',
+                                            render: (node) =>
+                                                canConfigureNodes ? (
+                                                    <button
+                                                        id={`configure-node-${node.hostname}-btn`}
+                                                        type="button"
+                                                        onClick={() => {
+                                                            loadTopology();
+                                                            setSelectedNodeForConfig(node);
+                                                        }}
+                                                        className="dxc-btn-icon-sm"
+                                                        title="Configure Node Labels, Roles & GPU"
+                                                        aria-label="Configure Node Labels, Roles & GPU"
+                                                    >
+                                                        <SlidersHorizontal size={15} />
+                                                    </button>
+                                                ) : null,
+                                        },
+                                    ]}
+                                >
+                                    {nodeRows.length > 0 && nodeTopologyTab === 'hierarchy' ? (
                                         <NodeHierarchyView
                                             nodes={nodeRows}
                                             assignments={topologyData?.assignments || {}}
@@ -951,158 +1014,9 @@ const ServiceView = ({
                                                 setSelectedNodeForConfig(node);
                                             }}
                                         />
-                                    ) : (
-                                        <>
-                                        <div className="overflow-x-auto">
-                                    <table className="dxc-table">
-                                        <thead>
-                                            <tr>
-                                                <th className="dxc-table-th whitespace-nowrap">Hostname</th>
-                                                <th className="dxc-table-th whitespace-nowrap">IP</th>
-                                                <th className="dxc-table-th whitespace-nowrap">Status</th>
-                                                <th className="dxc-table-th whitespace-nowrap">Roles</th>
-                                                <th className="dxc-table-th whitespace-nowrap">GPU</th>
-                                                <th className="dxc-table-th whitespace-nowrap">Topology</th>
-                                                <th className="dxc-table-th whitespace-nowrap">Age</th>
-                                                <th className="dxc-table-th whitespace-nowrap">Version</th>
-                                                <th className="dxc-table-th whitespace-nowrap">CPU (Req / Total)</th>
-                                                <th className="dxc-table-th whitespace-nowrap">RAM (Req / Total)</th>
-                                                <th className="dxc-table-th whitespace-nowrap">Ephemeral Storage</th>
-                                                <th className="dxc-table-th whitespace-nowrap text-right">Actions</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {pagedNodeRows.map((node) => (
-                                                    <tr
-                                                        key={node.hostname}
-                                                        className="dxc-table-tr"
-                                                    >
-                                                        <td className="dxc-table-td font-mono text-xs font-semibold text-slate-800 dark:text-slate-100 whitespace-nowrap">
-                                                            {node.hostname}
-                                                        </td>
-                                                        <td className="dxc-table-td font-mono text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                                                            {node.ip || '—'}
-                                                        </td>
-                                                        <td className="dxc-table-td whitespace-nowrap">
-                                                            <StatusBadge status={node.status || 'Unknown'} />
-                                                        </td>
-                                                        <td className="dxc-table-td whitespace-nowrap">
-                                                            {Array.isArray(node.roles) && node.roles.length > 0 ? (
-                                                                <div className="flex flex-wrap gap-1">
-                                                                    {node.roles.map((role) => (
-                                                                        <span
-                                                                            key={role}
-                                                                            className="px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-200/70 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
-                                                                        >
-                                                                            {role}
-                                                                        </span>
-                                                                    ))}
-                                                                </div>
-                                                            ) : (
-                                                                <span className="text-xs text-slate-400">—</span>
-                                                            )}
-                                                        </td>
-                                                        <td className="dxc-table-td whitespace-nowrap">
-                                                            {node.gpu_vendor ? (
-                                                                <span
-                                                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 uppercase"
-                                                                    title={node.gpu_product || `${node.gpu_vendor.toUpperCase()} GPU`}
-                                                                >
-                                                                    <Cpu size={11} />
-                                                                    {node.gpu_count > 0 ? `${node.gpu_count}x ` : ''}{node.gpu_vendor}
-                                                                </span>
-                                                            ) : (
-                                                                <span className="text-xs text-slate-400">—</span>
-                                                            )}
-                                                        </td>
-                                                        <td className="dxc-table-td whitespace-nowrap">
-                                                            {node.topology && Object.keys(node.topology).length > 0 ? (
-                                                                <div className="flex flex-wrap gap-1">
-                                                                    {Object.entries(node.topology).map(([tier, val]) => (
-                                                                        <span
-                                                                            key={tier}
-                                                                            className="px-2 py-0.5 rounded-md text-xs font-mono bg-indigo-500/10 border border-indigo-500/20 text-indigo-500 dark:text-indigo-400"
-                                                                        >
-                                                                            {tier}:{val}
-                                                                        </span>
-                                                                    ))}
-                                                                </div>
-                                                            ) : (
-                                                                <span className="text-xs text-slate-400">—</span>
-                                                            )}
-                                                        </td>
-                                                        <td
-                                                            className="dxc-table-td text-xs font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap tabular-nums"
-                                                            title={node.creation_timestamp || ''}
-                                                        >
-                                                            {formatNodeAge(node.creation_timestamp)}
-                                                        </td>
-                                                        <td className="dxc-table-td font-mono text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                                                            {node.version || '—'}
-                                                        </td>
-                                                        <td className="dxc-table-td">
-                                                            <NodeResourceCell
-                                                                requested={node.cpu_requested}
-                                                                total={node.cpu_total}
-                                                                unit="Cores"
-                                                                barClass="bg-blue-500"
-                                                            />
-                                                        </td>
-                                                        <td className="dxc-table-td">
-                                                            <NodeResourceCell
-                                                                requested={node.ram_requested}
-                                                                total={node.ram_total}
-                                                                unit="GiB"
-                                                                barClass="bg-purple-500"
-                                                            />
-                                                        </td>
-                                                        <td className="dxc-table-td">
-                                                            <NodeResourceCell
-                                                                requested={node.ephemeral_storage_requested}
-                                                                total={node.ephemeral_storage_total}
-                                                                unit="GiB"
-                                                                barClass="bg-amber-500"
-                                                            />
-                                                        </td>
-                                                        <td className="dxc-table-td text-right whitespace-nowrap">
-                                                            {canConfigureNodes && (
-                                                                <button
-                                                                    id={`configure-node-${node.hostname}-btn`}
-                                                                    type="button"
-                                                                    onClick={() => {
-                                                                        loadTopology();
-                                                                        setSelectedNodeForConfig(node);
-                                                                    }}
-                                                                    className="dxc-btn-icon-sm"
-                                                                    title="Configure Node Labels, Roles & GPU"
-                                                                    aria-label="Configure Node Labels, Roles & GPU"
-                                                                >
-                                                                    <SlidersHorizontal size={15} />
-                                                                </button>
-                                                            )}
-                                                        </td>
-                                                    </tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
-                                        </div>
-                                        {renderTablePagination({
-                                            idPrefix: 'node-topology',
-                                            pageSize: nodePageSize,
-                                            onPageSizeChange: (nextSize) => {
-                                                setNodePageSize(nextSize);
-                                                setNodePage(1);
-                                            },
-                                            totalCount: nodeRows.length,
-                                            currentPage: currentNodePage,
-                                            totalPages: totalNodePages,
-                                            startIndex: nodeStartIndex,
-                                            onPageChange: setNodePage,
-                                        })}
-                                        </>
-                                    )}
-                                </div>
-                            </PanelCard>
+                                    ) : null}
+                                </DataTable>
+                            </div>
                         ),
                     },
                     {

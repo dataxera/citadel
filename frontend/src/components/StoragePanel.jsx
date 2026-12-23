@@ -13,6 +13,7 @@ import {
 import { useNotification } from '../providers/NotificationProvider';
 import { cn } from '../utils/cn';
 import PanelCard from './PanelCard';
+import DataTable from './DataTable';
 import ResourceConfirmModal from './ResourceConfirmModal';
 import ResizeVolumeModal from './ResizeVolumeModal';
 import StoragePvcsTable, {
@@ -304,89 +305,73 @@ const StoragePanel = ({
             >
                 {storageSubTab === 'pvs' ? (
                     <div id="pvs-utilization-widget">
-                        {pvRows.length === 0 ? (
-                            <p className="text-sm text-slate-500 dark:text-slate-400">
-                                {emptyPvsMessage}
-                            </p>
-                        ) : (
-                            <div className="overflow-x-auto">
-                                <table id="pvs-table" className="dxc-table">
-                                    <thead>
-                                        <tr>
-                                            <th className="dxc-table-th">Volume</th>
-                                            <th className="dxc-table-th">Status</th>
-                                            <th className="dxc-table-th">Reclaim</th>
-                                            <th className="dxc-table-th">StorageClass</th>
-                                            <th className="dxc-table-th">Node</th>
-                                            <th className="dxc-table-th">Claim</th>
-                                            <th className="dxc-table-th">Disk Utilization</th>
-                                            {hasActions && (
-                                                <th className="dxc-table-th text-right">Actions</th>
-                                            )}
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {pagedPvRows.map((pv) => {
-                                            const claimLabel = pv.claim_namespace && pv.claim_name
-                                                ? `${pv.claim_namespace}/${pv.claim_name}`
-                                                : 'Unbound';
-                                            return (
-                                                <tr
-                                                    key={pv.name}
-                                                    data-pv-name={pv.name}
-                                                    className="dxc-table-tr"
+                        <DataTable
+                            id="pvs-table"
+                            bordered={false}
+                            emptyVariant="inline"
+                            emptyMessage={emptyPvsMessage}
+                            rows={pagedPvRows}
+                            rowKey={(pv) => pv.name}
+                            getRowProps={(pv) => ({ 'data-pv-name': pv.name })}
+                            columns={[
+                                {
+                                    key: 'volume',
+                                    label: 'Volume',
+                                    render: (pv) => (
+                                        <>
+                                            <div className="font-mono text-xs font-semibold text-slate-800 dark:text-slate-100">
+                                                {pv.name}
+                                            </div>
+                                            <div className="text-xs text-slate-400 mt-0.5">
+                                                {Array.isArray(pv.access_modes) && pv.access_modes.length > 0
+                                                    ? pv.access_modes.join(', ')
+                                                    : '—'}
+                                            </div>
+                                        </>
+                                    ),
+                                },
+                                { key: 'status', label: 'Status', render: (pv) => <PvStatusBadge status={pv.status} /> },
+                                { key: 'reclaim', label: 'Reclaim', render: (pv) => <ReclaimPolicyBadge policy={pv.reclaim_policy} /> },
+                                {
+                                    key: 'storage_class',
+                                    label: 'StorageClass',
+                                    render: (pv) => (
+                                        <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-xs font-mono text-slate-600 dark:text-slate-300">
+                                            {pv.storage_class || '—'}
+                                        </span>
+                                    ),
+                                },
+                                { key: 'node_name', label: 'Node', mono: true, render: (pv) => pv.node_name || '—' },
+                                {
+                                    key: 'claim',
+                                    label: 'Claim',
+                                    mono: true,
+                                    render: (pv) => (pv.claim_namespace && pv.claim_name ? `${pv.claim_namespace}/${pv.claim_name}` : 'Unbound'),
+                                },
+                                { key: 'utilization', label: 'Disk Utilization', render: (pv) => <PvUtilizationCell pv={pv} /> },
+                                ...(hasActions
+                                    ? [
+                                        {
+                                            key: 'actions',
+                                            label: 'Actions',
+                                            align: 'right',
+                                            render: (pv) => (
+                                                <button
+                                                    type="button"
+                                                    data-pv-actions-btn={pv.name}
+                                                    aria-label={`Actions for volume ${pv.name}`}
+                                                    onClick={(e) => handleToggleStorageMenu(e, `pv:${pv.name}`, pv, 'pv')}
+                                                    className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                                                 >
-                                                    <td className="dxc-table-td">
-                                                        <div className="font-mono text-xs font-semibold text-slate-800 dark:text-slate-100">
-                                                            {pv.name}
-                                                        </div>
-                                                        <div className="text-xs text-slate-400 mt-0.5">
-                                                            {Array.isArray(pv.access_modes) && pv.access_modes.length > 0
-                                                                ? pv.access_modes.join(', ')
-                                                                : '—'}
-                                                        </div>
-                                                    </td>
-                                                    <td className="py-3 px-4">
-                                                        <PvStatusBadge status={pv.status} />
-                                                    </td>
-                                                    <td className="py-3 px-4">
-                                                        <ReclaimPolicyBadge policy={pv.reclaim_policy} />
-                                                    </td>
-                                                    <td className="py-3 px-4">
-                                                        <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-xs font-mono text-slate-600 dark:text-slate-300">
-                                                            {pv.storage_class || '—'}
-                                                        </span>
-                                                    </td>
-                                                    <td className="py-3 px-4 text-xs font-mono text-slate-600 dark:text-slate-300">
-                                                        {pv.node_name || '—'}
-                                                    </td>
-                                                    <td className="py-3 px-4 text-xs font-mono text-slate-600 dark:text-slate-300">
-                                                        {claimLabel}
-                                                    </td>
-                                                    <td className="py-3 px-4">
-                                                        <PvUtilizationCell pv={pv} />
-                                                    </td>
-                                                    {hasActions && (
-                                                        <td className="py-3 px-4 text-right">
-                                                            <button
-                                                                type="button"
-                                                                data-pv-actions-btn={pv.name}
-                                                                aria-label={`Actions for volume ${pv.name}`}
-                                                                onClick={(e) => handleToggleStorageMenu(e, `pv:${pv.name}`, pv, 'pv')}
-                                                                className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                                                            >
-                                                                <MoreVertical size={15} />
-                                                            </button>
-                                                        </td>
-                                                    )}
-                                                </tr>
-                                            );
-                                        })}
-                                    </tbody>
-                                </table>
-                            </div>
-                        )}
-                        {renderPagination(pvRows.length, currentPvPage, totalPvPages, pvStartIndex, setPvPage)}
+                                                    <MoreVertical size={15} />
+                                                </button>
+                                            ),
+                                        },
+                                    ]
+                                    : []),
+                            ]}
+                            footer={renderPagination(pvRows.length, currentPvPage, totalPvPages, pvStartIndex, setPvPage)}
+                        />
                     </div>
                 ) : (
                     <StoragePvcsTable

@@ -5,6 +5,7 @@ import React from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import Modal from './Modal';
 import { cn } from '../utils/cn';
+import DataTable from './DataTable';
 
 const CHANGE_BADGES = {
     modified: {
@@ -101,49 +102,53 @@ const DriftDetailsModal = ({
                                         Application source differs from expected manifest.
                                     </div>
                                 ) : (
-                                    <div className="overflow-x-auto">
-                                        <table className="w-full text-left border-collapse text-xs">
-                                            <thead>
-                                                <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                                                    <th className="py-2.5 px-4 font-semibold">Configuration Path</th>
-                                                    <th className="py-2.5 px-3 font-semibold">Change</th>
-                                                    <th className="py-2.5 px-4 font-semibold">Live (Deployed)</th>
-                                                    <th className="py-2.5 px-4 font-semibold">Expected (Citadel)</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                                                {changes.map((change, cIdx) => {
+                                    <DataTable
+                                        bordered={false}
+                                        rows={changes}
+                                        rowKey={(change, cIdx) => `${change.path}-${cIdx}`}
+                                        columns={[
+                                            {
+                                                key: 'path',
+                                                label: 'Configuration Path',
+                                                mono: true,
+                                                nowrap: true,
+                                                className: 'font-medium text-slate-800 dark:text-slate-200 align-top',
+                                            },
+                                            {
+                                                key: 'change_type',
+                                                label: 'Change',
+                                                nowrap: true,
+                                                className: 'align-top',
+                                                render: (change) => {
                                                     const badge = CHANGE_BADGES[change.change_type] || CHANGE_BADGES.modified;
                                                     return (
-                                                        <tr
-                                                            key={`${change.path}-${cIdx}`}
-                                                            className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30 align-top"
+                                                        <span
+                                                            className={cn(
+                                                                'inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wide border',
+                                                                badge.className
+                                                            )}
                                                         >
-                                                            <td className="py-2.5 px-4 font-mono font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
-                                                                {change.path}
-                                                            </td>
-                                                            <td className="py-2.5 px-3 whitespace-nowrap">
-                                                                <span
-                                                                    className={cn(
-                                                                        'inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wide border',
-                                                                        badge.className
-                                                                    )}
-                                                                >
-                                                                    {badge.label}
-                                                                </span>
-                                                            </td>
-                                                            <td className="py-2.5 px-4 font-mono text-rose-700 dark:text-rose-300 bg-rose-500/5 whitespace-pre-wrap break-all max-w-xs">
-                                                                {formatDriftValue(change.live)}
-                                                            </td>
-                                                            <td className="py-2.5 px-4 font-mono text-emerald-700 dark:text-emerald-300 bg-emerald-500/5 whitespace-pre-wrap break-all max-w-xs">
-                                                                {formatDriftValue(change.expected)}
-                                                            </td>
-                                                        </tr>
+                                                            {badge.label}
+                                                        </span>
                                                     );
-                                                })}
-                                            </tbody>
-                                        </table>
-                                    </div>
+                                                },
+                                            },
+                                            {
+                                                key: 'live',
+                                                label: 'Live (Deployed)',
+                                                mono: true,
+                                                className: 'text-rose-700 dark:text-rose-300 bg-rose-500/5 whitespace-pre-wrap break-all max-w-xs align-top',
+                                                render: (change) => formatDriftValue(change.live),
+                                            },
+                                            {
+                                                key: 'expected',
+                                                label: 'Expected (Citadel)',
+                                                mono: true,
+                                                className: 'text-emerald-700 dark:text-emerald-300 bg-emerald-500/5 whitespace-pre-wrap break-all max-w-xs align-top',
+                                                render: (change) => formatDriftValue(change.expected),
+                                            },
+                                        ]}
+                                    />
                                 )}
                             </div>
                         );
