@@ -28,7 +28,7 @@ def test_platform_storage_resize_validation(
     """Verify storage size fields are editable and can only be increased, not decreased."""
     headers = {"X-Project-Id": str(test_project["id"])}
     svc_slug = endpoint.rsplit("/", 1)[-1]
-    name = f"resize-{svc_slug}-{field}".replace("_", "-")[:28]
+    name = f"rsz-{svc_slug}-{field}".replace("_", "-")[:20]
 
     create_payload = {
         "name": name,

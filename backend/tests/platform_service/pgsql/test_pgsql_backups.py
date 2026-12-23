@@ -54,27 +54,6 @@ def test_pgsql_restore_model_validation():
             }
         )
 
-    for valid_enc in ("", "AES256", "aws:kms"):
-        enc_model = PgSqlPlatform.model_validate(
-            {
-                "name": "enc-ok",
-                "title": "Enc OK",
-                "project_id": 1,
-                "backup_encryption": valid_enc,
-            }
-        )
-        assert enc_model.backup_encryption == valid_enc
-
-    with pytest.raises(ValidationError):
-        PgSqlPlatform.model_validate(
-            {
-                "name": "bad-enc",
-                "title": "Bad Enc",
-                "project_id": 1,
-                "backup_encryption": "INVALID_ENC",
-            }
-        )
-
 
 def test_pgsql_restore_fields_hidden_from_forms(client: TestClient):
     """Restore internal fields must not appear in standard create/edit form schemas."""
@@ -219,6 +198,8 @@ async def test_get_backup_not_found():
 @pytest.mark.asyncio
 async def test_restore_from_backup_creates_recovery_cluster():
     """restore_from_backup creates a new PgSqlPlatform with recovery fields and deploys it."""
+    from citadel.backup_service.pgsql.model import PgSqlBackupRepository
+
     svc = _make_service()
     source = PgSqlPlatform(
         id=1,
@@ -226,9 +207,16 @@ async def test_restore_from_backup_creates_recovery_cluster():
         project_id=5,
         instances=3,
         storage_size="10Gi",
-        backup_destination="s3://backups/pg-source",
-        s3_storage_id=9,
+        backup_repository_id=3,
     )
+    repo = PgSqlBackupRepository(
+        id=3,
+        name="repo-1",
+        title="Repo 1",
+        s3_storage_id=9,
+        backup_destination="s3://backups/pg-source",
+    )
+    svc.session.get = AsyncMock(return_value=repo)
 
     created_cluster = PgSqlPlatform(
         id=2,
@@ -267,25 +255,34 @@ async def test_restore_from_backup_creates_recovery_cluster():
 
 @pytest.mark.asyncio
 async def test_restore_from_backup_requires_backup_destination():
-    """restore_from_backup fails if source cluster has no backup_destination."""
+    """restore_from_backup fails if source cluster has no backup_repository_id."""
     svc = _make_service()
-    source = PgSqlPlatform(id=1, name="pg-source", project_id=5, backup_destination=None)
+    source = PgSqlPlatform(id=1, name="pg-source", project_id=5, backup_repository_id=None)
 
-    with pytest.raises(ValueError, match="backup destination"):
+    with pytest.raises(ValueError, match="backup repository"):
         await svc.restore_from_backup(source, target_name="pg-restored")
 
 
 @pytest.mark.asyncio
 async def test_restore_from_backup_validates_name_length_and_project_id():
     """restore_from_backup rejects >32 char names and forwards target_project_id."""
+    from citadel.backup_service.pgsql.model import PgSqlBackupRepository
+
     svc = _make_service()
     source = PgSqlPlatform(
         id=1,
         name="pg-source",
         project_id=5,
-        backup_destination="s3://backups/pg-source",
-        s3_storage_id=9,
+        backup_repository_id=3,
     )
+    repo = PgSqlBackupRepository(
+        id=3,
+        name="repo-1",
+        title="Repo 1",
+        s3_storage_id=9,
+        backup_destination="s3://backups/pg-source",
+    )
+    svc.session.get = AsyncMock(return_value=repo)
 
     with pytest.raises(ValueError, match="32 characters"):
         await svc.restore_from_backup(source, target_name="a" * 33)
@@ -419,56 +416,4 @@ def test_backup_template_renders_top_level_backups_block():
     assert 'path: "/pgsql/backups"' in rendered
     assert 'encryption: "AES256"' in rendered
     assert "name: pg-main-s3-secret" in rendered
-    assert "pg-main-scheduled-backup" in rendered
-    assert 'schedule: "0 0 0 * * *"' in rendered
-
-
-def test_pgsql_backup_endpoints_registered_and_callable(client: TestClient):
-    """Verify /_backups and /_restore routes are registered on the FastAPI app."""
-    paths = {route.path for route in client.app.routes}
-    assert "/api/v1/platform/pgsql/{id}/_backups" in paths
-    assert "/api/v1/platform/pgsql/{id}/_backups/{backup_name}" in paths
-    assert "/api/v1/platform/pgsql/{id}/_restore" in paths
-
-    mock_svc = _make_service()
-    mock_model = PgSqlPlatform(
-        id=42,
-        name="pg-api",
-        project_id=1,
-        backup_destination="s3://backups/pg-api",
-        s3_storage_id=1,
-    )
-    mock_svc.get = AsyncMock(return_value=mock_model)
-    mock_svc.list_backups = AsyncMock(
-        return_value={"backups": [{"name": "b1", "phase": "completed"}], "scheduled_backup": None}
-    )
-    mock_svc.trigger_backup = AsyncMock(
-        return_value={"status": "success", "backup_name": "b2"}
-    )
-    mock_svc.get_backup = AsyncMock(
-        return_value={"name": "b1", "phase": "completed"}
-    )
-    mock_svc.delete_backup = AsyncMock(
-        return_value={"status": "success", "backup_name": "b1"}
-    )
-
-    client.app.dependency_overrides[PgSqlPlatformService.get_service] = lambda: mock_svc
-    try:
-        r_list = client.get("/api/v1/platform/pgsql/42/_backups")
-        assert r_list.status_code == 200
-        assert r_list.json()["data"]["backups"][0]["name"] == "b1"
-
-        r_trig = client.post("/api/v1/platform/pgsql/42/_backups", json={"name": "b2"})
-        assert r_trig.status_code == 200
-        assert r_trig.json()["data"]["backup_name"] == "b2"
-
-        r_get = client.get("/api/v1/platform/pgsql/42/_backups/b1")
-        assert r_get.status_code == 200
-        assert r_get.json()["data"]["name"] == "b1"
-
-        r_del = client.delete("/api/v1/platform/pgsql/42/_backups/b1")
-        assert r_del.status_code == 200
-        assert r_del.json()["data"]["status"] == "success"
-    finally:
-        client.app.dependency_overrides.pop(PgSqlPlatformService.get_service, None)
 

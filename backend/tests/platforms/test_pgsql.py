@@ -55,7 +55,6 @@ def test_pgsql_platform_crud(client: TestClient, test_project):
         "name": "my-pg",
         "title": "My Postgres",
         "project_id": test_project["id"],
-        "s3_storage_id": s3_id,
     }
     resp = client.post(
         "/api/v1/platform/pgsql",
@@ -64,7 +63,6 @@ def test_pgsql_platform_crud(client: TestClient, test_project):
     )
     resp.raise_for_status()
     model_id = resp.json()["data"]["id"]
-    assert resp.json()["data"]["s3_storage_id"] == s3_id
     assert resp.json()["data"]["instances"] == 3
     assert resp.json()["data"]["storage_size"] == "5Gi"
 
@@ -117,7 +115,6 @@ def test_pgsql_platform_crud(client: TestClient, test_project):
         "title": "My Postgres Updated",
         "instances": 5,
         "project_id": test_project["id"],
-        "s3_storage_id": s3_id,
     }
     resp = client.put(
         f"/api/v1/platform/pgsql/{model_id}",
@@ -137,85 +134,6 @@ def test_pgsql_platform_crud(client: TestClient, test_project):
         },
     )
     resp.raise_for_status()
-
-
-def test_pgsql_backup_destination_validation(client: TestClient, test_project):
-    # 1. Update Project with K8s info
-    project_update = {
-        "name": test_project["name"],
-        "title": test_project["title"],
-        "description": test_project["description"],
-        "k8s_cluster_id": test_project["k8s_cluster_id"],
-            "k8s_cluster_type": "remote",
-        "k8s_cluster_kubeconfig": 'apiVersion: v1\nkind: Config\nclusters: []\ncontexts: []\ncurrent-context: ""\nusers: []',
-    }
-    resp = client.put(
-        f"/api/v1/projects/{test_project['id']}",
-        json=project_update,
-        headers={"X-Project-Id": str(test_project["id"])},
-    )
-    resp.raise_for_status()
-
-    # Base data for PgSqlPlatform
-    base_data = {
-        "name": "my-pg",
-        "title": "My Postgres",
-        "project_id": test_project["id"],
-        "project_id": test_project["id"],
-        "enable_backup": True,
-    }
-
-    # 1. Valid S3 URI
-    data = base_data.copy()
-    data["name"] = "pg-valid"
-    data["backup_destination"] = "s3://my-bucket/backups"
-    resp = client.post(
-        "/api/v1/platform/pgsql",
-        json=data,
-        headers={"X-Project-Id": str(test_project["id"])},
-    )
-    assert resp.status_code == 200
-    assert resp.json()["data"]["backup_destination"] == "s3://my-bucket/backups"
-
-    # 2. Invalid protocol
-    data = base_data.copy()
-    data["name"] = "pg-invalid-protocol"
-    data["backup_destination"] = "http://my-bucket/backups"
-    resp = client.post(
-        "/api/v1/platform/pgsql",
-        json=data,
-        headers={"X-Project-Id": str(test_project["id"])},
-    )
-    assert resp.status_code == 422
-    assert (
-        "Backup destination must be a valid S3 URI" in resp.json()["detail"][0]["msg"]
-    )
-
-    # 3. Empty bucket
-    data = base_data.copy()
-    data["name"] = "pg-empty-bucket"
-    data["backup_destination"] = "s3://"
-    resp = client.post(
-        "/api/v1/platform/pgsql",
-        json=data,
-        headers={"X-Project-Id": str(test_project["id"])},
-    )
-    assert resp.status_code == 422
-    assert (
-        "Backup destination must include a bucket name"
-        in resp.json()["detail"][0]["msg"]
-    )
-
-    # 4. None/Empty string (Success)
-    data = base_data.copy()
-    data["name"] = "pg-none"
-    data["backup_destination"] = None
-    resp = client.post(
-        "/api/v1/platform/pgsql",
-        json=data,
-        headers={"X-Project-Id": str(test_project["id"])},
-    )
-    assert resp.status_code == 200
 
 
 def test_pgsql_instances_validation(client: TestClient, test_project):

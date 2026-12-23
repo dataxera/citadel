@@ -322,14 +322,11 @@ async def _step_promote_cluster(
             except Exception as exc:
                 logger.debug(f"Could not clean up old shadow Cilium service on promote: {exc}")
 
-        if source_id and not model.backup_destination:
+        if source_id and not model.backup_repository_id:
             try:
                 source_model = await svc.get(source_id)
-                if source_model.backup_destination:
-                    model.backup_destination = source_model.backup_destination
-                    model.s3_storage_id = source_model.s3_storage_id
-                    model.backup_retention_policy = source_model.backup_retention_policy
-                    model.backup_encryption = source_model.backup_encryption
+                if source_model.backup_repository_id:
+                    model.backup_repository_id = source_model.backup_repository_id
             except Exception as exc:
                 logger.debug(f"Could not inherit backup config from source {source_id}: {exc}")
 
@@ -506,7 +503,6 @@ async def _step_reconfigure_source_as_replica(
         source_model.replication_mode = ctx.get("replication_mode") or "streaming"
         source_model.replica_source_port = int(ctx.get("replica_source_port") or 5432)
         source_model.replica_source_host = None
-        source_model.enable_backup = False
         source_model.is_stopped = False
         source_state = await svc.platform_state(source_model)
         if source_state and isinstance(source_state.extra_data, dict) and source_state.extra_data.get("fenced_readonly"):

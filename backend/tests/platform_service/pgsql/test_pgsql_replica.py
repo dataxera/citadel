@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from sqlmodel import Session
 
 from citadel.platform_service.pgsql import PgSqlPlatform, PgSqlPlatformService, PgSqlPlatformState
-from citadel.platform_service.pgsql.actions import PgSqlBackupAction, PgSqlPromoteAction
+from citadel.platform_service.pgsql.actions import PgSqlPromoteAction
 
 
 def _make_service():
@@ -76,19 +76,6 @@ def test_pgsql_replica_model_validation():
             }
         )
 
-    # Replica with enable_backup=True
-    with pytest.raises(ValidationError):
-        PgSqlPlatform.model_validate(
-            {
-                "name": "pg-backup-on-replica",
-                "title": "Backup On Replica",
-                "project_id": 2,
-                "is_replica": True,
-                "replica_source_id": 10,
-                "enable_backup": True,
-            }
-        )
-
     # Self-replication
     with pytest.raises(ValidationError):
         PgSqlPlatform.model_validate(
@@ -146,9 +133,6 @@ async def test_backup_disabled_on_replica():
     svc.platform_state = AsyncMock(
         return_value=PgSqlPlatformState(platform_id=2, active=True, status="online")
     )
-
-    backup_action = PgSqlBackupAction(replica, svc)
-    assert await backup_action.available() is False
 
     promote_action = PgSqlPromoteAction(replica, svc)
     assert await promote_action.available() is True
@@ -248,16 +232,24 @@ def test_replica_templates_render_object_store_and_streaming():
 @pytest.mark.asyncio
 async def test_create_replica_and_promote():
     """Verify create_replica and promote workflows."""
+    from citadel.backup_service.pgsql.model import PgSqlBackupRepository
+
     svc = _make_service()
     primary = PgSqlPlatform(
         id=1,
         name="pg-primary",
         title="Primary PG",
         project_id=10,
-        backup_destination="s3://backups/pg-primary",
-        s3_storage_id=5,
-        enable_backup=True,
+        backup_repository_id=5,
     )
+    repo = PgSqlBackupRepository(
+        id=5,
+        name="repo-1",
+        title="Repo 1",
+        s3_storage_id=5,
+        backup_destination="s3://backups/pg-primary",
+    )
+    svc.session.get = AsyncMock(return_value=repo)
     svc.create = AsyncMock(side_effect=lambda m: m)
     svc.deploy = AsyncMock()
     svc.update = AsyncMock(side_effect=lambda id_, m: m)
@@ -276,7 +268,6 @@ async def test_create_replica_and_promote():
     assert replica.replica_source_id == 1
     assert replica.replication_mode == "object_store"
     assert replica.project_id == 20
-    assert replica.enable_backup is False
     svc.deploy.assert_awaited_once_with(replica)
 
     # 2. Promote DR replica
@@ -832,9 +823,9 @@ async def test_reject_object_store_replication_without_backup():
     )
     svc.session.get = AsyncMock(return_value=source_no_backup)
 
-    # 1. create_replica rejects object_store and hybrid without backup_destination
+    # 1. create_replica rejects object_store and hybrid without backup_repository_id
     for mode in ("object_store", "hybrid"):
-        with pytest.raises(ValueError, match="backup destination"):
+        with pytest.raises(ValueError, match="Backup Repository"):
             await svc.create_replica(
                 source_no_backup,
                 target_name="pg-dr-fail",

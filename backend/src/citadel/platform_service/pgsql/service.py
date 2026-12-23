@@ -1120,7 +1120,14 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
         deploy: bool = True,
     ) -> PgSqlPlatform:
         """Provision a new PgSqlPlatform cluster bootstrapped from a backup or PITR timestamp."""
-        if not source_model.backup_destination:
+        if not source_model.backup_repository_id:
+            raise ValueError(
+                "Source cluster does not have a backup repository configured."
+            )
+        source_repo = await self.session.get(
+            PgSqlBackupRepository, source_model.backup_repository_id
+        )
+        if not source_repo or not source_repo.backup_destination:
             raise ValueError(
                 "Source cluster does not have a backup destination configured."
             )
@@ -1159,8 +1166,8 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
             cluster_role=source_model.cluster_role,
             deployment_method=source_model.deployment_method,
             restore_source_cluster=source_model.name,
-            restore_backup_destination=source_model.backup_destination,
-            restore_s3_storage_id=source_model.s3_storage_id,
+            restore_backup_destination=source_repo.backup_destination,
+            restore_s3_storage_id=source_repo.s3_storage_id,
             restore_backup_id=resolved_backup_id,
             restore_target_time=target_time,
         )
