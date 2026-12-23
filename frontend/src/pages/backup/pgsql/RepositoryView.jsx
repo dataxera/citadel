@@ -543,21 +543,13 @@ const PgSqlBackupRepositoryView = ({ repoId, darkMode = true }) => {
                         </button>
                     </div>
 
-                    <div className="space-y-2">
-                        <div>
-                            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                                Recovery Windows
-                            </h3>
-                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                                Continuous WAL archiving windows for point-in-time recovery.
-                            </p>
-                        </div>
-                        <DataTable
-                            id="pgsql-wal-recovery-table"
-                            title="WAL Recovery Windows"
-                            showCount
-                            paginated
-                            rows={recoveryWindows}
+                    <DataTable
+                        id="pgsql-wal-recovery-table"
+                        title="WAL Recovery Windows"
+                        subtitle="Continuous WAL archiving windows for point-in-time recovery."
+                        showCount
+                        paginated
+                        rows={recoveryWindows}
                             rowKey={(win) => win.cluster_s3_key || win.source_cluster_name}
                             emptyMessage={
                                 walLoading && recoveryWindows.length === 0
@@ -650,7 +642,6 @@ const PgSqlBackupRepositoryView = ({ repoId, darkMode = true }) => {
                                 },
                             ]}
                         />
-                    </div>
                 </div>
             )}
 
