@@ -200,7 +200,7 @@ const ActionRequiredPanel = ({ actions = [], hasClusters = true, onLaunchWizard 
                                 <div className="min-w-0">
                                     <div className="flex flex-wrap items-center gap-2">
                                         <span
-                                            className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${
+                                            className={`text-xs font-bold uppercase px-1.5 py-0.5 rounded ${
                                                 isCritical
                                                     ? 'bg-red-500/20 text-red-700 dark:text-red-300'
                                                     : 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
@@ -222,7 +222,7 @@ const ActionRequiredPanel = ({ actions = [], hasClusters = true, onLaunchWizard 
                                 <button
                                     type="button"
                                     onClick={() => navigate(item.target_route)}
-                                    className="dxc-btn-secondary px-3.5 py-1.5 text-xs font-semibold flex items-center gap-1.5 shrink-0 self-start sm:self-center"
+                                    className="dxc-btn-secondary dxc-btn-sm shrink-0 self-start sm:self-center"
                                 >
                                     {ctaLabel}
                                     <ArrowRight size={13} />

@@ -781,7 +781,7 @@ const BlueprintWizardPage = () => {
                                 type="button"
                                 disabled={!selectedBlueprint}
                                 onClick={() => setCurrentStepKey('project')}
-                                className="dxc-btn-primary px-5 py-2.5 text-sm font-semibold flex items-center gap-2"
+                                className="dxc-btn-primary px-4 py-2 gap-2"
                             >
                                 Next: Target Project
                                 <ArrowRight size={16} />
@@ -1012,7 +1012,7 @@ const BlueprintWizardPage = () => {
                                                             {est.cpu} &bull; {est.ram}
                                                         </div>
                                                         {est.summary && (
-                                                            <div className="text-[11px] text-slate-400 mt-1 leading-snug">
+                                                            <div className="text-xs text-slate-400 mt-1 leading-snug">
                                                                 {est.summary}
                                                             </div>
                                                         )}
@@ -1053,7 +1053,7 @@ const BlueprintWizardPage = () => {
                                 type="button"
                                 disabled={!isNameValid || hasAllocationErrors}
                                 onClick={() => setCurrentStepKey('provision')}
-                                className="dxc-btn-primary px-5 py-2.5 text-sm font-semibold flex items-center gap-2"
+                                className="dxc-btn-primary px-4 py-2 gap-2"
                             >
                                 Review &amp; Provision
                                 <ArrowRight size={16} />
@@ -1167,7 +1167,7 @@ const BlueprintWizardPage = () => {
                                         type="button"
                                         disabled={provisioning}
                                         onClick={handleProvision}
-                                        className="dxc-btn-primary px-6 py-2.5 text-sm font-semibold flex items-center gap-2"
+                                        className="dxc-btn-primary px-5 py-2 gap-2"
                                     >
                                         {provisioning ? (
                                             <>
@@ -1368,7 +1368,7 @@ const BlueprintWizardPage = () => {
                                                     if (targetProject) setSelectedProject?.(targetProject);
                                                     navigate('/');
                                                 }}
-                                                className="dxc-btn-secondary px-5 py-2.5 text-sm font-semibold"
+                                                className="dxc-btn-secondary px-4 py-2"
                                             >
                                                 Go to Fleet Overview
                                             </button>
@@ -1380,7 +1380,7 @@ const BlueprintWizardPage = () => {
                                                         if (targetProject) setSelectedProject?.(targetProject);
                                                         navigate(provisionResult.data_platform_route);
                                                     }}
-                                                    className="dxc-btn-primary px-5 py-2.5 text-sm font-semibold flex items-center gap-2"
+                                                    className="dxc-btn-primary px-4 py-2 gap-2"
                                                 >
                                                     Open Data Platform Dashboard
                                                     <ArrowRight size={16} />

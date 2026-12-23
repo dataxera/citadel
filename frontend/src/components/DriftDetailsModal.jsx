@@ -124,7 +124,7 @@ const DriftDetailsModal = ({
                                                     return (
                                                         <span
                                                             className={cn(
-                                                                'inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wide border',
+                                                                'inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold uppercase tracking-wide border',
                                                                 badge.className
                                                             )}
                                                         >

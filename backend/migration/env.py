@@ -41,6 +41,7 @@ from citadel.service.ssh_key.model import SSHKey
 from citadel.service.git_repo.model import GitRepo
 from citadel.service.container_registry.model import ContainerRegistry
 from citadel.service.system_update.model import SystemUpdateConfig, SystemUpdateRecord
+from citadel.service.db_metadata.model import DbObjectMetadata, DbMetadataSyncState
 
 # from citadel.auth.model import User # If exists
 

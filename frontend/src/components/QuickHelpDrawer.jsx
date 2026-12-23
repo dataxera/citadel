@@ -105,7 +105,7 @@ const QuickHelpDrawer = ({ isOpen, onClose, darkMode, onOpenTour }) => {
                             id="help-launch-wizard-btn"
                             type="button"
                             onClick={() => goTo('/getting-started')}
-                            className="dxc-btn-primary py-2.5 px-3 text-sm font-semibold flex items-center justify-center gap-1.5"
+                            className="dxc-btn-primary px-4 py-2 gap-1.5"
                         >
                             <Rocket size={15} />
                             Quickstart Wizard
@@ -117,7 +117,7 @@ const QuickHelpDrawer = ({ isOpen, onClose, darkMode, onOpenTour }) => {
                                 onClose();
                                 onOpenTour?.();
                             }}
-                            className="dxc-btn-secondary py-2.5 px-3 text-sm font-semibold flex items-center justify-center gap-1.5"
+                            className="dxc-btn-secondary px-4 py-2 gap-1.5"
                         >
                             <Compass size={15} />
                             30s UI Tour

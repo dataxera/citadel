@@ -102,7 +102,7 @@ const OptionalConfigSetupStep = ({
                                 setModeOverride(null);
                                 onNext();
                             }}
-                            className="dxc-btn-secondary px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5"
+                            className="dxc-btn-secondary dxc-btn-sm"
                         >
                             {skipButtonLabel}
                             <SkipForward size={13} />
@@ -149,7 +149,7 @@ const OptionalConfigSetupStep = ({
                                         {cfg.title || cfg.name}
                                     </span>
                                     {badge && (
-                                        <span className="dxc-badge dxc-badge-neutral text-[10px]">
+                                        <span className="dxc-badge dxc-badge-neutral text-xs">
                                             {badge}
                                         </span>
                                     )}
@@ -202,7 +202,7 @@ const OptionalConfigSetupStep = ({
                             setModeOverride(null);
                             onNext();
                         }}
-                        className="dxc-btn-secondary px-5 py-2.5 text-sm font-semibold flex items-center gap-2"
+                        className="dxc-btn-secondary px-4 py-2 gap-2"
                     >
                         {skipButtonLabel}
                         <SkipForward size={16} />
@@ -212,7 +212,7 @@ const OptionalConfigSetupStep = ({
                         id={`wizard-${idPrefix}-next-btn`}
                         type="button"
                         onClick={onNext}
-                        className="dxc-btn-primary px-5 py-2.5 text-sm font-semibold flex items-center gap-2"
+                        className="dxc-btn-primary px-4 py-2 gap-2"
                     >
                         {nextLabel}
                         <ArrowRight size={16} />

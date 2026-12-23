@@ -34,7 +34,7 @@ const ListingView = ({ darkMode, selectedProject, projects = [], onSelectPlatfor
                             e.stopPropagation();
                             onSelectPlatform(platform.restored_from_id);
                         }}
-                        className="doris-listing-restored-source inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border border-cyan-500/25 cursor-pointer transition-colors"
+                        className="doris-listing-restored-source inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 border border-cyan-500/25 cursor-pointer transition-colors"
                     >
                         <RotateCcw size={11} />
                         <span>Restored from <span className="font-bold">{sourceDisplay}</span></span>

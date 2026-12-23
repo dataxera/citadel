@@ -185,7 +185,7 @@ const NodeConfigModal = ({
                                 }`}
                             >
                                 <div className="text-xs font-bold">{opt.label}</div>
-                                <div className="text-[11px] font-mono text-slate-400 truncate">{opt.desc}</div>
+                                <div className="text-xs font-mono text-slate-400 truncate">{opt.desc}</div>
                             </button>
                         ))}
                     </div>
@@ -250,7 +250,7 @@ const NodeConfigModal = ({
                             id="add-node-role-btn"
                             type="button"
                             onClick={() => handleAddRole(newRole)}
-                            className="dxc-btn-secondary px-3 py-2 text-xs flex items-center gap-1"
+                            className="dxc-btn-secondary dxc-btn-sm"
                         >
                             <Plus size={14} /> ADD ROLE
                         </button>
@@ -258,13 +258,13 @@ const NodeConfigModal = ({
 
                     {suggestedRoles.length > 0 && (
                         <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                            <span className="text-[11px] text-slate-400">Quick add:</span>
+                            <span className="text-xs text-slate-400">Quick add:</span>
                             {suggestedRoles.map((r) => (
                                 <button
                                     key={r}
                                     type="button"
                                     onClick={() => handleAddRole(r)}
-                                    className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-200/70 dark:bg-slate-800 hover:bg-blue-500/10 text-slate-600 dark:text-slate-300"
+                                    className="px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-200/70 dark:bg-slate-800 hover:bg-blue-500/10 text-slate-600 dark:text-slate-300"
                                 >
                                     + {r}
                                 </button>
@@ -336,14 +336,14 @@ const NodeConfigModal = ({
                             id="add-node-label-btn"
                             type="button"
                             onClick={handleAddLabel}
-                            className="dxc-btn-secondary px-3 py-2 text-xs flex items-center gap-1"
+                            className="dxc-btn-secondary dxc-btn-sm"
                         >
                             <Plus size={14} /> ADD
                         </button>
                     </div>
 
                     {systemLabels.length > 0 && (
-                        <div className="pt-2 text-[11px] text-slate-400 space-y-1">
+                        <div className="pt-2 text-xs text-slate-400 space-y-1">
                             <div className="flex items-center gap-1 font-semibold">
                                 <Lock size={11} /> Protected System Labels
                             </div>
@@ -365,7 +365,7 @@ const NodeConfigModal = ({
                     <button
                         type="button"
                         onClick={onClose}
-                        className="dxc-btn-secondary px-5 py-2 text-xs"
+                        className="dxc-btn-secondary px-4 py-2"
                     >
                         CANCEL
                     </button>
@@ -373,7 +373,7 @@ const NodeConfigModal = ({
                         id="save-node-config-btn"
                         type="submit"
                         disabled={saving}
-                        className="dxc-btn-primary px-5 py-2 text-xs disabled:opacity-60"
+                        className="dxc-btn-primary px-4 py-2 disabled:opacity-60"
                     >
                         {saving ? 'SAVING...' : 'APPLY TO NODE'}
                     </button>

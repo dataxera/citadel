@@ -74,7 +74,7 @@ const PageLayout = ({
                         <input
                             type="text"
                             placeholder={searchPlaceholder}
-                            className="bg-transparent text-base focus:outline-none w-full"
+                            className="bg-transparent text-sm focus:outline-none w-full"
                             value={searchQuery || ''}
                             onChange={onSearchChange}
                         />

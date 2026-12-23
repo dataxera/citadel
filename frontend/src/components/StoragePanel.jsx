@@ -451,7 +451,7 @@ const StoragePanel = ({
                             </button>
                         )}
                         {unavailableHint && (
-                            <p className="px-3 py-2 text-[11px] text-slate-400 max-w-[240px]">
+                            <p className="px-3 py-2 text-xs text-slate-400 max-w-[240px]">
                                 {unavailableHint}
                             </p>
                         )}

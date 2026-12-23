@@ -87,7 +87,7 @@ const PortMappingsWidget = React.memo(({ name, value, onChange, darkMode, isImmu
             )}
         >
             {rows.length > 0 && (
-                <div className="grid grid-cols-12 gap-2 text-[10px] font-bold uppercase tracking-wider text-slate-500 px-1">
+                <div className="grid grid-cols-12 gap-2 text-xs font-bold uppercase tracking-wider text-slate-500 px-1">
                     <span className="col-span-3">Name (Opt)</span>
                     <span className="col-span-3">LB Port</span>
                     <span className="col-span-3">Target Port</span>

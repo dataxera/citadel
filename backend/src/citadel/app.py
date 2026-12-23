@@ -62,6 +62,7 @@ from .tasks.pgsql_dr_tasks import recover_stuck_pgsql_dr_tasks
 from .tasks.foundationdb_dr_tasks import recover_stuck_foundationdb_dr_tasks
 from .tasks.doris_backup_tasks import recover_stuck_doris_restore_tasks
 from .tasks.tracker import router as background_task_runs_router
+from .service.db_metadata.views import router as db_metadata_router
 from .fw.model import AsyncSession
 from sqlmodel import select
 
@@ -301,6 +302,7 @@ app.include_router(system_update_router, prefix="/api/v1")
 app.include_router(system_license_router, prefix="/api/v1")
 app.include_router(api_key_router, prefix="/api/v1")
 app.include_router(background_task_runs_router, prefix="/api/v1")
+app.include_router(db_metadata_router, prefix="/api/v1")
 
 
 app.include_router(db_router, prefix="/api/v1/database-sources")

@@ -115,7 +115,7 @@ const S3StorageSetupStep = ({
                     <button
                         type="button"
                         onClick={() => setModeOverride('create')}
-                        className="dxc-btn-primary px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5 mt-2"
+                        className="dxc-btn-primary dxc-btn-sm mt-2"
                     >
                         <Plus size={14} />
                         Register New S3 Storage
@@ -170,7 +170,7 @@ const S3StorageSetupStep = ({
                                         {storage.title || storage.name}
                                     </span>
                                     {storage.region && (
-                                        <span className="dxc-badge dxc-badge-neutral text-[10px]">
+                                        <span className="dxc-badge dxc-badge-neutral text-xs">
                                             {storage.region}
                                         </span>
                                     )}
@@ -198,7 +198,7 @@ const S3StorageSetupStep = ({
                     type="button"
                     disabled={isCreating || !selectedS3StorageId || !s3LocationValid}
                     onClick={onNext}
-                    className="dxc-btn-primary px-5 py-2.5 text-sm font-semibold flex items-center gap-2"
+                    className="dxc-btn-primary px-4 py-2 gap-2"
                 >
                     Next: Configure
                     <ArrowRight size={16} />

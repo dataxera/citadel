@@ -170,7 +170,7 @@ const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, isMobileOpen = false, o
                                 <span
                                     aria-label={`${alertCount} ${alertCount === 1 ? 'alert' : 'alerts'}`}
                                     className={cn(
-                                        "sidebar-alert-pill shrink-0 inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-bold tabular-nums border",
+                                        "sidebar-alert-pill shrink-0 inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-xs font-bold tabular-nums border",
                                         isCritical
                                             ? "bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30"
                                             : "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30"
@@ -185,7 +185,7 @@ const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, isMobileOpen = false, o
                         <span
                             aria-label={`${alertCount} ${alertCount === 1 ? 'alert' : 'alerts'}`}
                             className={cn(
-                                "sidebar-alert-pill absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full text-[10px] font-bold tabular-nums flex items-center justify-center text-white shadow-sm",
+                                "sidebar-alert-pill absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full text-xs font-bold tabular-nums flex items-center justify-center text-white shadow-sm",
                                 isCritical ? "bg-red-500" : "bg-amber-500"
                             )}
                         >
@@ -244,7 +244,7 @@ const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, isMobileOpen = false, o
                                     id="sidebar-edition-badge"
                                     title={edition === 'enterprise' ? 'Enterprise Edition' : 'Community Edition'}
                                     className={cn(
-                                        "px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider shrink-0 border",
+                                        "px-1.5 py-0.5 rounded-md text-xs font-bold uppercase tracking-wider shrink-0 border",
                                         edition === 'enterprise'
                                             ? "bg-amber-500/15 text-amber-600 dark:text-amber-300 border-amber-500/30"
                                             : "bg-blue-500/15 text-blue-600 dark:text-blue-300 border-blue-500/30"
@@ -345,7 +345,7 @@ const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, isMobileOpen = false, o
                                                 <span
                                                     aria-label={`${sectionAlertCount} ${sectionAlertCount === 1 ? 'alert' : 'alerts'}`}
                                                     className={cn(
-                                                        "sidebar-section-alert-pill inline-flex items-center justify-center min-w-[18px] h-4 px-1.5 rounded-full text-[10px] font-bold tabular-nums border tracking-normal",
+                                                        "sidebar-section-alert-pill inline-flex items-center justify-center min-w-[18px] h-4 px-1.5 rounded-full text-xs font-bold tabular-nums border tracking-normal",
                                                         sectionHasCritical
                                                             ? "bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30"
                                                             : "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30"

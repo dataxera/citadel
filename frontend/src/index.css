@@ -130,6 +130,10 @@ body {
     @apply font-semibold rounded-xl min-h-[38px] flex items-center justify-center gap-2.5 transition-all active:scale-[0.98] text-sm bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 hover:bg-rose-500/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-500;
   }
 
+  .dxc-btn-sm {
+    @apply font-semibold rounded-lg min-h-[32px] px-3 py-1 inline-flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500;
+  }
+
   .dxc-btn-icon {
     @apply min-w-[38px] min-h-[38px] p-2.5 inline-flex items-center justify-center text-slate-600 dark:text-slate-400 hover:text-blue-500 hover:bg-blue-500/10 rounded-xl transition-all text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500;
   }
@@ -250,7 +254,7 @@ body {
   }
 
   .dxc-table-td {
-    @apply px-4 py-3 text-sm text-slate-700 dark:text-slate-300;
+    @apply px-4 py-3 text-xs text-slate-700 dark:text-slate-300;
   }
 }
 

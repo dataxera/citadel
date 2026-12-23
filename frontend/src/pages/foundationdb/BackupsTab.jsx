@@ -739,7 +739,7 @@ const BackupsTab = ({
                                 </label>
                                 <span
                                     className={cn(
-                                        'text-[11px] font-mono',
+                                        'text-xs font-mono',
                                         restoreForm.target_name.length > 32
                                             ? 'text-rose-400'
                                             : 'text-slate-400'

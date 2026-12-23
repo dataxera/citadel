@@ -87,7 +87,7 @@ const SyncProgressAccordion = ({
                             }}
                             disabled={resuming}
                             title="Resume any interrupted tasks"
-                            className="dxc-btn-secondary min-h-[30px] py-1 px-2.5 text-xs flex items-center gap-1.5 disabled:opacity-60"
+                            className="dxc-btn-secondary dxc-btn-sm disabled:opacity-60"
                         >
                             <RefreshCw size={12} className={resuming ? 'animate-spin' : ''} />
                             {resuming ? 'Resuming...' : 'Resume'}

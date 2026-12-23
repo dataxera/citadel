@@ -24,7 +24,6 @@ import { useVisibilityPolling } from '../../../hooks/useStatePolling';
 import { cn } from '../../../utils/cn';
 import DdlMetadataTab from './DdlMetadataTab';
 import ExportsTab from './ExportsTab';
-import TargetScopePicker from './components/TargetScopePicker';
 
 const STATUS_BADGE = {
     completed: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
@@ -61,34 +60,9 @@ const DorisBackupRepositoryView = ({ repoId, darkMode = true }) => {
     const [syncing, setSyncing] = useState(false);
 
     const [triggerOpen, setTriggerOpen] = useState(false);
-    const [triggerForm, setTriggerForm] = useState({
-        platform_id: '',
-        backup_id: '',
-        databases: '',
-        table_scope: { mode: 'all', entries: [] },
-    });
-
     const [scheduleOpen, setScheduleOpen] = useState(false);
-    const [scheduleForm, setScheduleForm] = useState({
-        name: '',
-        platform_id: '',
-        schedule: '0 2 * * *',
-        databases: '',
-        table_scope: { mode: 'all', entries: [] },
-        retention_count: 7,
-        enabled: true,
-    });
-
     const [logsModal, setLogsModal] = useState({ open: false, text: '', title: '' });
     const [restoreRecord, setRestoreRecord] = useState(null);
-    const [restoreForm, setRestoreForm] = useState({
-        target_doris_id: '',
-        databases: '',
-        replication_num: '',
-        reserve_replica: false,
-        scope_mode: 'include',
-        table_aliases: '',
-    });
 
     const basePath = `/backup/doris/${repoId}`;
 
@@ -138,68 +112,6 @@ const DorisBackupRepositoryView = ({ repoId, darkMode = true }) => {
         }
     };
 
-    const handleTriggerBackup = async (e) => {
-        e.preventDefault();
-        try {
-            const dbs = triggerForm.databases
-                .split(',')
-                .map((s) => s.trim())
-                .filter(Boolean);
-            await api.post(`${basePath}/_backups`, {
-                platform_id: Number(triggerForm.platform_id),
-                backup_id: triggerForm.backup_id || null,
-                databases: dbs.length > 0 ? dbs : null,
-                table_scope:
-                    triggerForm.table_scope?.mode !== 'all'
-                        ? triggerForm.table_scope
-                        : null,
-            });
-            showSuccess('Manual Doris backup job launched');
-            setTriggerOpen(false);
-            setTriggerForm({
-                platform_id: '',
-                backup_id: '',
-                databases: '',
-                table_scope: { mode: 'all', entries: [] },
-            });
-            await loadAll();
-        } catch (err) {
-            showError(err?.response?.data?.detail || 'Failed to trigger backup');
-        }
-    };
-
-    const handleCreateSchedule = async (e) => {
-        e.preventDefault();
-        try {
-            await api.post(`${basePath}/_schedules`, {
-                name: scheduleForm.name,
-                platform_id: Number(scheduleForm.platform_id),
-                schedule: scheduleForm.schedule,
-                databases: scheduleForm.databases || null,
-                table_scope:
-                    scheduleForm.table_scope?.mode !== 'all'
-                        ? scheduleForm.table_scope
-                        : null,
-                retention_count: Number(scheduleForm.retention_count) || 7,
-                enabled: scheduleForm.enabled,
-            });
-            showSuccess('Doris backup schedule created');
-            setScheduleOpen(false);
-            setScheduleForm({
-                name: '',
-                platform_id: '',
-                schedule: '0 2 * * *',
-                databases: '',
-                table_scope: { mode: 'all', entries: [] },
-                retention_count: 7,
-                enabled: true,
-            });
-            await loadAll();
-        } catch (err) {
-            showError(err?.response?.data?.detail || 'Failed to create schedule');
-        }
-    };
-
     const handleDeleteSchedule = async (scheduleId) => {
         try {
             await api.delete(`${basePath}/_schedules/${scheduleId}`);
@@ -230,53 +142,6 @@ const DorisBackupRepositoryView = ({ repoId, darkMode = true }) => {
             await loadAll();
         } catch (err) {
             showError(err?.response?.data?.detail || 'Failed to delete backup');
-        }
-    };
-
-    const handleRestore = async (e) => {
-        e.preventDefault();
-        if (!restoreRecord) return;
-        try {
-            const dbs = restoreForm.databases
-                .split(',')
-                .map((s) => s.trim())
-                .filter(Boolean);
-            const tableEntries = (restoreForm.table_aliases || '')
-                .split('\n')
-                .map((line) => line.trim())
-                .filter(Boolean)
-                .map((line) => {
-                    const [left, alias] = line.split(/\s+as\s+/i).map((s) => s.trim());
-                    const [db, tblPart] = left.split('.');
-                    const [table, partsRaw] = (tblPart || '').split(':');
-                    const partitions = (partsRaw || '')
-                        .split(',')
-                        .map((p) => p.trim())
-                        .filter(Boolean);
-                    return {
-                        database: db,
-                        table,
-                        partitions,
-                        ...(alias ? { alias } : {}),
-                    };
-                })
-                .filter((e) => e.database && e.table);
-            await api.post(`${basePath}/_restore`, {
-                record_id: restoreRecord.id,
-                target_doris_id: Number(restoreForm.target_doris_id),
-                databases: dbs.length > 0 ? dbs : null,
-                replication_num:
-                    !restoreForm.reserve_replica && restoreForm.replication_num
-                        ? Number(restoreForm.replication_num)
-                        : null,
-                reserve_replica: restoreForm.reserve_replica,
-                scope_mode: restoreForm.scope_mode,
-                table_entries: tableEntries.length > 0 ? tableEntries : null,
-            });
-            showSuccess('Doris restore workflow started');
-            setRestoreRecord(null);
-        } catch (err) {
-            showError(err?.response?.data?.detail || 'Failed to start restore');
         }
     };
 
@@ -410,17 +275,7 @@ const DorisBackupRepositoryView = ({ repoId, darkMode = true }) => {
                                         </button>
                                         <button
                                             type="button"
-                                            onClick={() => {
-                                                setRestoreRecord(rec);
-                                                setRestoreForm({
-                                                    target_doris_id: rec.source_platform_id || '',
-                                                    databases: '',
-                                                    replication_num: '',
-                                                    reserve_replica: false,
-                                                    scope_mode: 'include',
-                                                    table_aliases: '',
-                                                });
-                                            }}
+                                            onClick={() => setRestoreRecord(rec)}
                                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-500/20"
                                         >
                                             <RotateCcw size={13} /> Restore
@@ -515,206 +370,130 @@ const DorisBackupRepositoryView = ({ repoId, darkMode = true }) => {
                 </div>
             )}
 
-            <Modal isOpen={triggerOpen} onClose={() => setTriggerOpen(false)} title="Trigger Manual Doris Backup" darkMode={darkMode}>
-                <form onSubmit={handleTriggerBackup} className="space-y-4 text-xs">
-                    <div>
-                        <label className="block font-medium mb-1">Doris Cluster</label>
-                        <select
-                            required
-                            value={triggerForm.platform_id}
-                            onChange={(e) => setTriggerForm((f) => ({ ...f, platform_id: e.target.value }))}
-                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2"
-                        >
-                            <option value="">Select a cluster...</option>
-                            {dorisClusters.map((c) => (
-                                <option key={c.id} value={c.id}>
-                                    {c.title || c.name} ({c.name})
-                                </option>
-                            ))}
-                        </select>
-                    </div>
-                    <div>
-                        <label className="block font-medium mb-1">Backup ID (optional)</label>
-                        <input
-                            type="text"
-                            value={triggerForm.backup_id}
-                            onChange={(e) => setTriggerForm((f) => ({ ...f, backup_id: e.target.value }))}
-                            placeholder="manual-..."
-                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2"
-                        />
-                    </div>
-                    <TargetScopePicker
-                        repoId={repoId}
-                        platformId={triggerForm.platform_id}
-                        value={triggerForm.table_scope}
-                        onChange={(scope) => setTriggerForm((f) => ({ ...f, table_scope: scope }))}
-                        allowAll
-                    />
-                    <div className="flex justify-end gap-2">
-                        <button type="button" onClick={() => setTriggerOpen(false)} className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700">
-                            Cancel
-                        </button>
-                        <button type="submit" className="px-3 py-2 rounded-lg bg-indigo-600 text-white font-semibold">
-                            Trigger
-                        </button>
-                    </div>
-                </form>
+            <Modal isOpen={triggerOpen} onClose={() => setTriggerOpen(false)} title="Trigger Manual Doris Backup" darkMode={darkMode} maxWidth="max-w-2xl">
+                <DynamicForm
+                    entityPath={basePath}
+                    formView="_trigger-form"
+                    submitPath={`${basePath}/_backups`}
+                    submitLabel="Trigger"
+                    mode="create"
+                    darkMode={darkMode}
+                    initialData={{
+                        platform_id: null,
+                        backup_id: '',
+                        table_scope: { mode: 'all', entries: [] },
+                    }}
+                    transformPayload={(d) => ({
+                        platform_id: d.platform_id ? Number(d.platform_id) : null,
+                        backup_id: d.backup_id || null,
+                        table_scope: d.table_scope?.mode !== 'all' ? d.table_scope : null,
+                    })}
+                    onCancel={() => setTriggerOpen(false)}
+                    onSuccess={async () => {
+                        showSuccess('Doris backup triggered');
+                        setTriggerOpen(false);
+                        await loadAll();
+                    }}
+                />
             </Modal>
 
-            <Modal isOpen={scheduleOpen} onClose={() => setScheduleOpen(false)} title="Create Doris Backup Schedule" darkMode={darkMode}>
-                <form onSubmit={handleCreateSchedule} className="space-y-4 text-xs">
-                    <div>
-                        <label className="block font-medium mb-1">Schedule Name</label>
-                        <input
-                            required
-                            type="text"
-                            value={scheduleForm.name}
-                            onChange={(e) => setScheduleForm((f) => ({ ...f, name: e.target.value }))}
-                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2"
-                        />
-                    </div>
-                    <div>
-                        <label className="block font-medium mb-1">Doris Cluster</label>
-                        <select
-                            required
-                            value={scheduleForm.platform_id}
-                            onChange={(e) => setScheduleForm((f) => ({ ...f, platform_id: e.target.value }))}
-                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2"
-                        >
-                            <option value="">Select a cluster...</option>
-                            {dorisClusters.map((c) => (
-                                <option key={c.id} value={c.id}>
-                                    {c.title || c.name} ({c.name})
-                                </option>
-                            ))}
-                        </select>
-                    </div>
-                    <div className="grid grid-cols-2 gap-3">
-                        <div>
-                            <label className="block font-medium mb-1">Cron Expression</label>
-                            <input
-                                required
-                                type="text"
-                                value={scheduleForm.schedule}
-                                onChange={(e) => setScheduleForm((f) => ({ ...f, schedule: e.target.value }))}
-                                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 font-mono"
-                            />
-                        </div>
-                        <div>
-                            <label className="block font-medium mb-1">Retention Count</label>
-                            <input
-                                type="number"
-                                min={1}
-                                max={365}
-                                value={scheduleForm.retention_count}
-                                onChange={(e) => setScheduleForm((f) => ({ ...f, retention_count: e.target.value }))}
-                                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2"
-                            />
-                        </div>
-                    </div>
-                    <TargetScopePicker
-                        repoId={repoId}
-                        platformId={scheduleForm.platform_id}
-                        value={scheduleForm.table_scope}
-                        onChange={(scope) => setScheduleForm((f) => ({ ...f, table_scope: scope }))}
-                        allowAll
-                    />
-                    <div className="flex justify-end gap-2">
-                        <button type="button" onClick={() => setScheduleOpen(false)} className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700">
-                            Cancel
-                        </button>
-                        <button type="submit" className="px-3 py-2 rounded-lg bg-indigo-600 text-white font-semibold">
-                            Create Schedule
-                        </button>
-                    </div>
-                </form>
+            <Modal isOpen={scheduleOpen} onClose={() => setScheduleOpen(false)} title="Create Doris Backup Schedule" darkMode={darkMode} maxWidth="max-w-2xl">
+                <DynamicForm
+                    entityPath={basePath}
+                    formView="_schedule-form"
+                    submitPath={`${basePath}/_schedules`}
+                    submitLabel="Create Schedule"
+                    mode="create"
+                    darkMode={darkMode}
+                    initialData={{
+                        name: '',
+                        platform_id: null,
+                        schedule: '0 2 * * *',
+                        retention_count: 7,
+                        table_scope: { mode: 'all', entries: [] },
+                    }}
+                    transformPayload={(d) => ({
+                        name: d.name,
+                        platform_id: d.platform_id ? Number(d.platform_id) : null,
+                        schedule: d.schedule,
+                        retention_count: Number(d.retention_count) || 7,
+                        table_scope: d.table_scope?.mode !== 'all' ? d.table_scope : null,
+                        enabled: true,
+                    })}
+                    onCancel={() => setScheduleOpen(false)}
+                    onSuccess={async () => {
+                        showSuccess('Doris backup schedule created');
+                        setScheduleOpen(false);
+                        await loadAll();
+                    }}
+                />
             </Modal>
 
             <Modal isOpen={logsModal.open} onClose={() => setLogsModal({ open: false, text: '', title: '' })} title={logsModal.title} darkMode={darkMode}>
-                <pre className="max-h-96 overflow-auto rounded-lg bg-slate-950 text-slate-200 p-4 text-[11px] font-mono whitespace-pre-wrap">
+                <pre className="max-h-96 overflow-auto rounded-lg bg-slate-950 text-slate-200 p-4 text-xs font-mono whitespace-pre-wrap">
                     {logsModal.text}
                 </pre>
             </Modal>
 
-            <Modal isOpen={Boolean(restoreRecord)} onClose={() => setRestoreRecord(null)} title="Restore Doris Backup to Cluster" darkMode={darkMode}>
-                <form onSubmit={handleRestore} className="space-y-4 text-xs">
-                    <div>
-                        <label className="block font-medium mb-1">Target Doris Cluster</label>
-                        <select
-                            required
-                            value={restoreForm.target_doris_id}
-                            onChange={(e) => setRestoreForm((f) => ({ ...f, target_doris_id: e.target.value }))}
-                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2"
-                        >
-                            <option value="">Select a cluster...</option>
-                            {dorisClusters.map((c) => (
-                                <option key={c.id} value={c.id}>
-                                    {c.title || c.name} ({c.name})
-                                </option>
-                            ))}
-                        </select>
-                    </div>
-                    <div>
-                        <label className="block font-medium mb-1">Databases (optional comma-separated)</label>
-                        <input
-                            type="text"
-                            value={restoreForm.databases}
-                            onChange={(e) => setRestoreForm((f) => ({ ...f, databases: e.target.value }))}
-                            placeholder="All finished databases"
-                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2"
-                        />
-                    </div>
-                    <div className="grid grid-cols-2 gap-3">
-                        <div>
-                            <label className="block font-medium mb-1">Replication Num (optional)</label>
-                            <input
-                                type="number"
-                                min={1}
-                                disabled={restoreForm.reserve_replica}
-                                value={restoreForm.replication_num}
-                                onChange={(e) => setRestoreForm((f) => ({ ...f, replication_num: e.target.value }))}
-                                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 disabled:opacity-50"
-                            />
-                        </div>
-                        <div>
-                            <label className="block font-medium mb-1">Table Scope Mode</label>
-                            <select
-                                value={restoreForm.scope_mode}
-                                onChange={(e) => setRestoreForm((f) => ({ ...f, scope_mode: e.target.value }))}
-                                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2"
-                            >
-                                <option value="include">Include (ON)</option>
-                                <option value="exclude">Exclude</option>
-                            </select>
-                        </div>
-                    </div>
-                    <label className="flex items-center gap-2">
-                        <input
-                            type="checkbox"
-                            checked={restoreForm.reserve_replica}
-                            onChange={(e) => setRestoreForm((f) => ({ ...f, reserve_replica: e.target.checked }))}
-                        />
-                        <span>Reserve original replica count (<code className="font-mono">reserve_replica</code>)</span>
-                    </label>
-                    <div>
-                        <label className="block font-medium mb-1">Table / Partition Overrides & Renames (optional, one per line)</label>
-                        <textarea
-                            rows={3}
-                            value={restoreForm.table_aliases}
-                            onChange={(e) => setRestoreForm((f) => ({ ...f, table_aliases: e.target.value }))}
-                            placeholder={"sales.orders:p202601,p202602 AS orders_restored\nsales.customers"}
-                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 font-mono text-[11px]"
-                        />
-                    </div>
-                    <div className="flex justify-end gap-2">
-                        <button type="button" onClick={() => setRestoreRecord(null)} className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700">
-                            Cancel
-                        </button>
-                        <button type="submit" className="px-3 py-2 rounded-lg bg-indigo-600 text-white font-semibold">
-                            Start Restore
-                        </button>
-                    </div>
-                </form>
+            <Modal isOpen={Boolean(restoreRecord)} onClose={() => setRestoreRecord(null)} title="Restore Doris Backup to Cluster" darkMode={darkMode} maxWidth="max-w-2xl">
+                {restoreRecord && (
+                    <DynamicForm
+                        entityPath={basePath}
+                        formView="_restore-form"
+                        submitPath={`${basePath}/_restore`}
+                        submitLabel="Start Restore"
+                        mode="create"
+                        darkMode={darkMode}
+                        initialData={{
+                            target_doris_id: restoreRecord.source_platform_id || null,
+                            databases: '',
+                            replication_num: null,
+                            scope_mode: 'include',
+                            reserve_replica: false,
+                            table_aliases: '',
+                        }}
+                        transformPayload={(d) => {
+                            const dbs = (d.databases || '')
+                                .split(',')
+                                .map((s) => s.trim())
+                                .filter(Boolean);
+                            const tableEntries = (d.table_aliases || '')
+                                .split('\n')
+                                .map((line) => line.trim())
+                                .filter(Boolean)
+                                .map((line) => {
+                                    const [left, alias] = line.split(/\s+as\s+/i).map((s) => s.trim());
+                                    const [db, tblPart] = left.split('.');
+                                    const [table, partsRaw] = (tblPart || '').split(':');
+                                    const partitions = (partsRaw || '')
+                                        .split(',')
+                                        .map((p) => p.trim())
+                                        .filter(Boolean);
+                                    return {
+                                        database: db,
+                                        table,
+                                        partitions,
+                                        ...(alias ? { alias } : {}),
+                                    };
+                                });
+                            return {
+                                record_id: restoreRecord.id,
+                                target_doris_id: d.target_doris_id ? Number(d.target_doris_id) : null,
+                                databases: dbs.length ? dbs : null,
+                                replication_num: d.reserve_replica ? null : (d.replication_num ? Number(d.replication_num) : null),
+                                reserve_replica: Boolean(d.reserve_replica),
+                                scope_mode: d.scope_mode || 'include',
+                                table_entries: tableEntries.length ? tableEntries : null,
+                            };
+                        }}
+                        onCancel={() => setRestoreRecord(null)}
+                        onSuccess={async () => {
+                            showSuccess('Doris restore started');
+                            setRestoreRecord(null);
+                            await loadAll();
+                        }}
+                    />
+                )}
             </Modal>
         </div>
     );

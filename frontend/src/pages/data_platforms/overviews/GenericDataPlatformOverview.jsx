@@ -306,12 +306,12 @@ const GenericDataPlatformOverview = ({
                                 {blueprint?.title || statusData?.blueprint_id || 'Data Platform'}
                             </span>
                             {blueprint?.category && (
-                                <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                                <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
                                     {blueprint.category}
                                 </span>
                             )}
                             {statusData?.size_preset && (
-                                <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-medium bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
+                                <span className="px-2 py-0.5 rounded-full text-xs font-mono font-medium bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
                                     {statusData.size_preset} preset
                                 </span>
                             )}
@@ -331,7 +331,7 @@ const GenericDataPlatformOverview = ({
                                     href={svc.external_url}
                                     target="_blank"
                                     rel="noreferrer"
-                                    className="dxc-btn-primary px-3 py-1.5 text-xs inline-flex items-center gap-1.5"
+                                    className="dxc-btn-primary dxc-btn-sm"
                                 >
                                     <ExternalLink size={12} />
                                     {svc.label || svc.title} UI
@@ -388,17 +388,17 @@ const GenericDataPlatformOverview = ({
                                         <button
                                             type="button"
                                             onClick={() => navigate(guide.route)}
-                                            className="text-[11px] font-medium text-blue-500 hover:text-blue-600"
+                                            className="text-xs font-medium text-blue-500 hover:text-blue-600"
                                         >
                                             Connection details &rarr;
                                         </button>
                                     )}
                                 </div>
-                                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                <p className="text-xs text-slate-500 dark:text-slate-400">
                                     {guide.instruction}
                                 </p>
                                 {guide.meta && (
-                                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                                    <div className="flex flex-wrap items-center gap-2 text-xs">
                                         {guide.meta.map((item) => (
                                             <span
                                                 key={`${guide.id}-${item.label}`}
@@ -487,7 +487,7 @@ const GenericDataPlatformOverview = ({
                                                 {svc.title}
                                             </h4>
                                             <p
-                                                className="text-[11px] text-slate-500 dark:text-slate-400 truncate"
+                                                className="text-xs text-slate-500 dark:text-slate-400 truncate"
                                                 title={`${svc.label} • ${svc.name}`}
                                             >
                                                 {svc.label}
@@ -498,7 +498,7 @@ const GenericDataPlatformOverview = ({
                                         {showStepDeployBadge && (
                                             <span
                                                 className={cn(
-                                                    'inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-semibold',
+                                                    'inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-xs font-semibold',
                                                     stepStyle
                                                 )}
                                             >
@@ -522,7 +522,7 @@ const GenericDataPlatformOverview = ({
                                     typeof res.web_cpu_limit === 'number' ||
                                     res.storage_size ||
                                     deps.length > 0) && (
-                                    <div className="flex flex-wrap items-center gap-1 text-[11px]">
+                                    <div className="flex flex-wrap items-center gap-1 text-xs">
                                         {replicaLabel && (
                                             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium">
                                                 {replicaLabel}
@@ -579,7 +579,7 @@ const GenericDataPlatformOverview = ({
                                 {statusMessage && isAttentionStatus && (
                                     <div
                                         className={cn(
-                                            'flex items-start gap-1.5 text-[11px] px-2.5 py-1.5 rounded-lg border',
+                                            'flex items-start gap-1.5 text-xs px-2.5 py-1.5 rounded-lg border',
                                             svc.status === 'error' || stepDeploy?.status === 'failed'
                                                 ? 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-300'
                                                 : 'bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-300'
@@ -594,7 +594,7 @@ const GenericDataPlatformOverview = ({
                             {/* Compact Footer */}
                             <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
                                 <span
-                                    className="text-[11px] text-slate-500 dark:text-slate-400 truncate"
+                                    className="text-xs text-slate-500 dark:text-slate-400 truncate"
                                     title={statusMessage || svc.name}
                                 >
                                     {!isAttentionStatus && statusMessage ? statusMessage : svc.name}
@@ -603,7 +603,7 @@ const GenericDataPlatformOverview = ({
                                 <button
                                     type="button"
                                     onClick={() => navigate(svc.route)}
-                                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-500 hover:text-blue-600 shrink-0"
+                                    className="inline-flex items-center gap-1 text-xs font-semibold text-blue-500 hover:text-blue-600 shrink-0"
                                 >
                                     <span>Manage</span>
                                     <ArrowRight size={12} />

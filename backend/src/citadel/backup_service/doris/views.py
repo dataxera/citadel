@@ -192,6 +192,286 @@ async def discover_doris_partitions(
 
 @DorisBackupService.model_view(
     "GET",
+    "/_metadata/{platform_id}/databases/{database}/tables/{table}/columns",
+    dependencies=[require(DorisBackupService.get_permission("view"))],
+)
+async def discover_doris_columns(
+    id: int,
+    platform_id: int,
+    database: str,
+    table: str,
+    svc: DorisBackupService = Depends(DorisBackupService.get_service),
+):
+    """Discover columns for a Doris table."""
+    await svc.get(id)
+    try:
+        return {"data": await svc.list_cluster_columns(platform_id, database, table)}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+# ------------------------------------------------------------------
+# DynamicForm Schema Endpoints for Doris Backup Action Dialogs
+# ------------------------------------------------------------------
+
+
+@DorisBackupService.model_view(
+    "GET",
+    "/_trigger-form",
+    dependencies=[require(DorisBackupService.get_permission("view"))],
+)
+async def get_doris_trigger_form(
+    id: int,
+    svc: DorisBackupService = Depends(DorisBackupService.get_service),
+):
+    """Return DynamicForm schema for triggering a manual Doris snapshot backup."""
+    await svc.get(id)
+    return {
+        "data": {
+            "jsonschema": {
+                "type": "object",
+                "required": ["platform_id"],
+                "properties": {
+                    "platform_id": {
+                        "type": "integer",
+                        "title": "Doris Cluster",
+                    },
+                    "backup_id": {
+                        "type": ["string", "null"],
+                        "title": "Backup ID (optional)",
+                        "default": "",
+                    },
+                    "table_scope": {
+                        "type": ["object", "null"],
+                        "title": "Target Scope",
+                        "default": {"mode": "all", "entries": []},
+                    },
+                },
+            },
+            "widgets": {
+                "platform_id": {
+                    "type": "relationship",
+                    "endpoint": "/api/v1/platform/doris",
+                    "label": "Doris Cluster",
+                    "order": 1,
+                },
+                "backup_id": {
+                    "type": "string",
+                    "label": "Backup ID (optional)",
+                    "placeholder": "manual-...",
+                    "order": 2,
+                    "column_span": 2,
+                },
+                "table_scope": {
+                    "type": "db-object-selection",
+                    "engine": "doris",
+                    "source_field": "platform_id",
+                    "merged_fields": ["platform_id"],
+                    "source_endpoint": "/api/v1/platform/doris",
+                    "source_label": "Doris Cluster",
+                    "metadata_base_url": f"/api/v1/backup/doris/{id}/_metadata",
+                    "selectable_levels": ["database", "table", "partition"],
+                    "allow_all": True,
+                    "allow_exclude": True,
+                    "allow_manual_entry": False,
+                    "label": "Target Scope",
+                    "order": 1,
+                    "column_span": 2,
+                },
+            },
+        }
+    }
+
+
+@DorisBackupService.model_view(
+    "GET",
+    "/_schedule-form",
+    dependencies=[require(DorisBackupService.get_permission("view"))],
+)
+async def get_doris_schedule_form(
+    id: int,
+    svc: DorisBackupService = Depends(DorisBackupService.get_service),
+):
+    """Return DynamicForm schema for creating a Doris snapshot backup schedule."""
+    await svc.get(id)
+    return {
+        "data": {
+            "jsonschema": {
+                "type": "object",
+                "required": ["name", "platform_id", "schedule"],
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "title": "Schedule Name",
+                    },
+                    "platform_id": {
+                        "type": "integer",
+                        "title": "Doris Cluster",
+                    },
+                    "schedule": {
+                        "type": "string",
+                        "title": "Cron Expression",
+                        "default": "0 2 * * *",
+                    },
+                    "retention_count": {
+                        "type": "integer",
+                        "title": "Retention Count",
+                        "default": 7,
+                        "minimum": 1,
+                        "maximum": 365,
+                    },
+                    "table_scope": {
+                        "type": ["object", "null"],
+                        "title": "Target Scope",
+                        "default": {"mode": "all", "entries": []},
+                    },
+                },
+            },
+            "widgets": {
+                "name": {
+                    "type": "string",
+                    "label": "Schedule Name",
+                    "order": 1,
+                    "column_span": 2,
+                },
+                "platform_id": {
+                    "type": "relationship",
+                    "endpoint": "/api/v1/platform/doris",
+                    "label": "Doris Cluster",
+                    "order": 2,
+                },
+                "schedule": {
+                    "type": "string",
+                    "label": "Cron Expression",
+                    "placeholder": "0 2 * * *",
+                    "order": 3,
+                },
+                "retention_count": {
+                    "type": "integer",
+                    "label": "Retention Count",
+                    "order": 4,
+                },
+                "table_scope": {
+                    "type": "db-object-selection",
+                    "engine": "doris",
+                    "source_field": "platform_id",
+                    "merged_fields": ["platform_id"],
+                    "source_endpoint": "/api/v1/platform/doris",
+                    "source_label": "Doris Cluster",
+                    "metadata_base_url": f"/api/v1/backup/doris/{id}/_metadata",
+                    "selectable_levels": ["database", "table", "partition"],
+                    "allow_all": True,
+                    "allow_exclude": True,
+                    "allow_manual_entry": False,
+                    "label": "Target Scope",
+                    "order": 2,
+                    "column_span": 2,
+                },
+            },
+        }
+    }
+
+
+@DorisBackupService.model_view(
+    "GET",
+    "/_restore-form",
+    dependencies=[require(DorisBackupService.get_permission("view"))],
+)
+async def get_doris_restore_form(
+    id: int,
+    svc: DorisBackupService = Depends(DorisBackupService.get_service),
+):
+    """Return DynamicForm schema for restoring a Doris snapshot backup onto a cluster."""
+    await svc.get(id)
+    return {
+        "data": {
+            "jsonschema": {
+                "type": "object",
+                "required": ["target_doris_id"],
+                "properties": {
+                    "target_doris_id": {
+                        "type": "integer",
+                        "title": "Target Doris Cluster",
+                    },
+                    "databases": {
+                        "type": ["string", "null"],
+                        "title": "Databases (optional comma-separated)",
+                        "default": "",
+                    },
+                    "replication_num": {
+                        "type": ["integer", "null"],
+                        "title": "Replication Num (optional)",
+                        "minimum": 1,
+                    },
+                    "scope_mode": {
+                        "type": "string",
+                        "title": "Table Scope Mode",
+                        "enum": ["include", "exclude"],
+                        "default": "include",
+                    },
+                    "reserve_replica": {
+                        "type": "boolean",
+                        "title": "Reserve Original Replica Count",
+                        "default": False,
+                    },
+                    "table_aliases": {
+                        "type": ["string", "null"],
+                        "title": "Table / Partition Overrides & Renames (optional, one per line)",
+                        "default": "",
+                    },
+                },
+            },
+            "widgets": {
+                "target_doris_id": {
+                    "type": "relationship",
+                    "endpoint": "/api/v1/platform/doris",
+                    "label": "Target Doris Cluster",
+                    "order": 1,
+                    "column_span": 2,
+                },
+                "databases": {
+                    "type": "string",
+                    "label": "Databases (optional comma-separated)",
+                    "placeholder": "All finished databases",
+                    "order": 2,
+                    "column_span": 2,
+                },
+                "replication_num": {
+                    "type": "integer",
+                    "label": "Replication Num (optional)",
+                    "order": 3,
+                },
+                "scope_mode": {
+                    "type": "select",
+                    "label": "Table Scope Mode",
+                    "options": [
+                        {"label": "Include (ON)", "value": "include"},
+                        {"label": "Exclude", "value": "exclude"},
+                    ],
+                    "order": 4,
+                },
+                "reserve_replica": {
+                    "type": "boolean",
+                    "label": "Reserve Original Replica Count",
+                    "order": 5,
+                    "column_span": 2,
+                },
+                "table_aliases": {
+                    "type": "textarea",
+                    "label": "Table / Partition Overrides & Renames (optional, one per line)",
+                    "placeholder": "sales.orders:p202601,p202602 AS orders_restored\nsales.customers",
+                    "order": 6,
+                    "column_span": 2,
+                },
+            },
+        }
+    }
+
+
+@DorisBackupService.model_view(
+    "GET",
     "/_metadata/{platform_id}/catalogs",
     dependencies=[require(DorisBackupService.get_permission("view"))],
 )

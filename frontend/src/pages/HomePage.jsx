@@ -101,7 +101,7 @@ const HomePage = () => {
                     id="fleet-quickstart-wizard-btn"
                     type="button"
                     onClick={() => navigate('/getting-started')}
-                    className="dxc-btn-primary px-4 py-2 text-xs sm:text-sm flex items-center gap-2"
+                    className="dxc-btn-primary px-4 py-2 gap-2"
                 >
                     <Rocket size={15} />
                     Quickstart Wizard
@@ -121,7 +121,7 @@ const HomePage = () => {
                 type="button"
                 onClick={() => fetchOverview(true)}
                 disabled={refreshing}
-                className="dxc-btn-secondary px-4 py-2 text-xs sm:text-sm flex items-center gap-2"
+                className="dxc-btn-secondary px-4 py-2 gap-2"
             >
                 <RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} />
                 {refreshing ? 'Refreshing...' : 'Refresh'}

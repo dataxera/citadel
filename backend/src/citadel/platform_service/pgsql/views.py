@@ -117,3 +117,110 @@ async def get_pgsql_replication_status(
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     return {"data": data}
+
+
+# ------------------------------------------------------------------
+# Live Metadata Discovery Endpoints (DbObjectSelectionWidget)
+# ------------------------------------------------------------------
+
+
+@PgSqlPlatformService.model_view(
+    "GET",
+    "/_metadata/databases",
+    dependencies=[require(PgSqlPlatformService.get_permission("view"))],
+)
+async def discover_pgsql_databases(
+    id: int,
+    svc: PgSqlPlatformService = Depends(PgSqlPlatformService.get_service),
+):
+    """Discover databases on an online PostgreSQL cluster."""
+    model = await svc.get(id)
+    try:
+        return {"data": await svc.list_databases(model)}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@PgSqlPlatformService.model_view(
+    "GET",
+    "/_metadata/databases/{database}/schemas",
+    dependencies=[require(PgSqlPlatformService.get_permission("view"))],
+)
+async def discover_pgsql_schemas(
+    id: int,
+    database: str,
+    svc: PgSqlPlatformService = Depends(PgSqlPlatformService.get_service),
+):
+    """Discover schemas inside a PostgreSQL database."""
+    model = await svc.get(id)
+    try:
+        return {"data": await svc.list_schemas(model, database)}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@PgSqlPlatformService.model_view(
+    "GET",
+    "/_metadata/databases/{database}/schemas/{schema}/tables",
+    dependencies=[require(PgSqlPlatformService.get_permission("view"))],
+)
+async def discover_pgsql_tables(
+    id: int,
+    database: str,
+    schema: str,
+    svc: PgSqlPlatformService = Depends(PgSqlPlatformService.get_service),
+):
+    """Discover tables and views inside a PostgreSQL schema."""
+    model = await svc.get(id)
+    try:
+        return {"data": await svc.list_tables(model, database, schema)}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@PgSqlPlatformService.model_view(
+    "GET",
+    "/_metadata/databases/{database}/schemas/{schema}/tables/{table}/columns",
+    dependencies=[require(PgSqlPlatformService.get_permission("view"))],
+)
+async def discover_pgsql_columns(
+    id: int,
+    database: str,
+    schema: str,
+    table: str,
+    svc: PgSqlPlatformService = Depends(PgSqlPlatformService.get_service),
+):
+    """Discover columns for a PostgreSQL table."""
+    model = await svc.get(id)
+    try:
+        return {"data": await svc.list_columns(model, database, schema, table)}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@PgSqlPlatformService.model_view(
+    "GET",
+    "/_metadata/databases/{database}/schemas/{schema}/tables/{table}/partitions",
+    dependencies=[require(PgSqlPlatformService.get_permission("view"))],
+)
+async def discover_pgsql_partitions(
+    id: int,
+    database: str,
+    schema: str,
+    table: str,
+    svc: PgSqlPlatformService = Depends(PgSqlPlatformService.get_service),
+):
+    """Discover partitions for a PostgreSQL table."""
+    model = await svc.get(id)
+    try:
+        return {"data": await svc.list_partitions(model, database, schema, table)}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc

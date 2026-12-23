@@ -180,6 +180,8 @@ class Service(
 
     def get_project_id(self) -> int | None:
         """Get project ID from request header."""
+        if not self.request:
+            return None
         project_id = self.request.headers.get("X-Project-ID")
         if project_id:
             try:

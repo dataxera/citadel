@@ -20,6 +20,7 @@ app = Celery(
         "citadel.tasks.foundationdb_dr_tasks",
         "citadel.tasks.doris_backup_tasks",
         "citadel.tasks.backup_tasks",
+        "citadel.tasks.db_metadata_tasks",
     ],
 )
 
@@ -62,6 +63,11 @@ def build_beat_schedule(app_settings) -> dict:
             "task": "citadel.tasks.backup_tasks.sync_all_backup_repositories_task",
             "schedule": 300.0,
             "options": {"expires": 240, "retry": False},
+        },
+        "sync-all-active-db-metadata-hourly": {
+            "task": "citadel.tasks.db_metadata_tasks.sync_all_active_db_metadata_task",
+            "schedule": 3600.0,
+            "options": {"expires": 1800, "retry": False},
         },
         "check-for-citadel-updates": {
             "task": "citadel.tasks.system_update.check_for_updates_task",

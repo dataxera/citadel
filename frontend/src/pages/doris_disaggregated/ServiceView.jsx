@@ -288,7 +288,7 @@ const ServiceView = ({
                                     </Link>
                                 ) : '—'}
                                 {currentFdb?.is_replica && (
-                                    <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-semibold">
+                                    <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 text-xs font-semibold">
                                         DR Replica
                                     </span>
                                 )}
@@ -434,7 +434,7 @@ const ServiceView = ({
                         />
                         <span>
                             <strong>Force switch (skip instance presence check)</strong>
-                            <span className="block text-[11px] opacity-90 mt-0.5">
+                            <span className="block text-xs opacity-90 mt-0.5">
                                 Only enable this if you are sure the target FoundationDB cluster contains this Doris instance&apos;s replicated metadata.
                             </span>
                         </span>

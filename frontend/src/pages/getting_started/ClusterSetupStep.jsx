@@ -59,7 +59,7 @@ const ClusterSetupStep = ({
                         id="wizard-new-cluster-btn"
                         type="button"
                         onClick={() => setShowCreateForm(true)}
-                        className="dxc-btn-secondary px-3.5 py-2 text-xs font-semibold flex items-center gap-1.5 shrink-0"
+                        className="dxc-btn-secondary dxc-btn-sm shrink-0"
                     >
                         <Plus size={14} />
                         Register New Cluster
@@ -111,7 +111,7 @@ const ClusterSetupStep = ({
                                             )}
                                             {cluster.title}
                                         </span>
-                                        <span className="dxc-badge dxc-badge-neutral text-[10px]">
+                                        <span className="dxc-badge dxc-badge-neutral text-xs">
                                             {cluster.type}
                                         </span>
                                     </div>
@@ -169,7 +169,7 @@ const ClusterSetupStep = ({
                     type="button"
                     disabled={!selectedClusterId || isCreating}
                     onClick={onNext}
-                    className="dxc-btn-primary px-5 py-2.5 text-sm font-semibold flex items-center gap-2"
+                    className="dxc-btn-primary px-4 py-2 gap-2"
                 >
                     Continue to LDAP
                     <ArrowRight size={16} />

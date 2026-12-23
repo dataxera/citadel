@@ -70,7 +70,7 @@ const NodeResourceCell = ({ requested, total, unit, barClass }) => {
                 <span className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">
                     {reqVal.toFixed(2)} / {total.toFixed(1)} {unit}
                 </span>
-                <span className="text-[11px] font-bold text-slate-400 tabular-nums">{pct}%</span>
+                <span className="text-xs font-bold text-slate-400 tabular-nums">{pct}%</span>
             </div>
             <div className="h-1.5 w-full bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
                 <div
@@ -632,7 +632,7 @@ const ServiceView = ({
                                                                 title: `Configuration Drift Audit — ${item.name}`,
                                                                 driftDetails: info.drift_details,
                                                             })}
-                                                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400 hover:underline shrink-0"
+                                                            className="inline-flex items-center gap-1 text-xs font-semibold text-amber-600 dark:text-amber-400 hover:underline shrink-0"
                                                         >
                                                             <GitCompare size={12} />
                                                             <span>View Changes</span>
@@ -650,7 +650,7 @@ const ServiceView = ({
                                                             title: 'Configuration Drift Audit — ArgoCD',
                                                             driftDetails: info.drift_details,
                                                         })}
-                                                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400 hover:underline"
+                                                        className="inline-flex items-center gap-1 text-xs font-semibold text-amber-600 dark:text-amber-400 hover:underline"
                                                     >
                                                         <GitCompare size={12} />
                                                         <span>View Changes</span>
@@ -833,7 +833,7 @@ const ServiceView = ({
                                                     id="configure-topology-presets-btn"
                                                     type="button"
                                                     onClick={handleOpenTopologyPresets}
-                                                    className="dxc-btn-secondary min-h-[34px] px-3 py-1 text-xs flex items-center gap-1.5"
+                                                    className="dxc-btn-secondary dxc-btn-sm"
                                                 >
                                                     <Layers size={14} />
                                                     Topology Presets
@@ -842,7 +842,7 @@ const ServiceView = ({
                                                     id="configure-rack-topology-btn"
                                                     type="button"
                                                     onClick={handleOpenRackTopology}
-                                                    className="dxc-btn-secondary min-h-[34px] px-3 py-1 text-xs flex items-center gap-1.5"
+                                                    className="dxc-btn-secondary dxc-btn-sm"
                                                 >
                                                     <Network size={14} />
                                                     Rack Topology
@@ -1076,7 +1076,7 @@ const ServiceView = ({
                                             type="button"
                                             onClick={() => loadClusterPods(selectedPodNamespace)}
                                             disabled={podsLoading}
-                                            className="dxc-btn-secondary h-9 px-3 text-xs flex items-center gap-1.5"
+                                            className="dxc-btn-secondary dxc-btn-sm"
                                         >
                                             <RefreshCw size={13} className={podsLoading ? 'animate-spin' : ''} />
                                             <span>Refresh</span>
@@ -1174,7 +1174,7 @@ const ServiceView = ({
                                     {selectedSyncTask.status}
                                 </span>
                                 {selectedSyncTask.status === 'running' && (
-                                    <span className="text-[11px] font-medium text-indigo-500 flex items-center gap-1">
+                                    <span className="text-xs font-medium text-indigo-500 flex items-center gap-1">
                                         <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-pulse" />
                                         Streaming output
                                     </span>
@@ -1189,7 +1189,7 @@ const ServiceView = ({
                                         setCopiedLogs(true);
                                         setTimeout(() => setCopiedLogs(false), 2000);
                                     }}
-                                    className="dxc-btn-secondary px-3 py-1.5 text-xs flex items-center gap-1.5"
+                                    className="dxc-btn-secondary dxc-btn-sm"
                                 >
                                     {copiedLogs ? <Check size={14} className="text-green-500" /> : <Copy size={14} />}
                                     {copiedLogs ? 'COPIED' : 'COPY LOGS'}

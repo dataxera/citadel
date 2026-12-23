@@ -202,7 +202,7 @@ const ApiKeysTab = ({ darkMode = true }) => {
                         <button
                             type="button"
                             onClick={() => handleCopy(revealedKey.api_key, setCopiedKey)}
-                            className="dxc-copy-api-key-btn dxc-btn-secondary px-3 py-2 text-xs flex items-center gap-1.5 shrink-0"
+                            className="dxc-copy-api-key-btn dxc-btn-secondary dxc-btn-sm shrink-0"
                         >
                             {copiedKey ? <Check size={14} /> : <Copy size={14} />}
                             {copiedKey ? 'COPIED' : 'COPY'}
@@ -264,7 +264,7 @@ const ApiKeysTab = ({ darkMode = true }) => {
                             <button
                                 type="submit"
                                 disabled={creating}
-                                className="dxc-btn-primary dxc-create-api-key-btn px-5 py-2.5 flex items-center gap-2"
+                                className="dxc-btn-primary dxc-create-api-key-btn px-4 py-2 gap-2"
                             >
                                 <Plus size={16} />
                                 {creating ? 'CREATING...' : 'CREATE KEY'}
@@ -330,7 +330,7 @@ const ApiKeysTab = ({ darkMode = true }) => {
                                     <button
                                         type="button"
                                         onClick={() => handleToggleActive(k)}
-                                        className="dxc-toggle-api-key-btn dxc-btn-secondary px-3 py-1.5 text-xs"
+                                        className="dxc-toggle-api-key-btn dxc-btn-secondary dxc-btn-sm"
                                     >
                                         {k.is_active ? 'REVOKE' : 'ENABLE'}
                                     </button>
@@ -367,7 +367,7 @@ const ApiKeysTab = ({ darkMode = true }) => {
                         <button
                             type="button"
                             onClick={() => handleCopy(mcpConfigSnippet, setCopiedSnippet)}
-                            className="dxc-copy-mcp-snippet-btn absolute top-2.5 right-2.5 dxc-btn-secondary px-2.5 py-1 text-xs flex items-center gap-1"
+                            className="dxc-copy-mcp-snippet-btn absolute top-2.5 right-2.5 dxc-btn-secondary dxc-btn-sm"
                         >
                             {copiedSnippet ? <Check size={13} /> : <Copy size={13} />}
                             {copiedSnippet ? 'COPIED' : 'COPY'}

@@ -186,7 +186,7 @@ const PodLogsPage = () => {
                         id="pod-logs-back-btn"
                         type="button"
                         onClick={() => navigate(backTarget)}
-                        className="dxc-btn-secondary h-9 px-3 text-xs inline-flex items-center gap-1.5 shrink-0"
+                        className="dxc-btn-secondary dxc-btn-sm shrink-0"
                     >
                         <ArrowLeft size={14} />
                         <span>Back</span>
@@ -197,7 +197,7 @@ const PodLogsPage = () => {
                             {namespace}/{podName}
                         </h1>
                         {container && (
-                            <span className="px-2 py-0.5 rounded-md text-[11px] font-mono bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0">
+                            <span className="px-2 py-0.5 rounded-md text-xs font-mono bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0">
                                 {container}
                             </span>
                         )}
@@ -237,7 +237,7 @@ const PodLogsPage = () => {
                         type="button"
                         onClick={() => setFollow((v) => !v)}
                         className={cn(
-                            'dxc-btn-secondary h-9 px-3 text-xs inline-flex items-center gap-1.5',
+                            'dxc-btn-secondary dxc-btn-sm',
                             follow && 'border-blue-500/50 text-blue-600 dark:text-blue-400',
                         )}
                     >
@@ -249,7 +249,7 @@ const PodLogsPage = () => {
                         type="button"
                         onClick={() => setTimestamps((v) => !v)}
                         className={cn(
-                            'dxc-btn-secondary h-9 px-3 text-xs inline-flex items-center gap-1.5',
+                            'dxc-btn-secondary dxc-btn-sm',
                             timestamps && 'border-blue-500/50 text-blue-600 dark:text-blue-400',
                         )}
                     >
@@ -261,7 +261,7 @@ const PodLogsPage = () => {
                         type="button"
                         onClick={handleDownload}
                         disabled={!filteredLogText}
-                        className="dxc-btn-secondary h-9 px-3 text-xs inline-flex items-center gap-1.5 disabled:opacity-50"
+                        className="dxc-btn-secondary dxc-btn-sm disabled:opacity-50"
                     >
                         <Download size={13} />
                         <span>Download</span>
@@ -270,7 +270,7 @@ const PodLogsPage = () => {
                         id="pod-logs-clear-btn"
                         type="button"
                         onClick={() => setLogText('')}
-                        className="dxc-btn-secondary h-9 px-3 text-xs inline-flex items-center gap-1.5"
+                        className="dxc-btn-secondary dxc-btn-sm"
                     >
                         <Trash2 size={13} />
                         <span>Clear</span>

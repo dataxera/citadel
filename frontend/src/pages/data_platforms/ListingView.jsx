@@ -86,7 +86,7 @@ const ListingView = ({ darkMode, selectedProject, projects = [], onSelectPlatfor
                     <button
                         type="button"
                         onClick={() => navigate('/getting-started')}
-                        className="dxc-btn-primary px-5 py-2.5 mt-4 inline-flex items-center gap-2"
+                        className="dxc-btn-primary px-4 py-2 mt-4 inline-flex gap-2"
                     >
                         <Rocket size={16} />
                         LAUNCH QUICKSTART WIZARD

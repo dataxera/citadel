@@ -159,7 +159,7 @@ export const ExternalNetworkAccessBlock = ({
 
     const nodeSelector = hasNodePort && nodes.length > 0 ? (
         <div className="flex items-center gap-2 external-access-node-selector" id="external-access-node-selector">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Node ({nodes.length})
             </span>
             <div className="relative flex items-center">
@@ -216,7 +216,7 @@ export const ExternalNetworkAccessBlock = ({
                                         <p className="text-xs text-slate-500 font-bold uppercase tracking-widest leading-none mb-1">Service Type</p>
                                         <h5 className="text-[0.9375rem] sm:text-base font-bold text-slate-900 dark:text-white leading-none truncate">{np.label}</h5>
                                     </div>
-                                    <div className="px-2 py-1 rounded text-[10px] font-bold bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 uppercase tracking-tighter shrink-0">
+                                    <div className="px-2 py-1 rounded text-xs font-bold bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 uppercase tracking-tighter shrink-0">
                                         {isLoadBalancer ? `LoadBalancer: ${np.port}` : `NodePort: ${np.node_port}`}
                                     </div>
                                 </div>
@@ -282,7 +282,7 @@ export const ExternalNetworkAccessBlock = ({
                                             <button key={i} className="px-4 py-1.5 text-xs font-bold uppercase rounded-lg text-slate-500 hover:text-slate-300">{btn}</button>
                                         ))}
                                     </div>
-                                    <div className="px-4 text-[10px] font-bold text-slate-500 uppercase tracking-widest">{cliTitle}</div>
+                                    <div className="px-4 text-xs font-bold text-slate-500 uppercase tracking-widest">{cliTitle}</div>
                                 </div>
                                 <div className="p-6 relative group">
                                     <pre className="text-sm font-mono text-blue-400 leading-relaxed overflow-x-auto whitespace-pre-wrap">
@@ -311,7 +311,7 @@ export const CredentialField = ({ label, value, isMasked }) => {
     
     return (
         <div className="p-3 border rounded-xl group relative bg-slate-50 border-slate-200 dark:bg-slate-950/50 dark:border-slate-800 h-full">
-            <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mb-1">{label}</p>
+            <p className="text-xs text-slate-500 font-bold uppercase tracking-widest mb-1">{label}</p>
             <div className="flex items-center justify-between">
                 <span className={cn("text-sm font-mono truncate pr-4", isMasked && !showPassword ? "text-slate-500" : "text-slate-700 dark:text-slate-200")}>
                     {isMasked ? (showPassword ? (value || "pending") : "••••••••••••••••") : (value || 'pending')}
@@ -343,7 +343,7 @@ export const CredentialBlock = ({ darkMode, credentials, caCert }) => (
             <div className="mt-6 animate-in slide-in-from-top-2 duration-300">
                 <div className="p-4 border rounded-xl bg-slate-50 border-slate-200 dark:bg-slate-950/50 dark:border-slate-800">
                     <div className="flex items-center justify-between mb-2">
-                        <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">CA Certificate</p>
+                        <p className="text-xs text-slate-500 font-bold uppercase tracking-widest">CA Certificate</p>
                         <button
                             onClick={() => navigator.clipboard.writeText(caCert)}
                             className="text-xs font-bold text-blue-500 hover:text-blue-400 flex items-center gap-1.5 transition-colors"
@@ -352,7 +352,7 @@ export const CredentialBlock = ({ darkMode, credentials, caCert }) => (
                         </button>
                     </div>
                     <div className="bg-slate-900 rounded-lg p-3 relative group text-emerald-400/90">
-                        <pre className="text-[10px] font-mono leading-tight overflow-x-auto max-h-[120px] scrollbar-thin scrollbar-thumb-slate-700 whitespace-pre-wrap">
+                        <pre className="text-xs font-mono leading-tight overflow-x-auto max-h-[120px] scrollbar-thin scrollbar-thumb-slate-700 whitespace-pre-wrap">
                             {caCert}
                         </pre>
                     </div>

@@ -368,7 +368,7 @@ const ServiceView = ({
                         <h4 className="text-sm font-bold uppercase tracking-wide text-amber-800 dark:text-amber-300">
                             Disaster Recovery Replica (Locked / Read-Only)
                         </h4>
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 font-mono">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 font-mono">
                             fdbdr · tag: {selectedPlatform?.dr_tag || 'default'}
                         </span>
                     </div>
@@ -512,7 +512,7 @@ const ServiceView = ({
                             className="dxc-fdb-stat-card p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 flex flex-col justify-between gap-3"
                         >
                             <div className="flex items-center justify-between gap-2">
-                                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                                     {label}
                                 </span>
                                 <div className={`p-2 rounded-xl shrink-0 ${iconClass}`}>
@@ -812,17 +812,17 @@ const ServiceView = ({
                         />
                         <span>
                             <strong>Auto re-point dependent Apache Doris (Disaggregated) clusters to promoted primary</strong>
-                            <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                            <span className="block text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                                 Updates MetaService in-place so existing disaggregated Doris deployments keep their FE catalog (<code className="font-mono">doris-meta</code>) and <code className="font-mono">cloud_instance_id</code>.
                             </span>
                         </span>
                     </label>
                     {loadingDependents ? (
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 pl-6">
+                        <p className="text-xs text-slate-500 dark:text-slate-400 pl-6">
                             Checking dependent Doris clusters...
                         </p>
                     ) : dependentDoris.length > 0 ? (
-                        <ul className="pl-6 space-y-1 text-[11px] text-slate-600 dark:text-slate-300">
+                        <ul className="pl-6 space-y-1 text-xs text-slate-600 dark:text-slate-300">
                             {dependentDoris.map((d) => (
                                 <li key={d.id} className="flex flex-wrap items-center gap-1.5">
                                     <Link
@@ -837,7 +837,7 @@ const ServiceView = ({
                                         </span>
                                     )}
                                     {!d.same_k8s_cluster && (
-                                        <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-medium">
+                                        <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 text-xs font-medium">
                                             cross-cluster
                                         </span>
                                     )}
@@ -845,7 +845,7 @@ const ServiceView = ({
                             ))}
                         </ul>
                     ) : (
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 pl-6">
+                        <p className="text-xs text-slate-500 dark:text-slate-400 pl-6">
                             No active disaggregated Doris clusters currently depend on the source FoundationDB cluster.
                         </p>
                     )}

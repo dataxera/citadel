@@ -107,7 +107,7 @@ const WizardStepper = ({
                         >
                             <span
                                 className={cn(
-                                    'w-5 h-5 rounded-full text-[11px] font-bold flex items-center justify-center shrink-0',
+                                    'w-5 h-5 rounded-full text-xs font-bold flex items-center justify-center shrink-0',
                                     active
                                         ? 'bg-white/20 text-white'
                                         : completed

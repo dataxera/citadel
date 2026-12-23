@@ -238,7 +238,7 @@ const PodTerminalPage = () => {
                         id="pod-terminal-back-btn"
                         type="button"
                         onClick={() => navigate(backTarget)}
-                        className="dxc-btn-secondary h-9 px-3 text-xs inline-flex items-center gap-1.5 shrink-0"
+                        className="dxc-btn-secondary dxc-btn-sm shrink-0"
                     >
                         <ArrowLeft size={14} />
                         <span>Back</span>
@@ -249,7 +249,7 @@ const PodTerminalPage = () => {
                             <h1 className="text-sm font-bold text-slate-900 dark:text-white truncate font-mono">
                                 {namespace}/{podName}
                             </h1>
-                            <span className="px-2 py-0.5 rounded-md text-[11px] font-mono bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0">
+                            <span className="px-2 py-0.5 rounded-md text-xs font-mono bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0">
                                 {container || '—'}
                             </span>
                         </div>
@@ -268,7 +268,7 @@ const PodTerminalPage = () => {
                         id="pod-terminal-reconnect-btn"
                         type="button"
                         onClick={() => setReconnectSeq((n) => n + 1)}
-                        className="dxc-btn-secondary h-9 px-3 text-xs inline-flex items-center gap-1.5"
+                        className="dxc-btn-secondary dxc-btn-sm"
                     >
                         <RefreshCw size={13} />
                         <span>Reconnect</span>

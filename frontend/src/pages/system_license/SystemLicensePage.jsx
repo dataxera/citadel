@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import apiClient from '../../services/api';
 import { useAuth } from '../../providers/AuthProvider';
+import DataTable from '../../components/DataTable';
 
 const STATUS_CONFIG = {
     active: {
@@ -608,124 +609,132 @@ const SystemLicensePage = () => {
 
                     {/* Managed Kubernetes Clusters & Cluster IDs */}
                     {statusData?.managed_clusters?.length > 0 && (
-                        <div
-                            id="license-managed-clusters-card"
-                            className="bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm"
-                        >
-                            <h2 className="text-base font-semibold text-slate-900 dark:text-white mb-4 flex items-center gap-2">
-                                <Server size={18} className="text-blue-500" />
-                                Managed Kubernetes Clusters
-                            </h2>
-                            <div className="overflow-x-auto">
-                                <table className="w-full text-left text-sm">
-                                    <thead>
-                                        <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 uppercase">
-                                            <th className="py-2.5 pr-4">Cluster</th>
-                                            <th className="py-2.5 pr-4">Environment</th>
-                                            <th className="py-2.5 pr-4">Cluster ID (kube-system UID)</th>
-                                            <th className="py-2.5 pr-4">vCPU Utilization</th>
-                                            <th className="py-2.5">Compliance</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800/70">
-                                        {statusData.managed_clusters.map((cl) => {
-                                            const badgeMap = {
-                                                compliant: 'bg-emerald-500/15 text-emerald-400',
-                                                over_capacity: 'bg-red-500/15 text-red-400',
-                                                environment_mismatch: 'bg-amber-500/15 text-amber-400',
-                                                unlicensed: 'bg-slate-500/15 text-slate-400',
-                                                uid_pending: 'bg-slate-500/15 text-slate-400',
-                                            };
-                                            const labelMap = {
-                                                compliant: 'Compliant',
-                                                over_capacity: 'Over Capacity',
-                                                environment_mismatch: 'Env Mismatch',
-                                                unlicensed: 'Unlicensed',
-                                                uid_pending: 'Sync Pending',
-                                            };
-                                            const envStyleMap = {
-                                                production: 'bg-emerald-500/15 text-emerald-400',
-                                                development: 'bg-blue-500/15 text-blue-400',
-                                                testing: 'bg-purple-500/15 text-purple-400',
-                                                disaster_recovery: 'bg-amber-500/15 text-amber-400',
-                                            };
-                                            const envLabelMap = {
-                                                production: 'Production',
-                                                development: 'Development',
-                                                testing: 'Testing',
-                                                disaster_recovery: 'Disaster Recovery',
-                                            };
-                                            const licensedVcpu = cl.licensed_vcpu || 0;
-                                            const cpuTotal = cl.cpu_total || 0;
-                                            const cpuAllocated = cl.cpu_allocated || 0;
-                                            const utilPct = licensedVcpu > 0 ? Math.round((cpuTotal / licensedVcpu) * 1000) / 10 : 0;
-                                            const barWidth = licensedVcpu > 0 ? Math.min(100, Math.round(utilPct)) : 0;
-                                            const barColor =
-                                                cpuTotal > licensedVcpu && licensedVcpu > 0
-                                                    ? 'bg-red-500'
-                                                    : utilPct >= 80
-                                                        ? 'bg-amber-500'
-                                                        : 'bg-emerald-500';
-                                            return (
-                                                <tr key={cl.id}>
-                                                    <td className="py-2.5 pr-4 font-medium text-slate-900 dark:text-white">
-                                                        {cl.title || cl.name}
-                                                    </td>
-                                                    <td className="py-2.5 pr-4">
-                                                        <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${envStyleMap[cl.environment] || 'bg-slate-500/15 text-slate-400'}`}>
-                                                            {envLabelMap[cl.environment] || cl.environment.replace('_', ' ')}
-                                                        </span>
-                                                    </td>
-                                                    <td className="py-2.5 pr-4">
-                                                        {cl.cluster_uid ? (
-                                                            <div className="inline-flex items-center gap-1.5">
-                                                                <code className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-mono text-slate-800 dark:text-slate-200 select-all">
-                                                                    {cl.cluster_uid}
-                                                                </code>
-                                                                <button
-                                                                    type="button"
-                                                                    aria-label={`Copy cluster ID for ${cl.name}`}
-                                                                    onClick={() => handleCopyText(cl.cluster_uid)}
-                                                                    className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-500"
-                                                                >
-                                                                    <Copy size={12} />
-                                                                </button>
-                                                            </div>
-                                                        ) : (
-                                                            <span className="text-xs text-slate-400">Sync cluster to detect UID</span>
-                                                        )}
-                                                    </td>
-                                                    <td className="py-2.5 pr-4 min-w-[180px]">
-                                                        <div className="flex items-baseline justify-between gap-2 text-xs mb-1">
-                                                            <span className="font-semibold text-slate-800 dark:text-slate-200">
-                                                                {cpuTotal} / {licensedVcpu} vCPU
-                                                            </span>
-                                                            <span className={cpuTotal > licensedVcpu && licensedVcpu > 0 ? 'text-red-400 font-semibold' : 'text-slate-500 dark:text-slate-400'}>
-                                                                {licensedVcpu > 0 ? `${utilPct}%` : '—'}
-                                                            </span>
-                                                        </div>
-                                                        <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden mb-1">
-                                                            <div
-                                                                className={`h-full rounded-full transition-all ${barColor}`}
-                                                                style={{ width: `${barWidth}%` }}
-                                                            />
-                                                        </div>
-                                                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                                                            Pod Req: {cpuAllocated} vCPU
-                                                        </div>
-                                                    </td>
-                                                    <td className="py-2.5">
-                                                        <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${badgeMap[cl.compliance_status] || badgeMap.unlicensed}`}>
-                                                            {labelMap[cl.compliance_status] || cl.compliance_status}
-                                                        </span>
-                                                    </td>
-                                                </tr>
-                                            );
-                                        })}
-                                    </tbody>
-                                </table>
-                            </div>
-                        </div>
+                        <DataTable
+                            id="license-managed-clusters-table"
+                            title="Managed Kubernetes Clusters"
+                            icon={<Server size={18} />}
+                            iconClassName="bg-blue-500/10 text-blue-500"
+                            rows={statusData.managed_clusters}
+                            rowKey={(cl) => cl.id}
+                            columns={[
+                                {
+                                    key: 'cluster',
+                                    label: 'Cluster',
+                                    className: 'font-medium text-slate-900 dark:text-white',
+                                    render: (cl) => cl.title || cl.name,
+                                },
+                                {
+                                    key: 'environment',
+                                    label: 'Environment',
+                                    render: (cl) => {
+                                        const envStyleMap = {
+                                            production: 'bg-emerald-500/15 text-emerald-400',
+                                            development: 'bg-blue-500/15 text-blue-400',
+                                            testing: 'bg-purple-500/15 text-purple-400',
+                                            disaster_recovery: 'bg-amber-500/15 text-amber-400',
+                                        };
+                                        const envLabelMap = {
+                                            production: 'Production',
+                                            development: 'Development',
+                                            testing: 'Testing',
+                                            disaster_recovery: 'Disaster Recovery',
+                                        };
+                                        return (
+                                            <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${envStyleMap[cl.environment] || 'bg-slate-500/15 text-slate-400'}`}>
+                                                {envLabelMap[cl.environment] || cl.environment.replace('_', ' ')}
+                                            </span>
+                                        );
+                                    },
+                                },
+                                {
+                                    key: 'cluster_uid',
+                                    label: 'Cluster ID (kube-system UID)',
+                                    render: (cl) =>
+                                        cl.cluster_uid ? (
+                                            <div className="inline-flex items-center gap-1.5">
+                                                <code className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-mono text-slate-800 dark:text-slate-200 select-all">
+                                                    {cl.cluster_uid}
+                                                </code>
+                                                <button
+                                                    type="button"
+                                                    aria-label={`Copy cluster ID for ${cl.name}`}
+                                                    onClick={() => handleCopyText(cl.cluster_uid)}
+                                                    className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-500"
+                                                >
+                                                    <Copy size={12} />
+                                                </button>
+                                            </div>
+                                        ) : (
+                                            <span className="text-xs text-slate-400">Sync cluster to detect UID</span>
+                                        ),
+                                },
+                                {
+                                    key: 'utilization',
+                                    label: 'vCPU Utilization',
+                                    className: 'min-w-[180px]',
+                                    render: (cl) => {
+                                        const licensedVcpu = cl.licensed_vcpu || 0;
+                                        const cpuTotal = cl.cpu_total || 0;
+                                        const cpuAllocated = cl.cpu_allocated || 0;
+                                        const utilPct = licensedVcpu > 0 ? Math.round((cpuTotal / licensedVcpu) * 1000) / 10 : 0;
+                                        const barWidth = licensedVcpu > 0 ? Math.min(100, Math.round(utilPct)) : 0;
+                                        const barColor =
+                                            cpuTotal > licensedVcpu && licensedVcpu > 0
+                                                ? 'bg-red-500'
+                                                : utilPct >= 80
+                                                    ? 'bg-amber-500'
+                                                    : 'bg-emerald-500';
+                                        return (
+                                            <div>
+                                                <div className="flex items-baseline justify-between gap-2 text-xs mb-1">
+                                                    <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                                        {cpuTotal} / {licensedVcpu} vCPU
+                                                    </span>
+                                                    <span className={cpuTotal > licensedVcpu && licensedVcpu > 0 ? 'text-red-400 font-semibold' : 'text-slate-500 dark:text-slate-400'}>
+                                                        {licensedVcpu > 0 ? `${utilPct}%` : '—'}
+                                                    </span>
+                                                </div>
+                                                <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden mb-1">
+                                                    <div
+                                                        className={`h-full rounded-full transition-all ${barColor}`}
+                                                        style={{ width: `${barWidth}%` }}
+                                                    />
+                                                </div>
+                                                <div className="text-xs text-slate-500 dark:text-slate-400">
+                                                    Pod Req: {cpuAllocated} vCPU
+                                                </div>
+                                            </div>
+                                        );
+                                    },
+                                },
+                                {
+                                    key: 'compliance',
+                                    label: 'Compliance',
+                                    align: 'right',
+                                    render: (cl) => {
+                                        const badgeMap = {
+                                            compliant: 'bg-emerald-500/15 text-emerald-400',
+                                            over_capacity: 'bg-red-500/15 text-red-400',
+                                            environment_mismatch: 'bg-amber-500/15 text-amber-400',
+                                            unlicensed: 'bg-slate-500/15 text-slate-400',
+                                            uid_pending: 'bg-slate-500/15 text-slate-400',
+                                        };
+                                        const labelMap = {
+                                            compliant: 'Compliant',
+                                            over_capacity: 'Over Capacity',
+                                            environment_mismatch: 'Env Mismatch',
+                                            unlicensed: 'Unlicensed',
+                                            uid_pending: 'Sync Pending',
+                                        };
+                                        return (
+                                            <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${badgeMap[cl.compliance_status] || badgeMap.unlicensed}`}>
+                                                {labelMap[cl.compliance_status] || cl.compliance_status}
+                                            </span>
+                                        );
+                                    },
+                                },
+                            ]}
+                        />
                     )}
 
                     {/* Upload / Renew Form */}
@@ -818,58 +827,60 @@ const SystemLicensePage = () => {
 
                     {/* Renewal History */}
                     {history.length > 0 && (
-                        <div className="bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm">
-                            <h2 className="text-base font-semibold text-slate-900 dark:text-white mb-4 flex items-center gap-2">
-                                <History size={18} className="text-blue-500" />
-                                Renewal History
-                            </h2>
-                            <div className="overflow-x-auto">
-                                <table className="w-full text-left text-sm">
-                                    <thead>
-                                        <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 uppercase">
-                                            <th className="py-2.5 pr-4">License ID</th>
-                                            <th className="py-2.5 pr-4">Customer</th>
-                                            <th className="py-2.5 pr-4">vCPUs</th>
-                                            <th className="py-2.5 pr-4">Expires</th>
-                                            <th className="py-2.5 pr-4">Uploaded By</th>
-                                            <th className="py-2.5">Status</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800/70">
-                                        {history.map((item) => (
-                                            <tr key={item.id}>
-                                                <td className="py-2.5 pr-4 font-mono text-xs text-slate-900 dark:text-slate-200">
-                                                    {item.license_id}
-                                                </td>
-                                                <td className="py-2.5 pr-4 text-slate-700 dark:text-slate-300">
-                                                    {item.customer_name}
-                                                </td>
-                                                <td className="py-2.5 pr-4 text-slate-700 dark:text-slate-300">
-                                                    {item.licensed_vcpu}
-                                                </td>
-                                                <td className="py-2.5 pr-4 text-slate-600 dark:text-slate-400">
-                                                    {formatDate(item.expires_at)}
-                                                </td>
-                                                <td className="py-2.5 pr-4 text-slate-600 dark:text-slate-400">
-                                                    {item.uploaded_by || '—'}
-                                                </td>
-                                                <td className="py-2.5">
-                                                    <span
-                                                        className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-                                                            item.is_active
-                                                                ? 'bg-emerald-500/15 text-emerald-400'
-                                                                : 'bg-slate-500/15 text-slate-400'
-                                                        }`}
-                                                    >
-                                                        {item.is_active ? 'Active' : 'Superseded'}
-                                                    </span>
-                                                </td>
-                                            </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
-                            </div>
-                        </div>
+                        <DataTable
+                            id="license-renewal-history-table"
+                            title="Renewal History"
+                            icon={<History size={18} />}
+                            iconClassName="bg-blue-500/10 text-blue-500"
+                            showCount
+                            paginated
+                            rows={history}
+                            rowKey={(item) => item.id}
+                            columns={[
+                                {
+                                    key: 'license_id',
+                                    label: 'License ID',
+                                    mono: true,
+                                    className: 'text-slate-900 dark:text-slate-200',
+                                },
+                                {
+                                    key: 'customer_name',
+                                    label: 'Customer',
+                                    className: 'text-slate-700 dark:text-slate-300',
+                                },
+                                {
+                                    key: 'licensed_vcpu',
+                                    label: 'vCPUs',
+                                    className: 'text-slate-700 dark:text-slate-300',
+                                },
+                                {
+                                    key: 'expires_at',
+                                    label: 'Expires',
+                                    render: (item) => formatDate(item.expires_at),
+                                },
+                                {
+                                    key: 'uploaded_by',
+                                    label: 'Uploaded By',
+                                    render: (item) => item.uploaded_by || '—',
+                                },
+                                {
+                                    key: 'status',
+                                    label: 'Status',
+                                    align: 'right',
+                                    render: (item) => (
+                                        <span
+                                            className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
+                                                item.is_active
+                                                    ? 'bg-emerald-500/15 text-emerald-400'
+                                                    : 'bg-slate-500/15 text-slate-400'
+                                            }`}
+                                        >
+                                            {item.is_active ? 'Active' : 'Superseded'}
+                                        </span>
+                                    ),
+                                },
+                            ]}
+                        />
                     )}
                 </>
             )}

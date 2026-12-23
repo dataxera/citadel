@@ -21,7 +21,7 @@ const TechPreviewBanner = ({ serviceLabel = 'This service' }) => (
         </div>
         <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold uppercase tracking-wider bg-violet-500/20 text-violet-700 dark:text-violet-200 border border-violet-500/30">
+                <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold uppercase tracking-wider bg-violet-500/20 text-violet-700 dark:text-violet-200 border border-violet-500/30">
                     Tech Preview
                 </span>
                 <h3 className="text-sm font-bold text-violet-900 dark:text-violet-200">

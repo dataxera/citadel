@@ -293,6 +293,7 @@ Read the corresponding `SKILL.md` under `.agents/skills/` before starting work i
 | :--- | :--- | :--- |
 | `dxc-frontend` | `.agents/skills/dxc-frontend/SKILL.md` | Creating frontend components, working with `DynamicForm`, hooks, and state management. |
 | `dxc-datatable` | `.agents/skills/dxc-datatable/SKILL.md` | Mandatory guide for using `DataTable` (`frontend/src/components/DataTable.jsx`) for all frontend tables. |
+| `dxc-db-object-selection` | `.agents/skills/dxc-db-object-selection/SKILL.md` | Using `DbObjectSelectionWidget` (`type: "db-object-selection"`) for cluster + catalog/database/schema/table/column/partition selection across RDBMS/lakehouse engines. |
 
 ### Testing
 | Skill | Path | When to Use |

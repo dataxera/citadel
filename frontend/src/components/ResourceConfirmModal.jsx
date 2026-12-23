@@ -174,7 +174,7 @@ const ResourceConfirmModal = ({
                     </button>
                     <button
                         onClick={onClose}
-                        className="dxc-btn-secondary w-full py-3 uppercase tracking-widest"
+                        className="dxc-btn-secondary w-full px-4 py-2 uppercase tracking-widest"
                     >
                         Cancel
                     </button>

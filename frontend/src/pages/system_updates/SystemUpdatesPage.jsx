@@ -24,6 +24,7 @@ import PageLayout from '../../components/PageLayout';
 import Modal from '../../components/Modal';
 import ResourceConfirmModal from '../../components/ResourceConfirmModal';
 import StatusBadge from '../../components/StatusBadge';
+import DataTable from '../../components/DataTable';
 import { cn } from '../../utils/cn';
 import { systemUpdateApi } from '../../services/systemUpdate';
 import { useAuth } from '../../providers/AuthProvider';
@@ -347,93 +348,93 @@ const SystemUpdatesPage = () => {
                         )}
 
                         {/* Upgrade History */}
-                        <div className={cn('p-6 rounded-2xl border space-y-4', cardBg)}>
-                            <h3 className="text-base font-bold">Upgrade History</h3>
-                            {!status?.recent_upgrades?.length ? (
-                                <p className="text-sm text-slate-400">No in-cluster upgrades have been triggered yet.</p>
-                            ) : (
-                                <div className="overflow-x-auto">
-                                    <table className="dxc-table text-sm">
-                                        <thead>
-                                            <tr>
-                                                <th className="dxc-table-th">From</th>
-                                                <th className="dxc-table-th">Target</th>
-                                                <th className="dxc-table-th">Status</th>
-                                                <th className="dxc-table-th">Triggered By</th>
-                                                <th className="dxc-table-th">Started</th>
-                                                <th className="dxc-table-th text-right">Logs</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {status.recent_upgrades.map((rec, idx) => {
-                                                const isLatestFailed = idx === 0 && rec.status === 'failed';
-                                                const manualRetryCmd = isLatestFailed ? buildHelmCmd(rec.target_version) : '';
-                                                return (
-                                                    <React.Fragment key={rec.id}>
-                                                        <tr className="dxc-table-tr">
-                                                            <td className="dxc-table-td font-mono">{rec.from_version}</td>
-                                                            <td className="dxc-table-td font-mono">{rec.target_version}</td>
-                                                            <td className="dxc-table-td">
-                                                                <StatusBadge status={rec.status} />
-                                                            </td>
-                                                            <td className="dxc-table-td text-slate-500 dark:text-slate-400">{rec.triggered_by}</td>
-                                                            <td className="dxc-table-td text-slate-500 dark:text-slate-400">
-                                                                {rec.started_at ? new Date(rec.started_at).toLocaleString() : '-'}
-                                                            </td>
-                                                            <td className="dxc-table-td text-right">
-                                                                <div className="inline-flex items-center justify-end gap-2">
-                                                                    {isLatestFailed && user?.is_superadmin && status?.deployment_mode === 'helm' && (
-                                                                        <button
-                                                                            type="button"
-                                                                            id="btn-retry-upgrade"
-                                                                            disabled={hasRunningJob}
-                                                                            onClick={() => setConfirmTarget(rec.target_version)}
-                                                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold disabled:opacity-50"
-                                                                        >
-                                                                            <RotateCcw size={12} /> Retry
-                                                                        </button>
-                                                                    )}
-                                                                    {rec.job_name && (
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => handleOpenLogs(rec.job_name)}
-                                                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-700 hover:bg-slate-800 text-xs"
-                                                                        >
-                                                                            <FileText size={12} /> View Logs
-                                                                        </button>
-                                                                    )}
-                                                                </div>
-                                                            </td>
-                                                        </tr>
-                                                        {isLatestFailed && (
-                                                            <tr className="dxc-table-tr bg-amber-500/5">
-                                                                <td colSpan={6} className="dxc-table-td space-y-2">
-                                                                    <div className="text-xs text-slate-400">
-                                                                        Manual upgrade command for v{rec.target_version}:
-                                                                    </div>
-                                                                    <div className="flex items-center gap-2 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 font-mono text-xs text-slate-300 overflow-x-auto">
-                                                                        <Terminal size={14} className="shrink-0 text-slate-500" />
-                                                                        <code className="flex-1 whitespace-nowrap">{manualRetryCmd}</code>
-                                                                        <button
-                                                                            type="button"
-                                                                            id="btn-copy-retry-cmd"
-                                                                            onClick={() => handleCopyCmd(manualRetryCmd, 'retry')}
-                                                                            className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs flex items-center gap-1 shrink-0"
-                                                                        >
-                                                                            <Copy size={12} /> {copiedKey === 'retry' ? 'Copied' : 'Copy'}
-                                                                        </button>
-                                                                    </div>
-                                                                </td>
-                                                            </tr>
-                                                        )}
-                                                    </React.Fragment>
-                                                );
-                                            })}
-                                        </tbody>
-                                    </table>
-                                </div>
-                            )}
-                        </div>
+                        <DataTable
+                            id="system-updates-history-table"
+                            title="Upgrade History"
+                            rows={status?.recent_upgrades || []}
+                            rowKey={(rec) => rec.id}
+                            emptyMessage="No in-cluster upgrades have been triggered yet."
+                            columns={[
+                                { key: 'from_version', label: 'From', mono: true },
+                                { key: 'target_version', label: 'Target', mono: true },
+                                {
+                                    key: 'status',
+                                    label: 'Status',
+                                    render: (rec) => <StatusBadge status={rec.status} />,
+                                },
+                                {
+                                    key: 'triggered_by',
+                                    label: 'Triggered By',
+                                    className: 'text-slate-500 dark:text-slate-400',
+                                },
+                                {
+                                    key: 'started_at',
+                                    label: 'Started',
+                                    className: 'text-slate-500 dark:text-slate-400',
+                                    render: (rec) => (rec.started_at ? new Date(rec.started_at).toLocaleString() : '-'),
+                                },
+                                {
+                                    key: 'logs',
+                                    label: 'Logs',
+                                    align: 'right',
+                                    render: (rec, idx) => {
+                                        const isLatestFailed = idx === 0 && rec.status === 'failed';
+                                        return (
+                                            <div className="inline-flex items-center justify-end gap-2">
+                                                {isLatestFailed && user?.is_superadmin && status?.deployment_mode === 'helm' && (
+                                                    <button
+                                                        type="button"
+                                                        id="btn-retry-upgrade"
+                                                        disabled={hasRunningJob}
+                                                        onClick={() => setConfirmTarget(rec.target_version)}
+                                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold disabled:opacity-50"
+                                                    >
+                                                        <RotateCcw size={12} /> Retry
+                                                    </button>
+                                                )}
+                                                {rec.job_name && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleOpenLogs(rec.job_name)}
+                                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-700 hover:bg-slate-800 text-xs"
+                                                    >
+                                                        <FileText size={12} /> View Logs
+                                                    </button>
+                                                )}
+                                            </div>
+                                        );
+                                    },
+                                },
+                            ]}
+                            footer={
+                                status?.recent_upgrades?.[0]?.status === 'failed' ? (
+                                    <div className="border-t border-slate-200 dark:border-slate-800 bg-amber-500/5 px-4 py-3 space-y-2">
+                                        <div className="text-xs text-slate-400">
+                                            Manual upgrade command for v{status.recent_upgrades[0].target_version}:
+                                        </div>
+                                        <div className="flex items-center gap-2 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 font-mono text-xs text-slate-300 overflow-x-auto">
+                                            <Terminal size={14} className="shrink-0 text-slate-500" />
+                                            <code className="flex-1 whitespace-nowrap">
+                                                {buildHelmCmd(status.recent_upgrades[0].target_version)}
+                                            </code>
+                                            <button
+                                                type="button"
+                                                id="btn-copy-retry-cmd"
+                                                onClick={() =>
+                                                    handleCopyCmd(
+                                                        buildHelmCmd(status.recent_upgrades[0].target_version),
+                                                        'retry'
+                                                    )
+                                                }
+                                                className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs flex items-center gap-1 shrink-0"
+                                            >
+                                                <Copy size={12} /> {copiedKey === 'retry' ? 'Copied' : 'Copy'}
+                                            </button>
+                                        </div>
+                                    </div>
+                                ) : null
+                            }
+                        />
                     </>
                 )}
             </div>

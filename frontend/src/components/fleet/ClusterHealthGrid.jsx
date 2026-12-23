@@ -111,7 +111,7 @@ const ClusterHealthGrid = ({ clusters = [] }) => {
                                                     {cluster.title}
                                                 </h4>
                                                 {cluster.environment && (
-                                                    <span className="dxc-badge dxc-badge-neutral text-[10px] capitalize">
+                                                    <span className="dxc-badge dxc-badge-neutral text-xs capitalize">
                                                         {cluster.environment}
                                                     </span>
                                                 )}
@@ -119,18 +119,18 @@ const ClusterHealthGrid = ({ clusters = [] }) => {
                                             <div className="flex flex-wrap items-center gap-2 mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                                                 <span>{cluster.type}</span>
                                                 {cluster.k8s_version && (
-                                                    <span className="dxc-badge dxc-badge-neutral text-[10px]">
+                                                    <span className="dxc-badge dxc-badge-neutral text-xs">
                                                         {cluster.k8s_version}
                                                     </span>
                                                 )}
                                                 {cluster.stack_name && (
-                                                    <span className="dxc-badge dxc-badge-neutral text-[10px]">
+                                                    <span className="dxc-badge dxc-badge-neutral text-xs">
                                                         Stack: {cluster.stack_name}
                                                     </span>
                                                 )}
                                                 {cluster.stack_k8s_compatible === false && (
                                                     <span
-                                                        className="dxc-badge dxc-badge-warning text-[10px] inline-flex items-center gap-1"
+                                                        className="dxc-badge dxc-badge-warning text-xs inline-flex items-center gap-1"
                                                         title={`Supported Kubernetes versions: ${(cluster.stack_supported_k8s_versions || []).join(', ')}`}
                                                     >
                                                         <AlertTriangle size={10} />
@@ -144,7 +144,7 @@ const ClusterHealthGrid = ({ clusters = [] }) => {
                                     <div className="flex items-center gap-2 shrink-0 mt-1">
                                         {lastChecked && (
                                             <span
-                                                className="hidden sm:inline-flex items-center gap-1 text-[11px] text-slate-400 dark:text-slate-500"
+                                                className="hidden sm:inline-flex items-center gap-1 text-xs text-slate-400 dark:text-slate-500"
                                                 title={`Last status update: ${cluster.last_update}`}
                                             >
                                                 <Clock size={11} />
@@ -314,7 +314,7 @@ const ClusterHealthGrid = ({ clusters = [] }) => {
                                             <AlertTriangle size={12} />
                                             Needs Sync
                                             {cluster.integrations_total > 0 && (
-                                                <span className="font-mono text-[11px] opacity-80">
+                                                <span className="font-mono text-xs opacity-80">
                                                     ({cluster.integrations_installed ?? 0}/{cluster.integrations_total})
                                                 </span>
                                             )}
@@ -324,7 +324,7 @@ const ClusterHealthGrid = ({ clusters = [] }) => {
                                             <CheckCircle2 size={12} />
                                             Integrations Synced
                                             {cluster.integrations_total > 0 && (
-                                                <span className="font-mono text-[11px] opacity-80">
+                                                <span className="font-mono text-xs opacity-80">
                                                     ({cluster.integrations_installed ?? 0}/{cluster.integrations_total})
                                                 </span>
                                             )}

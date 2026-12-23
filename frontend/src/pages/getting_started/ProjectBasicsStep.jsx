@@ -196,7 +196,7 @@ const ProjectBasicsStep = ({
                                 : 'Enter a valid domain name (e.g. apps.example.com) without protocol or wildcards.'}
                         </p>
                     ) : (
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
                             Used for service URLs (*.domain). DNS CNAME instructions will appear after project sync.
                         </p>
                     )}
@@ -233,7 +233,7 @@ const ProjectBasicsStep = ({
                     id="wizard-project-basics-next-btn"
                     type="button"
                     onClick={handleNextClick}
-                    className="dxc-btn-primary px-5 py-2.5 text-sm font-semibold flex items-center gap-2"
+                    className="dxc-btn-primary px-4 py-2 gap-2"
                 >
                     Continue to K8s Cluster
                     <ArrowRight size={16} />

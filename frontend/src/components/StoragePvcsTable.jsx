@@ -37,14 +37,14 @@ export const ReclaimPolicyBadge = ({ policy }) => {
         return (
             <span
                 title="Retain policy: deleting this resource keeps underlying storage data on the backend."
-                className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30"
+                className="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30"
             >
                 Retain
             </span>
         );
     }
     return (
-        <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
+        <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
             {policy}
         </span>
     );
@@ -62,7 +62,7 @@ export const PvUtilizationCell = ({ pv }) => {
                 <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 tabular-nums">
                     {cap > 0 ? `${cap.toFixed(1)} GiB` : '—'}
                 </span>
-                <p className="text-[11px] text-slate-400">No usage telemetry</p>
+                <p className="text-xs text-slate-400">No usage telemetry</p>
             </div>
         );
     }
@@ -76,7 +76,7 @@ export const PvUtilizationCell = ({ pv }) => {
                 <span className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">
                     {pv.used_gib.toFixed(2)} / {cap.toFixed(1)} GiB
                 </span>
-                <span className="text-[11px] font-bold text-slate-400 tabular-nums">{pct}%</span>
+                <span className="text-xs font-bold text-slate-400 tabular-nums">{pct}%</span>
             </div>
             <div className="h-1.5 w-full bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
                 <div
@@ -159,7 +159,7 @@ const StoragePvcsTable = ({
                         {attachedPods.map((podName) => (
                             <span
                                 key={podName}
-                                className="px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 text-[11px]"
+                                className="px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 text-xs"
                             >
                                 {podName}
                             </span>

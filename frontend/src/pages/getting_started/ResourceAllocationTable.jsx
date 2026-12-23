@@ -6,6 +6,7 @@ SPDX-License-Identifier: AGPLv3+
 import React from 'react';
 import { Minus, Plus, RotateCcw } from 'lucide-react';
 import { cn } from '../../utils/cn';
+import DataTable from '../../components/DataTable';
 
 const STORAGE_STEPS_GI = [5, 10, 20, 50, 100, 200, 500];
 
@@ -151,43 +152,8 @@ const ResourceAllocationTable = ({
 
     const hasOverrides = Object.keys(stepOverrides).length > 0;
 
-    return (
-        <div id="wizard-preset-details" className="space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                    <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                        Per-Service Resource Allocation ({sizePreset === 'dev' ? 'Dev / Evaluation' : 'Standard'})
-                    </span>
-                    <span className="text-xs text-slate-400 ml-2">
-                        Adjust replicas, CPU, RAM, or storage per service
-                    </span>
-                </div>
-                {hasOverrides && (
-                    <button
-                        id="wizard-reset-overrides-btn"
-                        type="button"
-                        onClick={onResetOverrides}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 dark:text-blue-400"
-                    >
-                        <RotateCcw size={12} />
-                        Reset to Preset
-                    </button>
-                )}
-            </div>
 
-            <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
-                <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50 dark:bg-slate-900/60 text-slate-500 uppercase tracking-wider border-b border-slate-200 dark:border-slate-800">
-                        <tr>
-                            <th className="px-4 py-2.5 font-bold">Service</th>
-                            <th className="px-4 py-2.5 font-bold text-right">Replicas</th>
-                            <th className="px-4 py-2.5 font-bold text-right">CPU (Req / Limit vCPU)</th>
-                            <th className="px-4 py-2.5 font-bold text-right">RAM (Req / Limit GiB)</th>
-                            <th className="px-4 py-2.5 font-bold text-right">Storage</th>
-                        </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                        {steps.map((step) => {
+    const getStepCtx = (step) => {
                             const basePreset = step.presets?.[sizePreset] || {};
                             const cfg = { ...basePreset, ...(stepOverrides[step.step_key] || {}) };
                             const isDoris =
@@ -220,22 +186,39 @@ const ResourceAllocationTable = ({
                                 cfg.mem_limit != null &&
                                 Number(cfg.mem_request) > Number(cfg.mem_limit);
 
-                            return (
-                                <tr key={step.step_key} className="bg-white/50 dark:bg-slate-950/20">
-                                    <td className="px-4 py-3">
+
+        return { basePreset, cfg, isDoris, isDecoupledDoris, isFoundationDB, isSuperset, replicaField, cpuInvalid, memInvalid };
+    };
+
+    const columns = [
+        {
+            key: 'service',
+            label: 'Service',
+            render: (step) => (
+                <>
                                         <div className="font-semibold text-slate-900 dark:text-white">
                                             {step.label}
                                         </div>
-                                        <div className="text-[11px] font-mono text-slate-400">
+                                        <div className="text-xs font-mono text-slate-400">
                                             {namePrefix.trim().toLowerCase()}
                                             {step.name_suffix}
                                         </div>
-                                    </td>
-                                    <td className="px-4 py-3 text-right">
+
+                </>
+            ),
+        },
+        {
+            key: 'replicas',
+            label: 'Replicas',
+            align: 'right',
+            render: (step) => {
+                const { cfg, isDoris, isDecoupledDoris, isFoundationDB, replicaField } = getStepCtx(step);
+                return (
+                    <>
                                         {isDoris ? (
                                             <div className="flex flex-col items-end gap-1.5">
                                                 <div className="flex items-center justify-end gap-1.5">
-                                                    <span className="text-[10px] font-semibold text-slate-400 w-5 text-right">FE</span>
+                                                    <span className="text-xs font-semibold text-slate-400 w-5 text-right">FE</span>
                                                     <NumberStepper
                                                         ariaLabel={`${step.label} FE replicas`}
                                                         value={cfg.fe_replicas ?? 1}
@@ -245,7 +228,7 @@ const ResourceAllocationTable = ({
                                                     />
                                                 </div>
                                                 <div className="flex items-center justify-end gap-1.5">
-                                                    <span className="text-[10px] font-semibold text-slate-400 w-5 text-right">BE</span>
+                                                    <span className="text-xs font-semibold text-slate-400 w-5 text-right">BE</span>
                                                     <NumberStepper
                                                         ariaLabel={`${step.label} BE replicas`}
                                                         value={cfg.be_replicas ?? 1}
@@ -256,7 +239,7 @@ const ResourceAllocationTable = ({
                                                 </div>
                                                 {isDecoupledDoris && (
                                                     <div className="flex items-center justify-end gap-1.5">
-                                                        <span className="text-[10px] font-semibold text-slate-400 w-5 text-right">MS</span>
+                                                        <span className="text-xs font-semibold text-slate-400 w-5 text-right">MS</span>
                                                         <NumberStepper
                                                             ariaLabel={`${step.label} MS replicas`}
                                                             value={cfg.ms_replicas ?? 1}
@@ -276,7 +259,7 @@ const ResourceAllocationTable = ({
                                                     { key: 'stateless_count', label: 'Stateless', min: 1 },
                                                 ].map(({ key, label, min }) => (
                                                     <div key={key} className="flex items-center justify-end gap-1.5">
-                                                        <span className="text-[10px] font-semibold text-slate-400 w-12 text-right">{label}</span>
+                                                        <span className="text-xs font-semibold text-slate-400 w-12 text-right">{label}</span>
                                                         <NumberStepper
                                                             ariaLabel={`${step.label} ${label} count`}
                                                             value={cfg[key] ?? min}
@@ -301,12 +284,23 @@ const ResourceAllocationTable = ({
                                                 1
                                             </span>
                                         )}
-                                    </td>
-                                    <td className="px-4 py-3 text-right">
+
+                    </>
+                );
+            },
+        },
+        {
+            key: 'cpu',
+            label: 'CPU (Req / Limit vCPU)',
+            align: 'right',
+            render: (step) => {
+                const { basePreset, cfg, isDoris, isDecoupledDoris, isFoundationDB, isSuperset, cpuInvalid } = getStepCtx(step);
+                return (
+                    <>
                                         {isDoris ? (
                                             <div className="flex flex-col items-end gap-1.5">
                                                 <div className="flex items-center justify-end gap-1.5">
-                                                    <span className="text-[10px] font-semibold text-slate-400 w-5 text-right">FE</span>
+                                                    <span className="text-xs font-semibold text-slate-400 w-5 text-right">FE</span>
                                                     <NumberStepper
                                                         ariaLabel={`${step.label} FE CPU request`}
                                                         value={cfg.fe_cpu_request ?? 0.5}
@@ -326,7 +320,7 @@ const ResourceAllocationTable = ({
                                                     />
                                                 </div>
                                                 <div className="flex items-center justify-end gap-1.5">
-                                                    <span className="text-[10px] font-semibold text-slate-400 w-5 text-right">BE</span>
+                                                    <span className="text-xs font-semibold text-slate-400 w-5 text-right">BE</span>
                                                     <NumberStepper
                                                         ariaLabel={`${step.label} BE CPU request`}
                                                         value={cfg.be_cpu_request ?? 0.5}
@@ -347,7 +341,7 @@ const ResourceAllocationTable = ({
                                                 </div>
                                                 {isDecoupledDoris && (
                                                     <div className="flex items-center justify-end gap-1.5">
-                                                        <span className="text-[10px] font-semibold text-slate-400 w-5 text-right">MS</span>
+                                                        <span className="text-xs font-semibold text-slate-400 w-5 text-right">MS</span>
                                                         <NumberStepper
                                                             ariaLabel={`${step.label} MS CPU request`}
                                                             value={cfg.ms_cpu_request ?? 0.5}
@@ -381,7 +375,7 @@ const ResourceAllocationTable = ({
                                                     const isInvalid = Number(cfg[reqField]) > Number(cfg[limField]);
                                                     return (
                                                         <div key={key} className="flex items-center justify-end gap-1.5">
-                                                            <span className="text-[10px] font-semibold text-slate-400 w-12 text-right">{label}</span>
+                                                            <span className="text-xs font-semibold text-slate-400 w-12 text-right">{label}</span>
                                                             <NumberStepper
                                                                 ariaLabel={`${step.label} ${label} CPU request`}
                                                                 value={cfg[reqField] ?? defReq}
@@ -415,7 +409,7 @@ const ResourceAllocationTable = ({
                                                     const isInvalid = Number(cfg[reqField]) > Number(cfg[limField]);
                                                     return (
                                                         <div key={key} className="flex items-center justify-end gap-1.5">
-                                                            <span className="text-[10px] font-semibold text-slate-400 w-10 text-right">{label}</span>
+                                                            <span className="text-xs font-semibold text-slate-400 w-10 text-right">{label}</span>
                                                             <NumberStepper
                                                                 ariaLabel={`${step.label} ${label} CPU request`}
                                                                 value={cfg[reqField] ?? defReq}
@@ -462,12 +456,23 @@ const ResourceAllocationTable = ({
                                         ) : (
                                             <span className="text-slate-400">—</span>
                                         )}
-                                    </td>
-                                    <td className="px-4 py-3 text-right">
+
+                    </>
+                );
+            },
+        },
+        {
+            key: 'memory',
+            label: 'RAM (Req / Limit GiB)',
+            align: 'right',
+            render: (step) => {
+                const { basePreset, cfg, isDoris, isDecoupledDoris, isFoundationDB, isSuperset, memInvalid } = getStepCtx(step);
+                return (
+                    <>
                                         {isDoris ? (
                                             <div className="flex flex-col items-end gap-1.5">
                                                 <div className="flex items-center justify-end gap-1.5">
-                                                    <span className="text-[10px] font-semibold text-slate-400 w-5 text-right">FE</span>
+                                                    <span className="text-xs font-semibold text-slate-400 w-5 text-right">FE</span>
                                                     <NumberStepper
                                                         ariaLabel={`${step.label} FE RAM request`}
                                                         value={cfg.fe_mem_request ?? 1}
@@ -487,7 +492,7 @@ const ResourceAllocationTable = ({
                                                     />
                                                 </div>
                                                 <div className="flex items-center justify-end gap-1.5">
-                                                    <span className="text-[10px] font-semibold text-slate-400 w-5 text-right">BE</span>
+                                                    <span className="text-xs font-semibold text-slate-400 w-5 text-right">BE</span>
                                                     <NumberStepper
                                                         ariaLabel={`${step.label} BE RAM request`}
                                                         value={cfg.be_mem_request ?? 1}
@@ -508,7 +513,7 @@ const ResourceAllocationTable = ({
                                                 </div>
                                                 {isDecoupledDoris && (
                                                     <div className="flex items-center justify-end gap-1.5">
-                                                        <span className="text-[10px] font-semibold text-slate-400 w-5 text-right">MS</span>
+                                                        <span className="text-xs font-semibold text-slate-400 w-5 text-right">MS</span>
                                                         <NumberStepper
                                                             ariaLabel={`${step.label} MS RAM request`}
                                                             value={cfg.ms_mem_request ?? 1}
@@ -542,7 +547,7 @@ const ResourceAllocationTable = ({
                                                     const isInvalid = Number(cfg[reqField]) > Number(cfg[limField]);
                                                     return (
                                                         <div key={key} className="flex items-center justify-end gap-1.5">
-                                                            <span className="text-[10px] font-semibold text-slate-400 w-12 text-right">{label}</span>
+                                                            <span className="text-xs font-semibold text-slate-400 w-12 text-right">{label}</span>
                                                             <NumberStepper
                                                                 ariaLabel={`${step.label} ${label} RAM request`}
                                                                 value={cfg[reqField] ?? defReq}
@@ -576,7 +581,7 @@ const ResourceAllocationTable = ({
                                                     const isInvalid = Number(cfg[reqField]) > Number(cfg[limField]);
                                                     return (
                                                         <div key={key} className="flex items-center justify-end gap-1.5">
-                                                            <span className="text-[10px] font-semibold text-slate-400 w-10 text-right">{label}</span>
+                                                            <span className="text-xs font-semibold text-slate-400 w-10 text-right">{label}</span>
                                                             <NumberStepper
                                                                 ariaLabel={`${step.label} ${label} RAM request`}
                                                                 value={cfg[reqField] ?? defReq}
@@ -623,12 +628,23 @@ const ResourceAllocationTable = ({
                                         ) : (
                                             <span className="text-slate-400">—</span>
                                         )}
-                                    </td>
-                                    <td className="px-4 py-3 text-right">
+
+                    </>
+                );
+            },
+        },
+        {
+            key: 'storage',
+            label: 'Storage',
+            align: 'right',
+            render: (step) => {
+                const { basePreset, cfg, isDoris, isFoundationDB } = getStepCtx(step);
+                return (
+                    <>
                                         {isDoris ? (
                                             <div className="flex flex-col items-end gap-1.5">
                                                 <div className="flex items-center justify-end gap-1.5">
-                                                    <span className="text-[10px] font-semibold text-slate-400 w-5 text-right">FE</span>
+                                                    <span className="text-xs font-semibold text-slate-400 w-5 text-right">FE</span>
                                                     <StorageStepper
                                                         ariaLabel={`${step.label} FE storage`}
                                                         value={cfg.fe_storage_size ?? ''}
@@ -636,7 +652,7 @@ const ResourceAllocationTable = ({
                                                     />
                                                 </div>
                                                 <div className="flex items-center justify-end gap-1.5">
-                                                    <span className="text-[10px] font-semibold text-slate-400 w-5 text-right">BE</span>
+                                                    <span className="text-xs font-semibold text-slate-400 w-5 text-right">BE</span>
                                                     <StorageStepper
                                                         ariaLabel={`${step.label} BE storage`}
                                                         value={cfg.be_storage_size ?? ''}
@@ -647,7 +663,7 @@ const ResourceAllocationTable = ({
                                         ) : isFoundationDB ? (
                                             <div className="flex flex-col items-end gap-1.5">
                                                 <div className="flex items-center justify-end gap-1.5">
-                                                    <span className="text-[10px] font-semibold text-slate-400 w-8 text-right">Log</span>
+                                                    <span className="text-xs font-semibold text-slate-400 w-8 text-right">Log</span>
                                                     <StorageStepper
                                                         ariaLabel={`${step.label} Log storage`}
                                                         value={cfg.log_storage_size ?? ''}
@@ -655,7 +671,7 @@ const ResourceAllocationTable = ({
                                                     />
                                                 </div>
                                                 <div className="flex items-center justify-end gap-1.5">
-                                                    <span className="text-[10px] font-semibold text-slate-400 w-8 text-right">Stor</span>
+                                                    <span className="text-xs font-semibold text-slate-400 w-8 text-right">Stor</span>
                                                     <StorageStepper
                                                         ariaLabel={`${step.label} Storage`}
                                                         value={cfg.storage_size ?? ''}
@@ -673,18 +689,43 @@ const ResourceAllocationTable = ({
                                         ) : (
                                             <span className="text-slate-400">—</span>
                                         )}
-                                    </td>
-                                </tr>
-                            );
-                        })}
-                    </tbody>
-                </table>
-            </div>
-            {hasAllocationErrors && (
-                <p className="text-xs text-red-500">
-                    CPU and RAM requests cannot exceed their corresponding limits.
-                </p>
-            )}
+
+                    </>
+                );
+            },
+        },
+    ];
+
+    return (
+        <div id="wizard-preset-details" className="space-y-2.5">
+            <DataTable
+                id="wizard-resource-allocation-table"
+                title={`Per-Service Resource Allocation (${sizePreset === 'dev' ? 'Dev / Evaluation' : 'Standard'})`}
+                subtitle="Adjust replicas, CPU, RAM, or storage per service"
+                rows={steps}
+                rowKey={(step) => step.step_key}
+                columns={columns}
+                headerActions={
+                    hasOverrides ? (
+                        <button
+                            id="wizard-reset-overrides-btn"
+                            type="button"
+                            onClick={onResetOverrides}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 dark:text-blue-400"
+                        >
+                            <RotateCcw size={12} />
+                            Reset to Preset
+                        </button>
+                    ) : null
+                }
+                footer={
+                    hasAllocationErrors ? (
+                        <p className="px-4 py-2.5 border-t border-slate-200 dark:border-slate-800 text-xs text-red-500">
+                            CPU and RAM requests cannot exceed their corresponding limits.
+                        </p>
+                    ) : null
+                }
+            />
         </div>
     );
 };

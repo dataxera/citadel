@@ -589,7 +589,7 @@ const PgSqlBackupRepositoryView = ({ repoId, darkMode = true }) => {
                                             <>
                                                 <span>{formatDateTime(win.latest_wal_at)}</span>
                                                 {walAge && (
-                                                    <span className={cn('ml-2 px-1.5 py-0.5 rounded-full text-[11px] font-semibold', ageBadgeClass)}>
+                                                    <span className={cn('ml-2 px-1.5 py-0.5 rounded-full text-xs font-semibold', ageBadgeClass)}>
                                                         {walAge.label}
                                                     </span>
                                                 )}
@@ -904,7 +904,7 @@ const PgSqlBackupRepositoryView = ({ repoId, darkMode = true }) => {
                                     <button
                                         type="button"
                                         onClick={() => setRestoreForm((f) => ({ ...f, target_time: toDateTimeLocalInput(restoreRecord.latest_wal_at) }))}
-                                        className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                                        className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
                                     >
                                         Latest WAL
                                     </button>
@@ -913,7 +913,7 @@ const PgSqlBackupRepositoryView = ({ repoId, darkMode = true }) => {
                                     <button
                                         type="button"
                                         onClick={() => setRestoreForm((f) => ({ ...f, target_time: '' }))}
-                                        className="text-[11px] font-medium text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 hover:underline"
+                                        className="text-xs font-medium text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 hover:underline"
                                     >
                                         Clear
                                     </button>
@@ -931,12 +931,12 @@ const PgSqlBackupRepositoryView = ({ repoId, darkMode = true }) => {
                             className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 font-mono"
                         />
                         {restoreForm.target_time && (
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 font-mono">
+                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-mono">
                                 UTC: {fromDateTimeLocalToIso(restoreForm.target_time) || 'Invalid date/time'}
                             </p>
                         )}
                         {restoreRecord?.earliest_backup_at && (
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                                 Recoverable window: {formatDateTime(restoreRecord.earliest_backup_at)} → {formatDateTime(restoreRecord.latest_wal_at)}
                             </p>
                         )}

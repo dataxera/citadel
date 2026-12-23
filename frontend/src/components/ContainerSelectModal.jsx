@@ -110,7 +110,7 @@ const ContainerSelectModal = ({
                                             <span className="font-mono text-xs font-semibold truncate">{name}</span>
                                         </span>
                                         {isInit && (
-                                            <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 shrink-0">
+                                            <span className="px-2 py-0.5 rounded text-xs font-bold uppercase bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 shrink-0">
                                                 init
                                             </span>
                                         )}
@@ -148,7 +148,7 @@ const ContainerSelectModal = ({
                     <button
                         type="button"
                         onClick={handleClose}
-                        className="dxc-btn-secondary px-4 py-2 text-xs font-semibold"
+                        className="dxc-btn-secondary px-4 py-2"
                     >
                         Cancel
                     </button>
@@ -156,7 +156,7 @@ const ContainerSelectModal = ({
                         id="container-select-confirm-btn"
                         type="submit"
                         disabled={!effectiveContainer}
-                        className="dxc-btn-primary px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+                        className="dxc-btn-primary px-4 py-2 disabled:opacity-50"
                     >
                         {isTerminal ? <Terminal size={14} /> : <ScrollText size={14} />}
                         <span>{confirmLabel}</span>

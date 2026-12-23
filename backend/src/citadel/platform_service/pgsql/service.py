@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 import base64
 import logging
 import os
+import re
 import asyncio
 import tempfile
 from kubernetes import client, config
@@ -1380,6 +1381,112 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
         )
         return dr_state
 
+    async def _run_metadata_sql(
+        self, model: PgSqlPlatform, sql: str, database: str = "postgres"
+    ) -> list[str]:
+        """Run a read-only metadata query on the primary pod of a PostgreSQL cluster."""
+        _, kubeconfig, namespace = await self._resolve_k8s_context(model)
+
+        def _exec() -> list[str]:
+            api_client = self._build_k8s_client(kubeconfig)
+            custom_api = client.CustomObjectsApi(api_client)
+            core_v1 = client.CoreV1Api(api_client)
+            info = _inspect_cnpg_cluster(custom_api, namespace, model.name)
+            pod_name = info.get("current_primary")
+            if not pod_name:
+                raise RuntimeError(f"No primary pod found for PostgreSQL cluster '{model.name}'.")
+            out = _exec_pg_sql(core_v1, namespace, pod_name, sql, database=database)
+            return [line.strip() for line in out.splitlines() if line.strip()]
+
+        return await asyncio.to_thread(_exec)
+
+    async def list_databases(self, model: PgSqlPlatform) -> list[str]:
+        """List non-template databases on a PostgreSQL cluster."""
+        return await self._run_metadata_sql(
+            model,
+            "SELECT datname FROM pg_database WHERE datistemplate = false AND datallowconn = true ORDER BY datname;",
+        )
+
+    async def list_schemas(self, model: PgSqlPlatform, database: str) -> list[str]:
+        """List non-system schemas in a PostgreSQL database."""
+        safe_db = _validate_pg_identifier(database, "database name")
+        return await self._run_metadata_sql(
+            model,
+            "SELECT schema_name FROM information_schema.schemata "
+            "WHERE schema_name NOT IN ('pg_catalog', 'information_schema') "
+            "AND schema_name NOT LIKE 'pg_toast%' AND schema_name NOT LIKE 'pg_temp%' "
+            "ORDER BY schema_name;",
+            database=safe_db,
+        )
+
+    async def list_tables(
+        self, model: PgSqlPlatform, database: str, schema: str
+    ) -> list[dict[str, str]]:
+        """List tables and views in a PostgreSQL schema."""
+        safe_db = _validate_pg_identifier(database, "database name")
+        safe_schema = _validate_pg_identifier(schema, "schema name")
+        lines = await self._run_metadata_sql(
+            model,
+            f"SELECT table_name, table_type FROM information_schema.tables "
+            f"WHERE table_schema = '{safe_schema}' ORDER BY table_name;",
+            database=safe_db,
+        )
+        items: list[dict[str, str]] = []
+        for line in lines:
+            parts = line.split("|", 1)
+            if parts[0]:
+                items.append(
+                    {
+                        "name": parts[0].strip(),
+                        "table_type": parts[1].strip() if len(parts) > 1 else "BASE TABLE",
+                    }
+                )
+        return items
+
+    async def list_columns(
+        self, model: PgSqlPlatform, database: str, schema: str, table: str
+    ) -> list[dict[str, str]]:
+        """List columns and data types for a PostgreSQL table."""
+        safe_db = _validate_pg_identifier(database, "database name")
+        safe_schema = _validate_pg_identifier(schema, "schema name")
+        safe_tbl = _validate_pg_identifier(table, "table name")
+        lines = await self._run_metadata_sql(
+            model,
+            f"SELECT column_name, data_type FROM information_schema.columns "
+            f"WHERE table_schema = '{safe_schema}' AND table_name = '{safe_tbl}' "
+            f"ORDER BY ordinal_position;",
+            database=safe_db,
+        )
+        cols: list[dict[str, str]] = []
+        for line in lines:
+            parts = line.split("|", 1)
+            if parts[0]:
+                cols.append(
+                    {
+                        "name": parts[0].strip(),
+                        "type": parts[1].strip() if len(parts) > 1 else "",
+                    }
+                )
+        return cols
+
+    async def list_partitions(
+        self, model: PgSqlPlatform, database: str, schema: str, table: str
+    ) -> list[str]:
+        """List child partition table names for a partitioned PostgreSQL table."""
+        safe_db = _validate_pg_identifier(database, "database name")
+        safe_schema = _validate_pg_identifier(schema, "schema name")
+        safe_tbl = _validate_pg_identifier(table, "table name")
+        return await self._run_metadata_sql(
+            model,
+            f"SELECT c.relname FROM pg_inherits i "
+            f"JOIN pg_class p ON p.oid = i.inhparent "
+            f"JOIN pg_class c ON c.oid = i.inhrelid "
+            f"JOIN pg_namespace pn ON pn.oid = p.relnamespace "
+            f"WHERE pn.nspname = '{safe_schema}' AND p.relname = '{safe_tbl}' "
+            f"ORDER BY c.relname;",
+            database=safe_db,
+        )
+
     async def get_replication_status(self, model: PgSqlPlatform) -> dict[str, Any]:
         """Inspect live CNPG CR and PostgreSQL WAL/LSN state for a DR replica cluster."""
         if not model.is_replica:
@@ -1648,8 +1755,20 @@ def _inspect_cnpg_cluster(
     }
 
 
+def _validate_pg_identifier(name: str, label: str = "identifier") -> str:
+    """Validate a PostgreSQL identifier to prevent SQL injection."""
+    clean = (name or "").strip()
+    if not clean or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_$]*", clean):
+        raise ValueError(f"Invalid {label}: {name!r}")
+    return clean
+
+
 def _exec_pg_sql(
-    core_v1: client.CoreV1Api, namespace: str, pod_name: str, sql: str
+    core_v1: client.CoreV1Api,
+    namespace: str,
+    pod_name: str,
+    sql: str,
+    database: str = "postgres",
 ) -> str:
     """Execute a read-only psql query inside a CNPG postgres container."""
     try:
@@ -1658,7 +1777,7 @@ def _exec_pg_sql(
             pod_name,
             namespace,
             container="postgres",
-            command=["psql", "-U", "postgres", "-d", "postgres", "-t", "-A", "-F", "|", "-c", sql],
+            command=["psql", "-U", "postgres", "-d", database, "-t", "-A", "-F", "|", "-c", sql],
             stderr=False,
             stdin=False,
             stdout=True,

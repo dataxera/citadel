@@ -29,7 +29,7 @@ const FleetAlertsPanel = ({ alerts = [], alertmanagerAvailable = false, classNam
                         Cluster Alerts
                     </h3>
                     {alerts.length > 0 && (
-                        <span className="dxc-badge dxc-badge-danger text-[10px]">{alerts.length}</span>
+                        <span className="dxc-badge dxc-badge-danger text-xs">{alerts.length}</span>
                     )}
                 </div>
 
@@ -105,7 +105,7 @@ const FleetAlertsPanel = ({ alerts = [], alertmanagerAvailable = false, classNam
                                         </span>
                                         <StatusBadge status={sev} />
                                         {alert.cluster_name && (
-                                            <span className="dxc-badge dxc-badge-neutral text-[10px]">
+                                            <span className="dxc-badge dxc-badge-neutral text-xs">
                                                 {alert.cluster_name}
                                             </span>
                                         )}

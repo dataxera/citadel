@@ -15,6 +15,7 @@ import TextAreaWidget from './form_widgets/TextAreaWidget';
 import InputWidget from './form_widgets/InputWidget';
 import S3PathWidget from './form_widgets/S3PathWidget';
 import S3LocationWidget from './form_widgets/S3LocationWidget';
+import DbObjectSelectionWidget from './form_widgets/DbObjectSelectionWidget';
 import DataPlatformServicesWidget from './form_widgets/DataPlatformServicesWidget';
 
 
@@ -30,6 +31,10 @@ const DynamicForm = ({
     darkMode,
     renderExtraActions,
     fieldsetLayout = 'tabs',
+    formView = null,
+    submitPath = null,
+    submitLabel = null,
+    transformPayload = null,
 }) => {
     // Note: initialData is used as the basis for initial state, but shouldn't trigger
     // a re-fetch of the schema itself. The schema is determined by entityPath and mode.
@@ -49,7 +54,7 @@ const DynamicForm = ({
     useEffect(() => {
         const fetchSchema = async () => {
             try {
-                const viewName = mode === 'create' ? '_create-form' : '_edit-form';
+                const viewName = formView || (mode === 'create' ? '_create-form' : '_edit-form');
                 const response = await apiClient.get(`${entityPath}/${viewName}`);
                 const data = response.data.data;
                 setSchema(data);
@@ -177,7 +182,7 @@ const DynamicForm = ({
 
         fetchSchema();
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [entityPath, mode]); // Removed initialData from dependencies to prevent infinite loop
+    }, [entityPath, mode, formView]); // Removed initialData from dependencies to prevent infinite loop
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -234,9 +239,11 @@ const DynamicForm = ({
         }
 
         try {
-            const response = mode === 'create'
-                ? await apiClient.post(entityPath, cleanData)
-                : await apiClient.put(`${entityPath}/${initialData.id}`, cleanData);
+            const payload = transformPayload ? transformPayload(cleanData) : cleanData;
+            const targetUrl = submitPath || (mode === 'create' ? entityPath : `${entityPath}/${initialData.id}`);
+            const response = submitPath || mode === 'create'
+                ? await apiClient.post(targetUrl, payload)
+                : await apiClient.put(targetUrl, payload);
 
             if (onSuccess) await onSuccess(response.data);
         } catch (err) {
@@ -566,6 +573,29 @@ const DynamicForm = ({
             );
         }
 
+        // -- Widget Type: DB Object Selection (Composite: Cluster/Instance + DB/Schema/Table/Column/Partition) --
+        if (widget.type === 'db-object-selection') {
+            const sourceField = widget.source_field || 'platform_id';
+            return (
+                <DbObjectSelectionWidget
+                    name={name}
+                    sourceField={sourceField}
+                    widget={widget}
+                    value={formData[name]}
+                    sourceId={formData[sourceField]}
+                    sourceOptions={relationshipOptions[sourceField] || []}
+                    onChange={handleChange}
+                    darkMode={darkMode}
+                    isImmutable={isImmutable}
+                    isSourceImmutable={mode === 'edit' && (schema.immutable_fields || []).includes(sourceField)}
+                    hasError={hasError}
+                    sourceError={fieldErrors[sourceField]}
+                    scopeError={fieldErrors[name]}
+                    required={!!prop.required}
+                />
+            );
+        }
+
         // -- Widget Type: S3-Location (Composite: S3 Storage + Bucket + Path) --
         if (widget.type === 's3-location') {
             const storageField = widget.storage_field || 's3_storage_id';
@@ -786,7 +816,7 @@ const DynamicForm = ({
                                     aria-selected={isActive}
                                     onClick={() => setActiveFieldset(fs.id)}
                                     className={cn(
-                                        "dxc-form-tab-btn min-h-[42px] px-4 py-2.5 text-sm font-semibold tracking-wide transition-all border-b-2 whitespace-nowrap flex items-center gap-2",
+                                        "dxc-form-tab-btn min-h-[40px] px-3.5 py-2 text-sm font-semibold tracking-wide transition-all border-b-2 whitespace-nowrap flex items-center gap-2",
                                         isActive
                                             ? "border-blue-500 text-blue-500"
                                             : "border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
@@ -794,7 +824,7 @@ const DynamicForm = ({
                                 >
                                     <span>{fs.label}</span>
                                     {fsErrorCount > 0 && (
-                                        <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold bg-rose-500 text-white">
+                                        <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-xs font-bold bg-rose-500 text-white">
                                             {fsErrorCount}
                                         </span>
                                     )}
@@ -826,16 +856,16 @@ const DynamicForm = ({
                     <button
                         type="submit"
                         disabled={saving}
-                        className="dxc-btn-primary flex-1 py-3"
+                        className="dxc-btn-primary flex-1 px-4 py-2"
                     >
                         {saving ? <RefreshCcw size={16} className="animate-spin" /> : <Save size={16} />}
-                        {saving ? 'Saving Changes...' : (mode === 'create' ? 'Create Resource' : 'Save Changes')}
+                        {saving ? 'Saving Changes...' : (submitLabel || (mode === 'create' ? 'Create Resource' : 'Save Changes'))}
                     </button>
                     {onCancel && (
                         <button
                             type="button"
                             onClick={onCancel}
-                            className="dxc-btn-secondary px-6 py-3"
+                            className="dxc-btn-secondary px-4 py-2"
                         >
                             <X size={16} /> Cancel
                         </button>

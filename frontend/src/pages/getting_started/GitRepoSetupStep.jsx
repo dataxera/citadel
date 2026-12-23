@@ -107,7 +107,7 @@ const GitRepoSetupStep = ({
                     <button
                         type="button"
                         onClick={() => setModeOverride('create')}
-                        className="dxc-btn-primary px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5 mt-2"
+                        className="dxc-btn-primary dxc-btn-sm mt-2"
                     >
                         <Plus size={14} />
                         Register New Git Repository
@@ -195,7 +195,7 @@ const GitRepoSetupStep = ({
                     type="button"
                     disabled={isCreating || !selectedGitRepoId}
                     onClick={onNext}
-                    className="dxc-btn-primary px-5 py-2.5 text-sm font-semibold flex items-center gap-2"
+                    className="dxc-btn-primary px-4 py-2 gap-2"
                 >
                     Next: Configure
                     <ArrowRight size={16} />

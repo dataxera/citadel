@@ -165,20 +165,20 @@ const TargetScopePicker = ({
     };
 
     return (
-        <div className="space-y-3 rounded-lg border border-slate-200 dark:border-slate-700/80 p-3 bg-slate-50/50 dark:bg-slate-900/30">
+        <div className="space-y-3 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 bg-slate-50/50 dark:bg-slate-900/30">
             <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                <span className="dxc-label">
                     Target Scope
                 </span>
-                <div className="inline-flex rounded-md overflow-hidden border border-slate-200 dark:border-slate-700">
+                <div className="inline-flex rounded-lg p-0.5 bg-slate-200/70 dark:bg-slate-800/80 border border-slate-300/60 dark:border-slate-700/60">
                     {allowAll && (
                         <button
                             type="button"
                             onClick={() => setMode('all')}
-                            className={`px-2.5 py-1 text-[11px] font-medium ${
+                            className={`min-h-[30px] px-2.5 py-1 rounded-md text-xs font-semibold transition-all whitespace-nowrap ${
                                 mode === 'all'
-                                    ? 'bg-indigo-600 text-white'
-                                    : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                                    ? 'bg-blue-600 text-white shadow-sm'
+                                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                             }`}
                         >
                             All
@@ -187,10 +187,10 @@ const TargetScopePicker = ({
                     <button
                         type="button"
                         onClick={() => setMode('include')}
-                        className={`px-2.5 py-1 text-[11px] font-medium ${
+                        className={`min-h-[30px] px-2.5 py-1 rounded-md text-xs font-semibold transition-all whitespace-nowrap ${
                             mode === 'include'
-                                ? 'bg-indigo-600 text-white'
-                                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                                ? 'bg-blue-600 text-white shadow-sm'
+                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                         }`}
                     >
                         Include (ON)
@@ -198,10 +198,10 @@ const TargetScopePicker = ({
                     <button
                         type="button"
                         onClick={() => setMode('exclude')}
-                        className={`px-2.5 py-1 text-[11px] font-medium ${
+                        className={`min-h-[30px] px-2.5 py-1 rounded-md text-xs font-semibold transition-all whitespace-nowrap ${
                             mode === 'exclude'
-                                ? 'bg-indigo-600 text-white'
-                                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                                ? 'bg-blue-600 text-white shadow-sm'
+                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                         }`}
                     >
                         Exclude
@@ -212,12 +212,12 @@ const TargetScopePicker = ({
             {mode !== 'all' && (
                 <div className="space-y-3">
                     {loadingDbs && (
-                        <div className="flex items-center gap-2 text-[11px] text-slate-500">
+                        <div className="flex items-center gap-2 text-xs text-slate-500">
                             <Loader2 size={12} className="animate-spin" /> Discovering databases...
                         </div>
                     )}
                     {discoveryError && (
-                        <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                        <p className="text-xs text-amber-600 dark:text-amber-400">
                             {discoveryError}
                         </p>
                     )}
@@ -225,7 +225,7 @@ const TargetScopePicker = ({
                         <div className="max-h-48 overflow-y-auto rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 divide-y divide-slate-100 dark:divide-slate-800/70">
                             {databases.map((db) => (
                                 <div key={db}>
-                                    <div className="w-full flex items-center gap-1.5 px-2.5 py-1.5 text-left text-[11px] font-medium hover:bg-slate-50 dark:hover:bg-slate-900">
+                                    <div className="w-full flex items-center gap-1.5 px-2.5 py-1.5 text-left text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-900">
                                         <button
                                             type="button"
                                             onClick={() => toggleExpandDb(db)}
@@ -245,14 +245,14 @@ const TargetScopePicker = ({
                                             onClick={() => toggleExpandDb(db)}
                                             className="inline-flex items-center gap-1.5 flex-1 text-left"
                                         >
-                                            <Database size={12} className="text-indigo-500" />
+                                            <Database size={12} className="text-blue-500" />
                                             <span>{db}</span>
                                         </button>
                                     </div>
                                     {expandedDb === db && (
                                         <div className="pl-6 pr-2 pb-2 space-y-1">
                                             {(tablesByDb[db] || []).length === 0 ? (
-                                                <div className="text-[11px] text-slate-400 py-1">No tables discovered</div>
+                                                <div className="text-xs text-slate-400 py-1">No tables discovered</div>
                                             ) : (
                                                 (tablesByDb[db] || [])
                                                     .filter((t) => (t.table_type || '').toUpperCase().includes('TABLE'))
@@ -262,13 +262,13 @@ const TargetScopePicker = ({
                                                         const selEntry = entries.find((e) => e.database === db && e.table === t.name);
                                                         return (
                                                             <div key={t.name} className="space-y-1">
-                                                                <label className="flex items-center gap-1.5 text-[11px] cursor-pointer">
+                                                                <label className="flex items-center gap-1.5 text-xs cursor-pointer">
                                                                     <input
                                                                         type="checkbox"
                                                                         checked={selected}
                                                                         onChange={() => toggleTable(db, t.name)}
                                                                     />
-                                                                    <Table2 size={11} className="text-slate-400" />
+                                                                    <Table2 size={12} className="text-slate-400" />
                                                                     <span className="font-mono">{t.name}</span>
                                                                 </label>
                                                                 {selected && partList.length > 0 && (
@@ -280,9 +280,9 @@ const TargetScopePicker = ({
                                                                                     key={p}
                                                                                     type="button"
                                                                                     onClick={() => togglePartition(db, t.name, p)}
-                                                                                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono border ${
+                                                                                    className={`px-2 py-0.5 rounded-md text-xs font-mono border ${
                                                                                         active
-                                                                                            ? 'bg-indigo-600 text-white border-indigo-600'
+                                                                                            ? 'bg-blue-600 text-white border-blue-600'
                                                                                             : 'border-slate-300 dark:border-slate-700 text-slate-500'
                                                                                     }`}
                                                                                 >
@@ -303,35 +303,36 @@ const TargetScopePicker = ({
                         </div>
                     )}
 
-                    <div className="grid grid-cols-12 gap-1.5 items-center">
+                    <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_0.75fr_auto] gap-2 items-center">
                         <input
                             type="text"
                             placeholder="database"
                             value={manualRow.database}
                             onChange={(e) => setManualRow((r) => ({ ...r, database: e.target.value }))}
-                            className="col-span-4 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-mono"
+                            className="dxc-input h-[42px] font-mono"
                         />
                         <input
                             type="text"
                             placeholder="table (optional)"
                             value={manualRow.table}
                             onChange={(e) => setManualRow((r) => ({ ...r, table: e.target.value }))}
-                            className="col-span-4 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-mono"
+                            className="dxc-input h-[42px] font-mono"
                         />
                         <input
                             type="text"
                             placeholder="p1,p2"
                             value={manualRow.partitions}
                             onChange={(e) => setManualRow((r) => ({ ...r, partitions: e.target.value }))}
-                            className="col-span-3 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-mono"
+                            className="dxc-input h-[42px] font-mono"
                         />
                         <button
                             type="button"
                             onClick={addManualEntry}
-                            className="col-span-1 flex items-center justify-center rounded bg-slate-200 dark:bg-slate-800 hover:bg-indigo-600 hover:text-white py-1"
+                            className="dxc-btn-primary h-[42px] w-[42px] shrink-0"
                             title="Add entry"
+                            aria-label="Add target scope entry"
                         >
-                            <Plus size={12} />
+                            <Plus size={16} />
                         </button>
                     </div>
 
@@ -340,12 +341,12 @@ const TargetScopePicker = ({
                             {entries.map((e, idx) => (
                                 <span
                                     key={`${e.database}-${e.table || '*'}-${idx}`}
-                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono bg-indigo-500/10 text-indigo-600 dark:text-indigo-300"
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold font-mono bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20"
                                 >
                                     {e.database}{e.table ? `.${e.table}` : ''}
                                     {e.partitions?.length ? ` [${e.partitions.join(',')}]` : ''}
-                                    <button type="button" onClick={() => removeEntryAt(idx)} className="hover:text-rose-500">
-                                        <Trash2 size={10} />
+                                    <button type="button" onClick={() => removeEntryAt(idx)} className="hover:text-rose-500" aria-label={`Remove ${e.database}`}>
+                                        <Trash2 size={12} />
                                     </button>
                                 </span>
                             ))}

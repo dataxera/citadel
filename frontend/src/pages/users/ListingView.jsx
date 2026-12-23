@@ -252,14 +252,14 @@ const ListingView = ({
                         <button
                             type="button"
                             onClick={() => setChangePasswordItem(null)}
-                            className="dxc-btn-secondary px-6 py-3"
+                            className="dxc-btn-secondary px-4 py-2"
                         >
                             CANCEL
                         </button>
                         <button
                             type="submit"
                             disabled={submittingPassword}
-                            className="dxc-btn-primary px-6 py-3"
+                            className="dxc-btn-primary px-4 py-2"
                         >
                             {submittingPassword ? 'SAVING...' : 'CHANGE PASSWORD'}
                         </button>

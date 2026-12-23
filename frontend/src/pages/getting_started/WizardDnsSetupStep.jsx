@@ -49,7 +49,7 @@ const WizardDnsSetupStep = ({
             <div className="p-4 rounded-xl bg-indigo-500/5 border border-indigo-500/25 space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                     <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-1">
-                        <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                        <span className="block text-xs font-bold uppercase tracking-wider text-slate-500">
                             Host / Name
                         </span>
                         <div className="flex items-center justify-between gap-2">
@@ -68,7 +68,7 @@ const WizardDnsSetupStep = ({
                     </div>
 
                     <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-1">
-                        <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                        <span className="block text-xs font-bold uppercase tracking-wider text-slate-500">
                             Record Type
                         </span>
                         <div className="text-xs font-mono font-bold text-indigo-600 dark:text-indigo-400">
@@ -77,7 +77,7 @@ const WizardDnsSetupStep = ({
                     </div>
 
                     <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-1">
-                        <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                        <span className="block text-xs font-bold uppercase tracking-wider text-slate-500">
                             Target / LoadBalancer
                         </span>
                         {lbTargets.length === 0 ? (
@@ -130,7 +130,7 @@ const WizardDnsSetupStep = ({
                     id="wizard-dns-next-btn"
                     type="button"
                     onClick={onNext}
-                    className="dxc-btn-primary px-5 py-2.5 text-sm font-semibold flex items-center gap-2"
+                    className="dxc-btn-primary px-4 py-2 gap-2"
                 >
                     {nextLabel}
                     <ArrowRight size={16} />

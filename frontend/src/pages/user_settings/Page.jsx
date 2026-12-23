@@ -190,7 +190,7 @@ const UserSettingsPage = () => {
                     <button
                         type="submit"
                         disabled={savingProfile}
-                        className="dxc-btn-primary px-6 py-2.5 dxc-save-profile-btn"
+                        className="dxc-btn-primary px-5 py-2 dxc-save-profile-btn"
                     >
                         <Save size={16} />
                         {savingProfile ? 'SAVING...' : 'SAVE PROFILE'}
@@ -255,7 +255,7 @@ const UserSettingsPage = () => {
                     <button
                         type="submit"
                         disabled={savingPassword}
-                        className="dxc-btn-primary px-6 py-2.5 dxc-change-password-btn"
+                        className="dxc-btn-primary px-5 py-2 dxc-change-password-btn"
                     >
                         <CheckCircle2 size={16} />
                         {savingPassword ? 'SAVING...' : 'CHANGE PASSWORD'}

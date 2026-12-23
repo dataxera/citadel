@@ -33,7 +33,7 @@ const ConnectionTab = ({
                             <button
                                 type="button"
                                 onClick={onDeploy}
-                                className="dxc-deploy-btn dxc-btn-primary px-8 py-3 flex items-center justify-center gap-2 text-base mt-6"
+                                className="dxc-deploy-btn dxc-btn-primary px-6 py-2 mt-6"
                             >
                                 <Zap size={18} /> {deployButtonText}
                             </button>

@@ -171,7 +171,7 @@ const ProjectSetupStep = ({
                             onCreateStageChange?.('basics');
                             setShowCreateFlow(true);
                         }}
-                        className="dxc-btn-secondary px-3.5 py-2 text-xs font-semibold flex items-center gap-1.5 shrink-0"
+                        className="dxc-btn-secondary dxc-btn-sm shrink-0"
                     >
                         <Plus size={14} />
                         Create New Project
@@ -202,7 +202,7 @@ const ProjectSetupStep = ({
                                         )}
                                     >
                                         <span className={cn(
-                                            'w-5 h-5 rounded-full flex items-center justify-center text-[11px]',
+                                            'w-5 h-5 rounded-full flex items-center justify-center text-xs',
                                             active
                                                 ? 'bg-white/20 text-white'
                                                 : completed
@@ -348,7 +348,7 @@ const ProjectSetupStep = ({
                                             <span className="text-sm font-bold text-slate-900 dark:text-white">
                                                 {proj.title}
                                             </span>
-                                            <span className="dxc-badge dxc-badge-neutral text-[10px]">
+                                            <span className="dxc-badge dxc-badge-neutral text-xs">
                                                 {proj.name}
                                             </span>
                                         </div>

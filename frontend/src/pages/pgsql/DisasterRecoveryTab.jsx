@@ -285,30 +285,30 @@ const DisasterRecoveryTab = ({
 
                             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                                 <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50 p-3.5">
-                                    <div className="text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-semibold">
+                                    <div className="text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 font-semibold">
                                         WAL Byte Lag
                                     </div>
                                     <div id="pgsql-dr-lag-bytes" className="text-base font-semibold text-slate-900 dark:text-slate-100 mt-1 font-mono">
                                         {formatBytes(repStatus.lag_bytes)}
                                     </div>
-                                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                    <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                                         Time lag: {formatLagSeconds(repStatus.lag_seconds)}
                                     </div>
                                 </div>
 
                                 <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50 p-3.5">
-                                    <div className="text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-semibold">
+                                    <div className="text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 font-semibold">
                                         Replication Transport
                                     </div>
                                     <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 mt-1 font-mono flex items-center gap-1.5 flex-wrap">
                                         <span>{repStatus.replication_mode}</span>
                                         {repStatus.is_cross_cluster && (
-                                            <span className="px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30 text-[10px] font-sans font-semibold">
+                                            <span className="px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30 text-xs font-sans font-semibold">
                                                 Cilium ClusterMesh
                                             </span>
                                         )}
                                     </div>
-                                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate" title={repStatus.replica_source_host || undefined}>
+                                    <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate" title={repStatus.replica_source_host || undefined}>
                                         {repStatus.wal_receiver?.status
                                             ? `WAL Receiver: ${repStatus.wal_receiver.status}`
                                             : repStatus.replication_mode === 'streaming'
@@ -318,34 +318,34 @@ const DisasterRecoveryTab = ({
                                             : 'Object Store WAL Restore'}
                                     </div>
                                     {repStatus.replica_source_host && (
-                                        <div className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5 font-mono truncate" title={repStatus.replica_source_host}>
+                                        <div className="text-xs text-slate-400 dark:text-slate-500 mt-0.5 font-mono truncate" title={repStatus.replica_source_host}>
                                             {repStatus.replica_source_host}
                                         </div>
                                     )}
                                 </div>
 
                                 <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50 p-3.5">
-                                    <div className="text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-semibold flex items-center gap-1.5">
+                                    <div className="text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 font-semibold flex items-center gap-1.5">
                                         <Database className="w-3.5 h-3.5 text-slate-400" />
                                         Source Primary
                                     </div>
                                     <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 mt-1 truncate">
                                         {repStatus.source?.title || repStatus.source?.name || 'Unlinked'}
                                     </div>
-                                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 font-mono">
+                                    <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-mono">
                                         LSN: {repStatus.source?.current_lsn || '—'} · TL {repStatus.source?.timeline_id ?? '—'}
                                     </div>
                                 </div>
 
                                 <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50 p-3.5">
-                                    <div className="text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-semibold flex items-center gap-1.5">
+                                    <div className="text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 font-semibold flex items-center gap-1.5">
                                         <Database className="w-3.5 h-3.5 text-blue-400" />
                                         Replica State
                                     </div>
                                     <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 mt-1 truncate">
                                         {repStatus.replica?.current_primary || repStatus.replica?.name}
                                     </div>
-                                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 font-mono">
+                                    <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-mono">
                                         Replay: {repStatus.replica?.replay_lsn || '—'} · TL {repStatus.replica?.timeline_id ?? '—'}
                                     </div>
                                 </div>
@@ -423,14 +423,14 @@ const DisasterRecoveryTab = ({
                         >
                             <div className="min-w-0 flex-1">
                                 <div className="flex flex-wrap items-baseline gap-1.5">
-                                    <span className="text-[10px] uppercase tracking-wider font-semibold text-slate-400 dark:text-slate-500">
+                                    <span className="text-xs uppercase tracking-wider font-semibold text-slate-400 dark:text-slate-500">
                                         From
                                     </span>
                                     <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
                                         {srcInfo.primary}
                                     </span>
                                     {srcInfo.secondary && (
-                                        <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                                        <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
                                             ({srcInfo.secondary})
                                         </span>
                                     )}
@@ -463,14 +463,14 @@ const DisasterRecoveryTab = ({
 
                             <div className="min-w-0 flex-1">
                                 <div className="flex flex-wrap items-baseline gap-1.5">
-                                    <span className="text-[10px] uppercase tracking-wider font-semibold text-indigo-500 dark:text-indigo-400">
+                                    <span className="text-xs uppercase tracking-wider font-semibold text-indigo-500 dark:text-indigo-400">
                                         To (Promoted)
                                     </span>
                                     <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
                                         {tgtInfo.primary}
                                     </span>
                                     {tgtInfo.secondary && (
-                                        <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                                        <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
                                             ({tgtInfo.secondary})
                                         </span>
                                     )}

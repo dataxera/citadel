@@ -228,14 +228,14 @@ const VersionHistoryTab = ({
                                                     </span>
                                                     <span
                                                         className={cn(
-                                                            'px-2 py-0.5 rounded-full text-[11px] font-semibold border',
+                                                            'px-2 py-0.5 rounded-full text-xs font-semibold border',
                                                             badge.className
                                                         )}
                                                     >
                                                         {badge.label}
                                                     </span>
                                                     {ver.is_current && (
-                                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-500 border border-emerald-500/30">
+                                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-500 border border-emerald-500/30">
                                                             <CheckCircle2 size={11} />
                                                             Current
                                                         </span>
@@ -263,7 +263,7 @@ const VersionHistoryTab = ({
                                                                 {ver.changed_fields.map((field) => (
                                                                     <span
                                                                         key={field}
-                                                                        className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-[11px] text-slate-600 dark:text-slate-300"
+                                                                        className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-xs text-slate-600 dark:text-slate-300"
                                                                     >
                                                                         {field}
                                                                     </span>
@@ -278,7 +278,7 @@ const VersionHistoryTab = ({
                                             <button
                                                 type="button"
                                                 onClick={() => handleToggleExpand(ver.version)}
-                                                className="dxc-btn-secondary px-3 py-1.5 text-xs"
+                                                className="dxc-btn-secondary dxc-btn-sm"
                                             >
                                                 {isExpanded ? 'HIDE DIFF' : 'VIEW DIFF'}
                                             </button>

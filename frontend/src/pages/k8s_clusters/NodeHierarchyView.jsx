@@ -19,7 +19,7 @@ const NodeHierarchyCard = ({ node, onConfigureNode }) => {
                             {node.hostname}
                         </span>
                     </div>
-                    <div className="text-[11px] font-mono text-slate-400 pl-4">
+                    <div className="text-xs font-mono text-slate-400 pl-4">
                         {node.ip || '—'}
                     </div>
                 </div>
@@ -39,13 +39,13 @@ const NodeHierarchyCard = ({ node, onConfigureNode }) => {
                 {Array.isArray(node.roles) && node.roles.map((role) => (
                     <span
                         key={role}
-                        className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-200/70 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
+                        className="px-1.5 py-0.5 rounded text-xs font-semibold bg-slate-200/70 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
                     >
                         {role}
                     </span>
                 ))}
                 {node.gpu_vendor && (
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 uppercase">
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-bold bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 uppercase">
                         <Cpu size={10} />
                         {node.gpu_count > 0 ? `${node.gpu_count}x ` : ''}{node.gpu_vendor}
                     </span>
@@ -53,7 +53,7 @@ const NodeHierarchyCard = ({ node, onConfigureNode }) => {
             </div>
 
             {(typeof node.cpu_total === 'number' || typeof node.ram_total === 'number') && (
-                <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-200/50 dark:border-slate-800/70 text-[11px] text-slate-500 tabular-nums">
+                <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-200/50 dark:border-slate-800/70 text-xs text-slate-500 tabular-nums">
                     <div>
                         CPU: <span className="font-semibold text-slate-700 dark:text-slate-300">
                             {(node.cpu_requested || 0).toFixed(1)}/{(node.cpu_total || 0).toFixed(0)}
@@ -152,7 +152,7 @@ const NodeHierarchyView = ({ nodes = [], assignments = {}, onConfigureNode }) =>
                                                         ? rack.name.split('/').join(' › ')
                                                         : rack.name}
                                                 </span>
-                                                <span className="text-[11px] font-sans text-slate-400">
+                                                <span className="text-xs font-sans text-slate-400">
                                                     ({rack.nodes.length})
                                                 </span>
                                             </div>

@@ -7,6 +7,7 @@ import httpx
 import bcrypt
 import secrets
 import logging
+import re
 import asyncio
 import tempfile
 import base64
@@ -19,6 +20,7 @@ import json
 
 from typing import Any, Optional, Literal
 from kubernetes import client, config
+from kubernetes.stream import stream as k8s_stream
 from pydantic import ValidationError
 
 from citadel.fw.exc import FieldValidationError
@@ -54,6 +56,14 @@ def _deterministic_bcrypt_hash(seed: str, password: str) -> str:
     if hashed.startswith("$2b$"):
         hashed = "$2y$" + hashed[4:]
     return hashed
+
+
+def _validate_trino_identifier(name: str, label: str = "identifier") -> str:
+    """Validate a Trino identifier to prevent SQL injection."""
+    clean = (name or "").strip()
+    if not clean or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", clean):
+        raise ValueError(f"Invalid {label}: {name!r}")
+    return clean
 
 
 class TrinoPlatformService(PlatformService[TrinoPlatform]):
@@ -652,6 +662,94 @@ class TrinoPlatformService(PlatformService[TrinoPlatform]):
                 await coro
 
         await super().deploy(model)
+
+    async def _run_metadata_sql(self, model: TrinoPlatform, sql: str) -> list[str]:
+        """Execute a read-only Trino SQL statement inside the coordinator pod."""
+        project = await self.get_project(model.project_id)
+        if not project:
+            raise RuntimeError(f"Project {model.project_id} not found for Trino cluster '{model.name}'.")
+        k8s_cluster = await self.get_k8s_cluster(project.k8s_cluster_id)
+        if not k8s_cluster:
+            raise RuntimeError(f"Kubernetes cluster not found for Trino cluster '{model.name}'.")
+        kubeconfig = decrypt_password(k8s_cluster.kubeconfig)
+        namespace = project.namespace
+
+        def _exec() -> list[str]:
+            with tempfile.NamedTemporaryFile(mode="w", suffix=".yaml", delete=False) as f:
+                f.write(kubeconfig)
+                kc_path = f.name
+            try:
+                api_client = config.new_client_from_config(config_file=kc_path)
+                core_v1 = client.CoreV1Api(api_client)
+                pods = core_v1.list_namespaced_pod(
+                    namespace=namespace,
+                    label_selector=f"app.kubernetes.io/instance={model.name},app.kubernetes.io/component=coordinator",
+                )
+                if not pods.items:
+                    raise RuntimeError(f"No coordinator pod found for Trino cluster '{model.name}'.")
+                pod_name = pods.items[0].metadata.name
+                out = k8s_stream(
+                    core_v1.connect_get_namespaced_pod_exec,
+                    pod_name,
+                    namespace,
+                    container="trino-coordinator",
+                    command=["trino", "--output-format", "TSV", "--execute", sql],
+                    stderr=False,
+                    stdin=False,
+                    stdout=True,
+                    tty=False,
+                    _request_timeout=15,
+                )
+                return [line.strip() for line in (out or "").splitlines() if line.strip()]
+            finally:
+                if os.path.exists(kc_path):
+                    os.unlink(kc_path)
+
+        return await asyncio.to_thread(_exec)
+
+    async def list_catalogs(self, model: TrinoPlatform) -> list[str]:
+        """List non-system catalogs available on a Trino cluster."""
+        lines = await self._run_metadata_sql(model, "SHOW CATALOGS")
+        return sorted(c for c in lines if c.lower() != "system")
+
+    async def list_schemas(self, model: TrinoPlatform, catalog: str) -> list[str]:
+        """List non-system schemas inside a Trino catalog."""
+        safe_cat = _validate_trino_identifier(catalog, "catalog name")
+        lines = await self._run_metadata_sql(model, f'SHOW SCHEMAS FROM "{safe_cat}"')
+        return sorted(s for s in lines if s.lower() != "information_schema")
+
+    async def list_tables(
+        self, model: TrinoPlatform, catalog: str, schema: str
+    ) -> list[dict[str, str]]:
+        """List tables inside a Trino schema."""
+        safe_cat = _validate_trino_identifier(catalog, "catalog name")
+        safe_schema = _validate_trino_identifier(schema, "schema name")
+        lines = await self._run_metadata_sql(
+            model, f'SHOW TABLES FROM "{safe_cat}"."{safe_schema}"'
+        )
+        return [{"name": t, "table_type": "BASE TABLE"} for t in sorted(lines)]
+
+    async def list_columns(
+        self, model: TrinoPlatform, catalog: str, schema: str, table: str
+    ) -> list[dict[str, str]]:
+        """List columns and data types for a Trino table."""
+        safe_cat = _validate_trino_identifier(catalog, "catalog name")
+        safe_schema = _validate_trino_identifier(schema, "schema name")
+        safe_tbl = _validate_trino_identifier(table, "table name")
+        lines = await self._run_metadata_sql(
+            model, f'DESCRIBE "{safe_cat}"."{safe_schema}"."{safe_tbl}"'
+        )
+        cols: list[dict[str, str]] = []
+        for line in lines:
+            parts = line.split("\t")
+            if parts and parts[0]:
+                cols.append(
+                    {
+                        "name": parts[0].strip(),
+                        "type": parts[1].strip() if len(parts) > 1 else "",
+                    }
+                )
+        return cols
 
     async def overview_spec(self, model: TrinoPlatform) -> ServiceOverviewSpec:
         """Return Kubernetes resource discovery selectors for Trino overview."""

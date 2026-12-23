@@ -418,11 +418,11 @@ const DdlMetadataTab = ({ repoId, dorisClusters, darkMode = true }) => {
             </Modal>
 
             <Modal isOpen={sqlModal.open} onClose={() => setSqlModal({ open: false, title: '', text: '' })} title={sqlModal.title} darkMode={darkMode}>
-                <pre className="max-h-96 overflow-auto rounded-lg bg-slate-950 text-slate-200 p-4 text-[11px] font-mono whitespace-pre-wrap">{sqlModal.text}</pre>
+                <pre className="max-h-96 overflow-auto rounded-lg bg-slate-950 text-slate-200 p-4 text-xs font-mono whitespace-pre-wrap">{sqlModal.text}</pre>
             </Modal>
 
             <Modal isOpen={logsModal.open} onClose={() => setLogsModal({ open: false, title: '', text: '' })} title={logsModal.title} darkMode={darkMode}>
-                <pre className="max-h-96 overflow-auto rounded-lg bg-slate-950 text-slate-200 p-4 text-[11px] font-mono whitespace-pre-wrap">{logsModal.text}</pre>
+                <pre className="max-h-96 overflow-auto rounded-lg bg-slate-950 text-slate-200 p-4 text-xs font-mono whitespace-pre-wrap">{logsModal.text}</pre>
             </Modal>
         </div>
     );

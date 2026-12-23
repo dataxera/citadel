@@ -120,7 +120,7 @@ const GuidedTourModal = ({ isOpen, onClose, darkMode }) => {
                             <button
                                 type="button"
                                 onClick={() => setSlideIndex((i) => i - 1)}
-                                className="dxc-btn-secondary px-3 py-1.5 text-xs font-semibold flex items-center gap-1"
+                                className="dxc-btn-secondary px-4 py-2 gap-1.5"
                             >
                                 <ArrowLeft size={14} />
                                 Back
@@ -131,7 +131,7 @@ const GuidedTourModal = ({ isOpen, onClose, darkMode }) => {
                                 id="tour-next-btn"
                                 type="button"
                                 onClick={() => setSlideIndex((i) => i + 1)}
-                                className="dxc-btn-primary px-4 py-1.5 text-xs font-semibold flex items-center gap-1"
+                                className="dxc-btn-primary px-4 py-2 gap-1.5"
                             >
                                 Next
                                 <ArrowRight size={14} />
@@ -141,7 +141,7 @@ const GuidedTourModal = ({ isOpen, onClose, darkMode }) => {
                                 id="tour-finish-btn"
                                 type="button"
                                 onClick={handleClose}
-                                className="dxc-btn-primary px-4 py-1.5 text-xs font-semibold"
+                                className="dxc-btn-primary px-4 py-2"
                             >
                                 Got it
                             </button>

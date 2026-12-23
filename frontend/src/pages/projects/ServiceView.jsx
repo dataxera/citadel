@@ -562,7 +562,7 @@ const ServiceView = ({
                                                         title: `Configuration Drift Audit — ${item.name}`,
                                                         driftDetails: info.drift_details,
                                                     })}
-                                                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400 hover:underline shrink-0"
+                                                    className="inline-flex items-center gap-1 text-xs font-semibold text-amber-600 dark:text-amber-400 hover:underline shrink-0"
                                                 >
                                                     <GitCompare size={12} />
                                                     <span>View Changes</span>
@@ -603,7 +603,7 @@ const ServiceView = ({
                     <button
                         type="button"
                         onClick={handleDownloadCert}
-                        className="dxc-btn-secondary px-3.5 py-1.5 text-sm flex items-center gap-2"
+                        className="dxc-btn-secondary px-4 py-2 gap-2"
                         id="download-haproxy-cert-btn"
                         title="Download HAProxy SSL PEM Certificate"
                     >
@@ -716,7 +716,7 @@ const ServiceView = ({
                                 <button
                                     type="button"
                                     onClick={() => handleViewCertDetails(cert)}
-                                    className="dxc-btn-secondary min-h-[32px] py-1 px-2.5 text-xs flex items-center gap-1.5"
+                                    className="dxc-btn-secondary dxc-btn-sm"
                                     title="View Details"
                                     id={`${idPrefix}-details-${cert.name}`}
                                 >
@@ -727,7 +727,7 @@ const ServiceView = ({
                                     type="button"
                                     onClick={() => handleRenewCert(cert)}
                                     disabled={renewingCertName === cert.name}
-                                    className="dxc-btn-secondary min-h-[32px] py-1 px-2.5 text-xs flex items-center gap-1.5 disabled:opacity-50 text-indigo-500 hover:text-indigo-600 dark:text-indigo-400"
+                                    className="dxc-btn-secondary dxc-btn-sm disabled:opacity-50 text-indigo-500 hover:text-indigo-600 dark:text-indigo-400"
                                     title="Renew Certificate"
                                     id={`${idPrefix}-renew-${cert.name}`}
                                 >
@@ -755,7 +755,7 @@ const ServiceView = ({
                         type="button"
                         onClick={handleRefreshCertManager}
                         disabled={refreshingCertManager}
-                        className="dxc-btn-secondary min-h-[36px] px-3.5 py-1.5 text-sm flex items-center gap-2"
+                        className="dxc-btn-secondary px-4 py-2 gap-2"
                         title="Refresh Certificates & Check Validity"
                         id="refresh-cert-manager-btn"
                     >
@@ -794,7 +794,7 @@ const ServiceView = ({
                                         <button
                                             type="button"
                                             onClick={() => handleDownloadIssuerCert(group.issuer.name, group.issuer.kind, group.issuer.namespace)}
-                                            className="dxc-btn-secondary min-h-[34px] py-1 px-3 text-xs flex items-center gap-1.5"
+                                            className="dxc-btn-secondary dxc-btn-sm"
                                             title="Download CA Certificate"
                                         >
                                             <Download size={13} />
@@ -845,7 +845,7 @@ const ServiceView = ({
                     <button
                         type="button"
                         onClick={() => setIsCreateOpen(true)}
-                        className="dxc-btn-primary px-3.5 py-1.5 text-sm flex items-center gap-2"
+                        className="dxc-btn-primary px-4 py-2 gap-2"
                     >
                         <UserPlus size={15} />
                         Add Local User
@@ -1162,7 +1162,7 @@ const ServiceView = ({
                                         <button
                                             onClick={() => handleRenewCert(selectedCert)}
                                             disabled={renewingCertName === selectedCert.name}
-                                            className="dxc-btn-primary py-1 px-3 text-xs flex items-center gap-1.5"
+                                            className="dxc-btn-primary dxc-btn-sm"
                                             id="modal-renew-cert-btn"
                                             title="Renew Certificate with Project CA"
                                         >
@@ -1185,7 +1185,7 @@ const ServiceView = ({
                                         </div>
                                         <div className="flex items-center gap-2">
                                             <span
-                                                className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider ${
+                                                className={`text-xs font-bold px-2 py-0.5 rounded uppercase tracking-wider ${
                                                     certDetails.ca.is_valid
                                                         ? 'bg-emerald-500/10 text-emerald-500'
                                                         : 'bg-rose-500/10 text-rose-500'
@@ -1198,20 +1198,20 @@ const ServiceView = ({
 
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                                         <div>
-                                            <span className="text-slate-400 uppercase font-bold text-[10px] block">CA Common Name</span>
+                                            <span className="text-slate-400 uppercase font-bold text-xs block">CA Common Name</span>
                                             <span className="font-semibold text-slate-700 dark:text-slate-200 font-mono">
                                                 {certDetails.ca.subject?.common_name || certDetails.ca.name || 'N/A'}
                                             </span>
                                         </div>
                                         <div>
-                                            <span className="text-slate-400 uppercase font-bold text-[10px] block">CA Secret</span>
+                                            <span className="text-slate-400 uppercase font-bold text-xs block">CA Secret</span>
                                             <span className="font-semibold text-slate-700 dark:text-slate-200 font-mono">
                                                 {certDetails.ca.name || 'N/A'}
                                             </span>
                                         </div>
                                         {certDetails.ca.not_before && (
                                             <div>
-                                                <span className="text-slate-400 uppercase font-bold text-[10px] block">CA Validity Window</span>
+                                                <span className="text-slate-400 uppercase font-bold text-xs block">CA Validity Window</span>
                                                 <span className="font-semibold text-slate-700 dark:text-slate-200 font-mono">
                                                     {new Date(certDetails.ca.not_before).toLocaleDateString()} — {new Date(certDetails.ca.not_after).toLocaleDateString()}
                                                 </span>
@@ -1219,7 +1219,7 @@ const ServiceView = ({
                                         )}
                                         {certDetails.ca.serial_number && (
                                             <div>
-                                                <span className="text-slate-400 uppercase font-bold text-[10px] block">CA Serial Number</span>
+                                                <span className="text-slate-400 uppercase font-bold text-xs block">CA Serial Number</span>
                                                 <span className="font-semibold text-slate-700 dark:text-slate-200 font-mono truncate block" title={certDetails.ca.serial_number}>
                                                     {certDetails.ca.serial_number}
                                                 </span>
@@ -1227,8 +1227,8 @@ const ServiceView = ({
                                         )}
                                         {certDetails.ca.subject_key_identifier && (
                                             <div className="sm:col-span-2">
-                                                <span className="text-slate-400 uppercase font-bold text-[10px] block">Subject Key Identifier (SKI)</span>
-                                                <span className="font-mono text-[11px] text-slate-600 dark:text-slate-300 break-all block">
+                                                <span className="text-slate-400 uppercase font-bold text-xs block">Subject Key Identifier (SKI)</span>
+                                                <span className="font-mono text-xs text-slate-600 dark:text-slate-300 break-all block">
                                                     {certDetails.ca.subject_key_identifier}
                                                 </span>
                                             </div>
@@ -1363,7 +1363,7 @@ const ServiceView = ({
                                         </button>
                                         <button
                                             onClick={() => handleCopyPem(certDetails.certificate.pem)}
-                                            className="dxc-btn-secondary py-1 px-2.5 text-xs flex items-center gap-1.5"
+                                            className="dxc-btn-secondary dxc-btn-sm"
                                             title="Copy PEM Certificate"
                                         >
                                             {copiedPem ? <Check size={12} className="text-green-500" /> : <Copy size={12} />}
@@ -1375,7 +1375,7 @@ const ServiceView = ({
                                             readOnly
                                             rows={6}
                                             value={certDetails.certificate.pem}
-                                            className="w-full text-[11px] font-mono p-3 rounded-xl bg-slate-900 text-slate-200 border border-slate-800 focus:outline-none resize-none"
+                                            className="w-full text-xs font-mono p-3 rounded-xl bg-slate-900 text-slate-200 border border-slate-800 focus:outline-none resize-none"
                                         />
                                     )}
                                 </div>
@@ -1410,7 +1410,7 @@ const ServiceView = ({
                                     {selectedSyncTask.status}
                                 </span>
                                 {selectedSyncTask.status === 'running' && (
-                                    <span className="text-[11px] font-medium text-indigo-500 flex items-center gap-1">
+                                    <span className="text-xs font-medium text-indigo-500 flex items-center gap-1">
                                         <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-pulse" />
                                         Streaming output
                                     </span>
@@ -1425,7 +1425,7 @@ const ServiceView = ({
                                         setCopiedLogs(true);
                                         setTimeout(() => setCopiedLogs(false), 2000);
                                     }}
-                                    className="dxc-btn-secondary px-3 py-1.5 text-xs flex items-center gap-1.5"
+                                    className="dxc-btn-secondary dxc-btn-sm"
                                 >
                                     {copiedLogs ? <Check size={14} className="text-green-500" /> : <Copy size={14} />}
                                     {copiedLogs ? 'COPIED' : 'COPY LOGS'}

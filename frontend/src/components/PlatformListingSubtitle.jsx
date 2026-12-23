@@ -21,7 +21,7 @@ const PlatformListingSubtitle = ({ platform, state = {}, projects = [] }) => {
     return (
         <div className="flex items-center gap-4 flex-wrap">
             <div
-                className="dxc-project-pill inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-500/10 text-slate-600 dark:text-slate-300 border border-slate-500/20"
+                className="dxc-project-pill inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-500/10 text-slate-600 dark:text-slate-300 border border-slate-500/20"
                 title={`Project: ${projectLabel}`}
             >
                 <Briefcase size={12} />
@@ -32,7 +32,7 @@ const PlatformListingSubtitle = ({ platform, state = {}, projects = [] }) => {
                 {status}
             </div>
             {state.active && (
-                <div className="flex items-center gap-1 bg-blue-500/10 text-blue-500 border border-blue-500/20 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase">
+                <div className="flex items-center gap-1 bg-blue-500/10 text-blue-500 border border-blue-500/20 px-2 py-0.5 rounded-md text-xs font-bold uppercase">
                     <Activity size={10} />
                     Active
                 </div>

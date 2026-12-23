@@ -163,13 +163,13 @@ const StacksPage = () => {
                                                 stack.supported_k8s_versions.map((ver) => (
                                                     <span
                                                         key={ver}
-                                                        className="text-[11px] font-mono px-2 py-0.5 rounded-md border bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25"
+                                                        className="text-xs font-mono px-2 py-0.5 rounded-md border bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25"
                                                     >
                                                         K8s {ver}
                                                     </span>
                                                 ))
                                             ) : (
-                                                <span className={cn("text-[11px] px-2 py-0.5 rounded-md border", rowBorder, descColor)}>
+                                                <span className={cn("text-xs px-2 py-0.5 rounded-md border", rowBorder, descColor)}>
                                                     Any K8s
                                                 </span>
                                             )}
@@ -262,7 +262,7 @@ const StacksPage = () => {
                                                                     {COMPONENT_TITLES[key] || key}
                                                                 </h4>
                                                                 <span className={cn(
-                                                                    "inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border package-type-badge",
+                                                                    "inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border package-type-badge",
                                                                     isHelm
                                                                         ? "bg-indigo-500/10 text-indigo-400 border-indigo-500/25"
                                                                         : "bg-amber-500/10 text-amber-500 border-amber-500/25"
@@ -292,7 +292,7 @@ const StacksPage = () => {
                                                                     )}
                                                                     {c.chart && (
                                                                         <div className="flex flex-col">
-                                                                            <span className={cn("text-[10px] font-semibold uppercase tracking-wider", descColor)}>
+                                                                            <span className={cn("text-xs font-semibold uppercase tracking-wider", descColor)}>
                                                                                 Helm Chart
                                                                             </span>
                                                                             <span className={cn("font-mono font-medium", titleColor)}>
@@ -302,7 +302,7 @@ const StacksPage = () => {
                                                                     )}
                                                                     {c.version && (
                                                                         <div className="flex flex-col">
-                                                                            <span className={cn("text-[10px] font-semibold uppercase tracking-wider", descColor)}>
+                                                                            <span className={cn("text-xs font-semibold uppercase tracking-wider", descColor)}>
                                                                                 Helm Version
                                                                             </span>
                                                                             <span className="font-mono font-semibold text-blue-500">
@@ -312,7 +312,7 @@ const StacksPage = () => {
                                                                     )}
                                                                     {c.repo && (
                                                                         <div className="flex flex-col max-w-xs">
-                                                                            <span className={cn("text-[10px] font-semibold uppercase tracking-wider", descColor)}>
+                                                                            <span className={cn("text-xs font-semibold uppercase tracking-wider", descColor)}>
                                                                                 Chart Repo
                                                                             </span>
                                                                             <span className={cn("font-mono truncate", descColor)} title={c.repo}>
@@ -330,7 +330,7 @@ const StacksPage = () => {
                                                 {images.length > 0 && (
                                                     <div className="divide-y divide-slate-200/60 dark:divide-slate-800/60 stack-images-list">
                                                         <div className={cn(
-                                                            "hidden sm:grid sm:grid-cols-12 gap-3 px-4 md:px-5 py-2 text-[11px] font-semibold uppercase tracking-wider",
+                                                            "hidden sm:grid sm:grid-cols-12 gap-3 px-4 md:px-5 py-2 text-xs font-semibold uppercase tracking-wider",
                                                             tableHeaderBg
                                                         )}>
                                                             <div className="sm:col-span-3">Image Role</div>

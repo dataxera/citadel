@@ -173,7 +173,7 @@ const TopologyPresetsModal = ({
                             id="add-topology-preset-btn"
                             type="button"
                             onClick={handleAddPreset}
-                            className="dxc-btn-secondary px-3 py-2 text-xs flex items-center justify-center gap-1"
+                            className="dxc-btn-secondary dxc-btn-sm"
                         >
                             <Plus size={14} /> ADD
                         </button>
@@ -220,7 +220,7 @@ const TopologyPresetsModal = ({
                         <button
                             type="button"
                             onClick={handleAddRolePreset}
-                            className="dxc-btn-secondary px-3 py-2 text-xs flex items-center gap-1"
+                            className="dxc-btn-secondary dxc-btn-sm"
                         >
                             <Plus size={14} /> ADD PRESET
                         </button>
@@ -231,7 +231,7 @@ const TopologyPresetsModal = ({
                     <button
                         type="button"
                         onClick={onClose}
-                        className="dxc-btn-secondary px-5 py-2 text-xs"
+                        className="dxc-btn-secondary px-4 py-2"
                     >
                         CANCEL
                     </button>
@@ -239,7 +239,7 @@ const TopologyPresetsModal = ({
                         id="save-topology-presets-btn"
                         type="submit"
                         disabled={saving}
-                        className="dxc-btn-primary px-5 py-2 text-xs disabled:opacity-60"
+                        className="dxc-btn-primary px-4 py-2 disabled:opacity-60"
                     >
                         {saving ? 'SAVING...' : 'SAVE PRESETS'}
                     </button>

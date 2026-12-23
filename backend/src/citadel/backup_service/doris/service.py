@@ -1285,6 +1285,24 @@ class DorisBackupService(Service[DorisBackupRepository], BackupServiceBase):
                 parts.append(pname)
         return parts
 
+    async def list_cluster_columns(
+        self, platform_id: int, database: str, table: str
+    ) -> list[dict[str, str]]:
+        """List column names and data types for a Doris table."""
+        safe_db = validate_identifier(database, "database name")
+        safe_tbl = validate_identifier(table, "table name")
+        rows = await self._run_cluster_sql(
+            platform_id, f"SHOW COLUMNS FROM `{safe_db}`.`{safe_tbl}`;"
+        )
+        cols: list[dict[str, str]] = []
+        for row in rows:
+            vals = list(row.values())
+            cname = (row.get("Field") or (vals[0] if vals else "")).strip()
+            ctype = (row.get("Type") or (vals[1] if len(vals) > 1 else "")).strip()
+            if cname:
+                cols.append({"name": cname, "type": ctype})
+        return cols
+
     async def list_cluster_catalogs(self, platform_id: int) -> list[str]:
         """List external catalogs configured on a Doris cluster."""
         rows = await self._run_cluster_sql(platform_id, "SHOW CATALOGS;")
