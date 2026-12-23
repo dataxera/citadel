@@ -503,7 +503,7 @@ async def test_doris_start_restore_modes_and_rbac(mock_service_deps):
 
 
 def test_add_doris_native_backup_migration_roundtrip(tmp_path: Path):
-    """Verify Alembic migration y7c1d2e3f4a5 adds and removes native backup columns cleanly."""
+    """Verify squashed release migration z9g5a6b7c8d9 adds and removes backup service tables and restored_from_id."""
     db_path = tmp_path / "doris_bkp_mig.db"
     db_url = f"sqlite:///{db_path}"
     repo_root = Path(__file__).resolve().parents[3]
@@ -515,11 +515,38 @@ def test_add_doris_native_backup_migration_roundtrip(tmp_path: Path):
     with engine.begin() as conn:
         conn.execute(sa.text("CREATE TABLE dxc_project (id INTEGER PRIMARY KEY, uuid TEXT, created DATETIME, modified DATETIME, name TEXT UNIQUE, title TEXT)"))
         conn.execute(sa.text("CREATE TABLE dxc_s3_storage (id INTEGER PRIMARY KEY, uuid TEXT, created DATETIME, modified DATETIME, name TEXT UNIQUE, title TEXT)"))
+        conn.execute(sa.text("CREATE TABLE dxc_k8s_cluster_status (id INTEGER PRIMARY KEY)"))
+        conn.execute(sa.text("CREATE TABLE dxc_foundationdb_platform (id INTEGER PRIMARY KEY, uuid TEXT, created DATETIME, modified DATETIME, name TEXT UNIQUE, title TEXT, project_id INTEGER REFERENCES dxc_project(id))"))
+        conn.execute(
+            sa.text(
+                "CREATE TABLE dxc_pgsql_platform ("
+                "id INTEGER PRIMARY KEY, uuid TEXT, created DATETIME, modified DATETIME, "
+                "name TEXT UNIQUE, title TEXT, project_id INTEGER REFERENCES dxc_project(id), "
+                "enable_backup BOOLEAN NOT NULL DEFAULT false, backup_schedule TEXT NOT NULL DEFAULT '0 0 * * *', "
+                "backup_destination TEXT, backup_retention_policy TEXT NOT NULL DEFAULT '30d', "
+                "backup_encryption TEXT NOT NULL DEFAULT '', s3_storage_id INTEGER)"
+            )
+        )
+        conn.execute(
+            sa.text(
+                "CREATE TABLE dxc_superset_platform ("
+                "id INTEGER PRIMARY KEY, uuid TEXT, created DATETIME, modified DATETIME, "
+                "name TEXT UNIQUE, title TEXT, doris_ids TEXT)"
+            )
+        )
         conn.execute(
             sa.text(
                 "CREATE TABLE dxc_doris_platform ("
                 "id INTEGER PRIMARY KEY, uuid TEXT, created DATETIME, modified DATETIME, "
-                "name TEXT UNIQUE, title TEXT, project_id INTEGER REFERENCES dxc_project(id))"
+                "name TEXT UNIQUE, title TEXT, project_id INTEGER REFERENCES dxc_project(id), "
+                "deployment_mode TEXT NOT NULL DEFAULT 'coupled', "
+                "platform_fdb_id INTEGER, s3_storage_id INTEGER, s3_location TEXT, "
+                "storage_vault_name TEXT NOT NULL DEFAULT 'default_s3_vault', "
+                "compute_group_name TEXT NOT NULL DEFAULT 'cg1', "
+                "ms_replicas INTEGER NOT NULL DEFAULT 1, "
+                "ms_cpu_request FLOAT NOT NULL DEFAULT 0.5, ms_cpu_limit FLOAT NOT NULL DEFAULT 1.0, "
+                "ms_mem_request FLOAT NOT NULL DEFAULT 1.0, ms_mem_limit FLOAT NOT NULL DEFAULT 2.0, "
+                "ms_cluster_role TEXT, ms_deployment_method TEXT NOT NULL DEFAULT 'default')"
             )
         )
         now = datetime.now(timezone.utc).isoformat()
@@ -531,25 +558,30 @@ def test_add_doris_native_backup_migration_roundtrip(tmp_path: Path):
             sa.text("INSERT INTO dxc_doris_platform (uuid, created, modified, name, title, project_id) VALUES (:u, :now, :now, 'd1', 'D1', 1)"),
             {"u": uuid.uuid4().hex, "now": now},
         )
-    command.stamp(cfg, "x6b0c1d2e3f4")
-    command.upgrade(cfg, "y7c1d2e3f4a5")
+    command.stamp(cfg, "p8f2a3b4c5d6")
+    command.upgrade(cfg, "z9g5a6b7c8d9")
 
-    cols = {c["name"] for c in sa.inspect(engine).get_columns("dxc_doris_platform")}
-    for expected in (
-        "enable_backup",
-        "s3_storage_id",
-        "backup_destination",
-        "backup_schedule",
-        "backup_retention_count",
-        "backup_databases",
-        "restored_from_id",
+    inspector = sa.inspect(engine)
+    cols = {c["name"] for c in inspector.get_columns("dxc_doris_platform")}
+    assert "restored_from_id" in cols
+    assert "enable_backup" not in cols
+    tables = set(inspector.get_table_names())
+    for expected_table in (
+        "dxc_doris_backup_repo",
+        "dxc_doris_backup_schedule",
+        "dxc_doris_backup_record",
+        "dxc_doris_ddl_backup_schedule",
+        "dxc_doris_ddl_backup_record",
+        "dxc_doris_export_schedule",
+        "dxc_doris_export_record",
     ):
-        assert expected in cols
+        assert expected_table in tables
 
-    command.downgrade(cfg, "x6b0c1d2e3f4")
-    cols_after = {c["name"] for c in sa.inspect(engine).get_columns("dxc_doris_platform")}
-    assert "enable_backup" not in cols_after
+    command.downgrade(cfg, "p8f2a3b4c5d6")
+    inspector_after = sa.inspect(engine)
+    cols_after = {c["name"] for c in inspector_after.get_columns("dxc_doris_platform")}
     assert "restored_from_id" not in cols_after
+    assert "dxc_doris_backup_repo" not in set(inspector_after.get_table_names())
     engine.dispose()
 
 

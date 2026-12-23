@@ -13,7 +13,7 @@ Apache Doris natively supports asynchronous `BACKUP SNAPSHOT` and `RESTORE SNAPS
 ## Decision
 
 1. **In-Cluster Scheduled & On-Demand Backups (Zero RBAC)**:
-   - Store backup configuration directly on `DorisPlatform` (`enable_backup`, `s3_storage_id`, `backup_destination`, `backup_schedule`, `backup_retention_count`, `backup_databases`, internal `restored_from_id`) via Alembic migration `y7c1d2e3f4a5`.
+   - Store backup configuration directly on `DorisPlatform` (`enable_backup`, `s3_storage_id`, `backup_destination`, `backup_schedule`, `backup_retention_count`, `backup_databases`, internal `restored_from_id`) — consolidated in squashed Alembic release migration `z9g5a6b7c8d9`.
    - Render a self-contained pure-Python-3-stdlib backup runner (`doris_backup.py`) in `{name}-backup-scripts` ConfigMap, credentials in `{name}-backup-secret`, and an optional `batch/v1` `CronJob` (`{name}-backup`, `concurrencyPolicy: Forbid`) using the cluster's FE image (`mysql` client + Python 3). No Kubernetes `ServiceAccount` or `Role` is required.
    - Each run ensures the S3 repository exists, iterates user databases (excluding `information_schema`, `__internal_schema`, and `mysql`; optionally filtered by `backup_databases`), runs `BACKUP SNAPSHOT`, polls `SHOW BACKUP`, records `SHOW SNAPSHOT` timestamps, uploads a manifest JSON to `_citadel_doris_backups/{cluster_name}/{backup_id}.json`, and prunes older snapshots when retention is exceeded on successful runs.
    - Delete operations remove Doris snapshot S3 prefixes (`__palo_repository_{repo}/__ss_{snap}/`) and the Citadel manifest after strict prefix-boundary checks (since Doris SQL `DROP REPOSITORY` does not delete remote S3 files).

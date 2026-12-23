@@ -18,7 +18,7 @@ Following ADR 0018 (native SQL backup/restore for coupled Apache Doris), `DorisB
    - Extend existing `dxc_doris_backup_schedule` and `dxc_doris_backup_record` with optional `table_scope` JSON for **Snapshots**.
    - Add `dxc_doris_ddl_backup_schedule` and `dxc_doris_ddl_backup_record` for **DDL & Metadata** (including a `schema_only` preset).
    - Add `dxc_doris_export_schedule` and `dxc_doris_export_record` for **Data Exports** (Parquet only in initial release).
-   - Alembic migration: `z9f4a5b6c7d8_add_doris_ddl_export_backups.py`.
+   - Alembic migration: `z9g5a6b7c8d9_release_2026_12_23.py` (squashed release migration).
 2. **Isolated S3 Subdirectories**:
    - Snapshots: `{base}/__palo_repository_{repo}/__ss_{snap}/` + `{base}/_citadel_doris_backups/{cluster}/{id}.json`
    - DDL & Metadata: `{base}/_citadel_doris_ddl_backups/{cluster}/{id}/` (`bundle.json`, `schema.sql`, `manifest.json`)

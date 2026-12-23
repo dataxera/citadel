@@ -1052,7 +1052,7 @@ async def test_doris_disaggregated_validate_s3_location_uniqueness_direct_update
 
 
 def test_split_doris_disaggregated_migration_roundtrip(tmp_path: Path):
-    """Verify Alembic migration x6b0c1d2e3f4 upgrades and downgrades decoupled Doris data cleanly."""
+    """Verify squashed release migration z9g5a6b7c8d9 upgrades and downgrades decoupled Doris data cleanly."""
     db_path = tmp_path / "mig_test.db"
     db_url = f"sqlite:///{db_path}"
     repo_root = Path(__file__).resolve().parents[3]
@@ -1062,12 +1062,13 @@ def test_split_doris_disaggregated_migration_roundtrip(tmp_path: Path):
 
     engine = sa.create_engine(db_url)
     with engine.begin() as conn:
-        # Build the exact pre-x6b0c1d2e3f4 (w5a9b0c1d2e3) tables needed by the migration
+        # Build the exact pre-z9g5a6b7c8d9 (p8f2a3b4c5d6) tables needed by the migration
         # because legacy migration i4a7d1e52f63 uses non-batch create_foreign_key on SQLite.
         conn.execute(sa.text("CREATE TABLE dxc_project (id INTEGER PRIMARY KEY, uuid TEXT, created DATETIME, modified DATETIME, name TEXT UNIQUE, title TEXT, description TEXT, ingress_domain TEXT)"))
+        conn.execute(sa.text("CREATE TABLE dxc_k8s_cluster_status (id INTEGER PRIMARY KEY)"))
         conn.execute(sa.text("CREATE TABLE dxc_s3_storage (id INTEGER PRIMARY KEY, uuid TEXT, created DATETIME, modified DATETIME, name TEXT UNIQUE, title TEXT, endpoint_url TEXT, access_key TEXT, secret_key TEXT, region TEXT, verify_ssl BOOLEAN)"))
         conn.execute(sa.text("CREATE TABLE dxc_foundationdb_platform (id INTEGER PRIMARY KEY, uuid TEXT, created DATETIME, modified DATETIME, name TEXT UNIQUE, title TEXT, project_id INTEGER REFERENCES dxc_project(id))"))
-        conn.execute(sa.text("CREATE TABLE dxc_pgsql_platform (id INTEGER PRIMARY KEY, uuid TEXT, created DATETIME, modified DATETIME, name TEXT UNIQUE, title TEXT, project_id INTEGER REFERENCES dxc_project(id), instances INTEGER, storage_size TEXT, cpu_request FLOAT, cpu_limit FLOAT, mem_request FLOAT, mem_limit FLOAT, db_name TEXT, db_user TEXT, db_pass TEXT)"))
+        conn.execute(sa.text("CREATE TABLE dxc_pgsql_platform (id INTEGER PRIMARY KEY, uuid TEXT, created DATETIME, modified DATETIME, name TEXT UNIQUE, title TEXT, project_id INTEGER REFERENCES dxc_project(id), instances INTEGER, storage_size TEXT, cpu_request FLOAT, cpu_limit FLOAT, mem_request FLOAT, mem_limit FLOAT, db_name TEXT, db_user TEXT, db_pass TEXT, enable_backup BOOLEAN NOT NULL DEFAULT false, backup_schedule TEXT NOT NULL DEFAULT '0 0 * * *', backup_destination TEXT, backup_retention_policy TEXT NOT NULL DEFAULT '30d', backup_encryption TEXT NOT NULL DEFAULT '', s3_storage_id INTEGER)"))
         conn.execute(
             sa.text(
                 "CREATE TABLE dxc_doris_platform ("
@@ -1089,21 +1090,12 @@ def test_split_doris_disaggregated_migration_roundtrip(tmp_path: Path):
                 "deployment_mode TEXT NOT NULL DEFAULT 'coupled', "
                 "platform_fdb_id INTEGER, s3_storage_id INTEGER, s3_location TEXT, "
                 "storage_vault_name TEXT NOT NULL DEFAULT 'default_s3_vault', "
-                "compute_group_name TEXT NOT NULL DEFAULT 'cg1', cloud_instance_id TEXT, "
+                "compute_group_name TEXT NOT NULL DEFAULT 'cg1', "
                 "ms_replicas INTEGER NOT NULL DEFAULT 1, "
                 "ms_cpu_request FLOAT NOT NULL DEFAULT 0.5, ms_cpu_limit FLOAT NOT NULL DEFAULT 1.0, "
                 "ms_mem_request FLOAT NOT NULL DEFAULT 1.0, ms_mem_limit FLOAT NOT NULL DEFAULT 2.0, "
-                "enable_fe_backup BOOLEAN NOT NULL DEFAULT false, "
-                "fe_backup_s3_storage_id INTEGER, fe_backup_destination TEXT, "
-                "fe_backup_schedule TEXT NOT NULL DEFAULT '*/15 * * * *', "
-                "fe_backup_retention_count INTEGER NOT NULL DEFAULT 24, "
-                "promoted_from_id INTEGER, restore_fe_snapshot_id TEXT, "
-                "restore_fe_s3_storage_id INTEGER, restore_fe_backup_destination TEXT, "
-                "restore_recovery_mode BOOLEAN NOT NULL DEFAULT false, restore_recovery_journal_id INTEGER, "
                 "CONSTRAINT fk_dxc_doris_platform_platform_fdb_id FOREIGN KEY(platform_fdb_id) REFERENCES dxc_foundationdb_platform(id), "
-                "CONSTRAINT fk_dxc_doris_platform_s3_storage_id FOREIGN KEY(s3_storage_id) REFERENCES dxc_s3_storage(id), "
-                "CONSTRAINT fk_dxc_doris_platform_fe_backup_s3_storage_id FOREIGN KEY(fe_backup_s3_storage_id) REFERENCES dxc_s3_storage(id), "
-                "CONSTRAINT fk_dxc_doris_platform_restore_fe_s3_storage_id FOREIGN KEY(restore_fe_s3_storage_id) REFERENCES dxc_s3_storage(id)"
+                "CONSTRAINT fk_dxc_doris_platform_s3_storage_id FOREIGN KEY(s3_storage_id) REFERENCES dxc_s3_storage(id)"
                 ")"
             )
         )
@@ -1159,7 +1151,7 @@ def test_split_doris_disaggregated_migration_roundtrip(tmp_path: Path):
             )
         )
 
-    command.stamp(cfg, "w5a9b0c1d2e3")
+    command.stamp(cfg, "p8f2a3b4c5d6")
 
     now = datetime.now(timezone.utc).isoformat()
     coupled_uuid_obj = uuid.uuid4()
@@ -1224,14 +1216,14 @@ def test_split_doris_disaggregated_migration_roundtrip(tmp_path: Path):
                 "INSERT INTO dxc_doris_platform "
                 "(uuid, created, modified, name, title, project_id, deployment_mode, "
                 "platform_fdb_id, s3_storage_id, s3_location, storage_vault_name, compute_group_name, "
-                "cloud_instance_id, ms_replicas, ms_cpu_request, ms_cpu_limit, ms_mem_request, ms_mem_limit, "
+                "ms_replicas, ms_cpu_request, ms_cpu_limit, ms_mem_request, ms_mem_limit, "
                 "fe_replicas, be_replicas, fe_storage_size, be_storage_size, "
                 "fe_cpu_request, fe_cpu_limit, fe_mem_request, fe_mem_limit, "
                 "be_cpu_request, be_cpu_limit, be_mem_request, be_mem_limit, "
                 "admin_password, operator_password) "
                 "VALUES (:uuid, :now, :now, 'doris-dec', 'Doris Dec', :pid, 'decoupled', "
                 ":fdb_id, :s3_id, 's3://bucket/doris', 'default_s3_vault', 'cg1', "
-                "'1778483962', 1, 0.5, 1.0, 1.0, 2.0, "
+                "1, 0.5, 1.0, 1.0, 2.0, "
                 "1, 2, '10Gi', '50Gi', 1.0, 2.0, 3.0, 4.0, 2.0, 4.0, 4.0, 8.0, 'adm2', 'op2') "
                 "RETURNING id"
             ),
@@ -1351,11 +1343,11 @@ def test_split_doris_disaggregated_migration_roundtrip(tmp_path: Path):
             },
         )
 
-    command.upgrade(cfg, "x6b0c1d2e3f4")
+    command.upgrade(cfg, "z9g5a6b7c8d9")
 
     inspector = sa.inspect(engine)
     doris_cols = {c["name"] for c in inspector.get_columns("dxc_doris_platform")}
-    for dropped in ("deployment_mode", "platform_fdb_id", "enable_fe_backup", "restore_recovery_mode"):
+    for dropped in ("deployment_mode", "platform_fdb_id"):
         assert dropped not in doris_cols
 
     with engine.connect() as conn:
@@ -1367,7 +1359,7 @@ def test_split_doris_disaggregated_migration_roundtrip(tmp_path: Path):
         ).mappings().one()
         new_id = disagg_row["id"]
         assert disagg_row["name"] == "doris-dec"
-        assert disagg_row["cloud_instance_id"] == "1778483962"
+        assert disagg_row["cloud_instance_id"] is None
 
         extra_raw = conn.execute(
             sa.text("SELECT extra_data FROM dxc_doris_disaggregated_platform_state WHERE platform_id = :pid"),
@@ -1411,7 +1403,7 @@ def test_split_doris_disaggregated_migration_roundtrip(tmp_path: Path):
         assert deploy_state["current_step"] == "doris_disaggregated"
         assert "doris_disaggregated" in deploy_state["steps"]
 
-    command.downgrade(cfg, "w5a9b0c1d2e3")
+    command.downgrade(cfg, "p8f2a3b4c5d6")
 
     inspector = sa.inspect(engine)
     assert "dxc_doris_disaggregated_platform" not in inspector.get_table_names()

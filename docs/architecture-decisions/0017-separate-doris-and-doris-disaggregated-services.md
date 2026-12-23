@@ -26,7 +26,7 @@ That unified model created accumulating complexity and operational risk:
    - Delete `doris_dr_tasks.py`, `fe_backup_scripts.py`, `dr_helpers.py`, the FE backup ConfigMap/RBAC/CronJob templates, and `BackupsTab.jsx` until upstream Apache Doris provides a native backup and restore mechanism for disaggregated mode.
 4. **Share the single `doris` stack component**:
    - Both services continue referencing the `doris` stack entry (`charts.main` for `doris`, `charts.disaggregated` for `doris_disaggregated`, and shared `images.fe`, `images.be`, `images.ms`).
-5. **Migrate existing records forward via Alembic (`x6b0c1d2e3f4`)**:
+5. **Migrate existing records forward via Alembic (`z9g5a6b7c8d9`)**:
    - Move existing `deployment_mode = 'decoupled'` rows (and their state rows, stripping legacy `dr_state`) into `dxc_doris_disaggregated_platform*`, remap `dxc_dependency_tracker`, `platform_version`, `dxc_name_tracker`, `dxc_superset_platform` (`doris_ids` -> `doris_disaggregated_ids`), and `dxc_data_platform` (`services`/`deploy_state`), then drop the legacy decoupled and FE-backup/DR columns from `dxc_doris_platform`.
 6. **Separate backup/restore roadmaps**:
    - Native Doris SQL `BACKUP`/`RESTORE` will be implemented on coupled `doris` in a follow-up phase.
@@ -38,7 +38,7 @@ That unified model created accumulating complexity and operational risk:
   - Eliminates fragile custom FE BDBJE patching and recovery orchestration for disaggregated deployments.
   - Clear operator expectations: in-place FoundationDB failover works for disaggregated Doris, while full-cluster backup/restore is intentionally omitted until upstream support exists.
 - **Trade-offs**:
-  - Existing deployments must run `alembic upgrade head` (revision `x6b0c1d2e3f4`) to migrate decoupled Doris records and add `doris_disaggregated_ids` to `dxc_superset_platform`.
+  - Existing deployments must run `alembic upgrade head` (revision `z9g5a6b7c8d9`, squashed release migration) to migrate decoupled Doris records and add `doris_disaggregated_ids` to `dxc_superset_platform`.
   - Superset, Blueprints, Data Platforms, and Fleet Overview now track `doris` and `doris_disaggregated` as distinct service keys.
 
 <!--
