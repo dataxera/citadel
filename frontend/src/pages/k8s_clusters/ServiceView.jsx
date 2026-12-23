@@ -559,17 +559,6 @@ const ServiceView = ({
                                 />
                             )}
 
-                            <BackgroundTaskHistoryCard
-                                id="k8s-cluster-sync-history-card"
-                                taskType="k8s_cluster_sync"
-                                resourceType="k8s_cluster"
-                                resourceId={selectedClusterId}
-                                title="Cluster Sync History"
-                                subtitle="Historical core integration synchronization runs"
-                                emptyText="No cluster sync runs recorded yet."
-                                refreshKey={syncState?.updated_at || syncState?.status}
-                            />
-
                             {/* Integration Cards Grid */}
                             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                                 {activeCoreIntegrations.map((item) => {
@@ -1107,6 +1096,22 @@ const ServiceView = ({
                                 onDeletePvc={(ns, name) => deleteClusterPvc(selectedClusterId, ns, name)}
                                 onDeleteVolume={(name) => deleteClusterVolume(selectedClusterId, name)}
                                 onAfterChange={refreshAfterStorageChange}
+                            />
+                        ),
+                    },
+                    {
+                        id: 'sync-history',
+                        label: 'Sync History',
+                        content: (
+                            <BackgroundTaskHistoryCard
+                                id="k8s-cluster-sync-history-card"
+                                taskType="k8s_cluster_sync"
+                                resourceType="k8s_cluster"
+                                resourceId={selectedClusterId}
+                                title="Cluster Sync History"
+                                subtitle="Historical core integration synchronization runs"
+                                emptyText="No cluster sync runs recorded yet."
+                                refreshKey={syncState?.updated_at || syncState?.status}
                             />
                         ),
                     },

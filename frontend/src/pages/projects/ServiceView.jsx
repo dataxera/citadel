@@ -499,17 +499,6 @@ const ServiceView = ({
                             />
                         )}
 
-                        <BackgroundTaskHistoryCard
-                            id="project-sync-history-card"
-                            taskType="project_sync"
-                            resourceType="project"
-                            resourceId={selectedProjectId}
-                            title="Project Sync History"
-                            subtitle="Historical project integration synchronization runs"
-                            emptyText="No project sync runs recorded yet."
-                            refreshKey={syncState?.updated_at || syncState?.status}
-                        />
-
                         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
                             {activeProjectIntegrations.map((item) => {
                                 const info = projectState?.integrations_status?.[item.key];
@@ -989,6 +978,22 @@ const ServiceView = ({
                         label: 'Local Users',
                         hidden: !enableDex,
                         content: localUsersTabContent,
+                    },
+                    {
+                        id: 'sync-history',
+                        label: 'Sync History',
+                        content: (
+                            <BackgroundTaskHistoryCard
+                                id="project-sync-history-card"
+                                taskType="project_sync"
+                                resourceType="project"
+                                resourceId={selectedProjectId}
+                                title="Project Sync History"
+                                subtitle="Historical project integration synchronization runs"
+                                emptyText="No project sync runs recorded yet."
+                                refreshKey={syncState?.updated_at || syncState?.status}
+                            />
+                        ),
                     },
                     {
                         id: 'configure',
