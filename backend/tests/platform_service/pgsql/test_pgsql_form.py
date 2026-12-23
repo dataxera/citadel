@@ -40,16 +40,7 @@ def test_pgsql_form_fieldsets(client: TestClient):
             ]
         ).issubset(set(by_id["resources"]["fields"]))
         assert "storage_size" in by_id["storage"]["fields"]
-        assert set(
-            [
-                "enable_backup",
-                "s3_storage_id",
-                "backup_schedule",
-                "backup_destination",
-                "backup_retention_policy",
-                "backup_encryption",
-            ]
-        ).issubset(set(by_id["backup"]["fields"]))
+        assert by_id["backup"]["fields"] == ["backup_repository_id"]
         assert set(
             [
                 "pgbouncer_pool_mode",
@@ -64,13 +55,7 @@ def test_pgsql_form_fieldsets(client: TestClient):
         assigned_fields = {f for fs in fieldsets for f in fs["fields"]}
         assert schema_fields.issubset(assigned_fields)
 
-        # Verify composite backup S3 location widget configuration
+        # Verify backup repository link widget configuration
         widgets = data["widgets"]
-        assert widgets["backup_destination"]["type"] == "s3-location"
-        assert widgets["backup_destination"]["scheme"] == "s3"
-        assert widgets["backup_destination"]["storage_field"] == "s3_storage_id"
-        assert widgets["backup_destination"]["merged_fields"] == ["s3_storage_id"]
-        assert widgets["backup_destination"]["fieldset"] == "backup"
-        assert widgets["s3_storage_id"]["type"] == "relationship"
-        assert widgets["s3_storage_id"]["endpoint"] == "/api/v1/s3_storages"
-        assert widgets["s3_storage_id"]["fieldset"] == "backup"
+        assert widgets["backup_repository_id"]["label"] == "Backup Repository"
+        assert widgets["backup_repository_id"]["fieldset"] == "backup"

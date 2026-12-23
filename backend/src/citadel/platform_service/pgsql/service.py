@@ -30,6 +30,7 @@ from citadel.crypto import encrypt_password, decrypt_password
 from citadel.fw.model import ts_now
 from citadel.tasks.tracker import create_task_run, sync_task_run
 
+from citadel.backup_service.pgsql.model import PgSqlBackupRepository
 from .state import PgSqlState
 
 logger = logging.getLogger(__name__)
@@ -181,8 +182,9 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
             {
                 "id": "backup",
                 "label": "Backup",
-                "description": "Scheduled Barman Cloud object store backups.",
+                "description": "Link this cluster to a PostgreSQL Backup Repository for Barman ObjectStore WAL archiving and backups.",
                 "order": 3,
+                "fields": ["backup_repository_id"],
             },
             {
                 "id": "networking",
@@ -275,37 +277,12 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
                 "fieldset": "resources",
             },
             "storage_size": {"order": 15, "fieldset": "storage"},
-            "enable_backup": {"order": 16, "type": "boolean", "fieldset": "backup"},
-            "backup_schedule": {
-                "order": 17,
-                "label": "Backup Schedule (Cron)",
-                "fieldset": "backup",
-            },
-            "backup_destination": {
-                "order": 18,
-                "label": "Backup S3 Location",
-                "type": "s3-location",
-                "scheme": "s3",
-                "path_label": "Backup Path",
-                "path_placeholder": "e.g. pgsql/backups",
+            "backup_repository_id": {
+                "order": 16,
+                "label": "Backup Repository",
                 "fieldset": "backup",
                 "column_span": 2,
-                "storage_field": "s3_storage_id",
-                "merged_fields": ["s3_storage_id"],
             },
-            "backup_retention_policy": {"order": 19, "fieldset": "backup"},
-            "backup_encryption": {
-                "order": 19.5,
-                "label": "Backup Encryption",
-                "type": "select",
-                "options": [
-                    {"label": "None (Disabled)", "value": ""},
-                    {"label": "AES256 (SSE-S3)", "value": "AES256"},
-                    {"label": "AWS KMS (SSE-KMS)", "value": "aws:kms"},
-                ],
-                "fieldset": "backup",
-            },
-            "s3_storage_id": {"order": 20, "fieldset": "backup"},
             "pgbouncer_pool_mode": {
                 "order": 25,
                 "label": "PgBouncer Pool Mode",
@@ -383,12 +360,12 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
         if replication_mode not in ("object_store", "hybrid"):
             return
         source_model = await self.session.get(PgSqlPlatform, replica_source_id)
-        if source_model is not None and not source_model.backup_destination:
+        if source_model is not None and not source_model.backup_repository_id:
             raise FieldValidationError(
                 field_location=["replication_mode"],
                 message=(
-                    f"Source cluster '{source_model.name}' does not have an S3 backup "
-                    f"destination configured for {replication_mode} replication."
+                    f"Source cluster '{source_model.name}' does not have a Backup Repository "
+                    f"linked for {replication_mode} replication."
                 ),
             )
 
@@ -460,23 +437,34 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
         vars["pgbouncer_image"] = f"{pgbouncer_img}:{pgbouncer_tag}"
 
 
-        if model.backup_destination:
-            stripped = model.backup_destination.removeprefix("s3://")
-            bucket, _, path = stripped.partition("/")
-            vars["backup_bucket"] = bucket
-            vars["backup_path"] = f"/{path}" if path else "/"
-
-        if model.s3_storage_id:
-            s3_svc = S3StorageService(self.request, self.session)
-            s3_storage = await s3_svc.get(model.s3_storage_id)
-            vars["s3_region"] = s3_storage.region
-            vars["s3_access_key"] = s3_storage.access_key
-            vars["s3_endpoint_url"] = s3_storage.endpoint_url
-            if s3_storage.secret_key:
-                try:
-                    vars["s3_secret_key"] = decrypt_password(s3_storage.secret_key)
-                except Exception:
-                    vars["s3_secret_key"] = s3_storage.secret_key
+        vars["backup_destination"] = None
+        vars["backup_retention_policy"] = "30d"
+        vars["backup_encryption"] = ""
+        if model.backup_repository_id:
+            repo = await self.session.get(
+                PgSqlBackupRepository, model.backup_repository_id
+            )
+            if repo:
+                vars["backup_destination"] = repo.backup_destination
+                vars["backup_retention_policy"] = repo.retention_policy
+                vars["backup_encryption"] = repo.encryption
+                stripped = repo.backup_destination.removeprefix("s3://")
+                bucket, _, path = stripped.partition("/")
+                vars["backup_bucket"] = bucket
+                vars["backup_path"] = f"/{path}" if path else "/"
+                if repo.s3_storage_id:
+                    s3_svc = S3StorageService(self.request, self.session)
+                    s3_storage = await s3_svc.get(repo.s3_storage_id)
+                    vars["s3_region"] = s3_storage.region
+                    vars["s3_access_key"] = s3_storage.access_key
+                    vars["s3_endpoint_url"] = s3_storage.endpoint_url
+                    if s3_storage.secret_key:
+                        try:
+                            vars["s3_secret_key"] = decrypt_password(
+                                s3_storage.secret_key
+                            )
+                        except Exception:
+                            vars["s3_secret_key"] = s3_storage.secret_key
 
         if model.restore_s3_storage_id:
             s3_svc = S3StorageService(self.request, self.session)
@@ -525,14 +513,21 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
             vars["replica_source_port"] = model.replica_source_port or 5432
 
             if model.replication_mode in ("object_store", "hybrid"):
-                if not source_model.backup_destination:
-                    raise ValueError(
-                        f"Source primary '{source_model.name}' must have a backup destination configured for {model.replication_mode} replication."
+                source_repo = (
+                    await self.session.get(
+                        PgSqlBackupRepository, source_model.backup_repository_id
                     )
-                vars["replica_backup_destination"] = source_model.backup_destination
-                if source_model.s3_storage_id:
+                    if source_model.backup_repository_id
+                    else None
+                )
+                if not source_repo or not source_repo.backup_destination:
+                    raise ValueError(
+                        f"Source primary '{source_model.name}' must have a Backup Repository linked for {model.replication_mode} replication."
+                    )
+                vars["replica_backup_destination"] = source_repo.backup_destination
+                if source_repo.s3_storage_id:
                     s3_svc = S3StorageService(self.request, self.session)
-                    rep_s3 = await s3_svc.get(source_model.s3_storage_id)
+                    rep_s3 = await s3_svc.get(source_repo.s3_storage_id)
                     vars["replica_s3_region"] = rep_s3.region
                     vars["replica_s3_access_key"] = rep_s3.access_key
                     vars["replica_s3_endpoint_url"] = rep_s3.endpoint_url
@@ -1188,9 +1183,9 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
             raise ValueError(
                 "Cannot create a DR replica from another DR replica; select a primary cluster."
             )
-        if replication_mode in ("object_store", "hybrid") and not source_model.backup_destination:
+        if replication_mode in ("object_store", "hybrid") and not source_model.backup_repository_id:
             raise ValueError(
-                f"Source cluster '{source_model.name}' does not have an S3 backup destination configured for {replication_mode} replication."
+                f"Source cluster '{source_model.name}' does not have a Backup Repository linked for {replication_mode} replication."
             )
 
         clean_target_name = target_name.strip()
@@ -1220,7 +1215,6 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
             enable_loadbalancer=source_model.enable_loadbalancer,
             cluster_role=source_model.cluster_role,
             deployment_method=source_model.deployment_method,
-            enable_backup=False,
             is_replica=True,
             replica_source_id=source_model.id,
             replication_mode=replication_mode,

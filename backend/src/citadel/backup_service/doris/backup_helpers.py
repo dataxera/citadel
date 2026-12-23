@@ -424,6 +424,42 @@ def list_s3_manifests(
     return manifests
 
 
+def list_all_repo_s3_manifests(
+    s3_client: Any,
+    bucket: str,
+    base_prefix: str,
+) -> list[dict[str, Any]]:
+    """List and parse all Citadel Doris backup manifests across all clusters in a repository."""
+    clean_base = (base_prefix or "").strip("/")
+    prefix = (
+        f"{clean_base}/_citadel_doris_backups/"
+        if clean_base
+        else "_citadel_doris_backups/"
+    )
+    paginator = s3_client.get_paginator("list_objects_v2")
+    manifests: list[dict[str, Any]] = []
+    for page in paginator.paginate(Bucket=bucket, Prefix=prefix):
+        for obj in page.get("Contents", []) or []:
+            key = obj.get("Key", "")
+            if not key.endswith(".json"):
+                continue
+            try:
+                resp = s3_client.get_object(Bucket=bucket, Key=key)
+                body = resp["Body"].read().decode("utf-8")
+                data = json.loads(body)
+                if isinstance(data, dict):
+                    data.setdefault("manifest_key", key)
+                    if not data.get("cluster_name"):
+                        rel = key.removeprefix(prefix)
+                        if "/" in rel:
+                            data["cluster_name"] = rel.split("/", 1)[0]
+                    manifests.append(data)
+            except Exception as exc:
+                logger.warning("Failed to read Doris backup manifest '%s': %s", key, exc)
+    manifests.sort(key=lambda item: str(item.get("created_at") or ""), reverse=True)
+    return manifests
+
+
 def get_s3_manifest(
     s3_client: Any,
     bucket: str,

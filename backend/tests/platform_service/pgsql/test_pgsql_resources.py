@@ -102,8 +102,6 @@ async def test_pgsql_template_rendering(mock_service_dependencies):
         mem_request=2.0,
         mem_limit=4.0,
         storage_size="10Gi",
-        enable_backup=True,
-        backup_schedule="0 1 * * *",
     )
 
     # Mock _resolve_namespace
@@ -117,7 +115,6 @@ async def test_pgsql_template_rendering(mock_service_dependencies):
     assert vars["mem_request"] == 2.0
     assert vars["mem_limit"] == 4.0
     assert vars["namespace"] == "test-ns"
-    assert vars["backup_schedule"] == "0 1 * * *"
 
     # Basic check against the template file content to ensure placeholders exist
     import os
@@ -130,7 +127,7 @@ async def test_pgsql_template_rendering(mock_service_dependencies):
     assert "repoURL: {{ chart_repo }}" in content
     assert "chart: {{ chart_name }}" in content
     assert "namespace: {{ namespace }}" in content
-    assert 'schedule: "{{ backup_schedule }}"' in content
+    assert "scheduledBackups:" not in content
     assert "poolers:" in content
     assert "type: rw" in content
     assert "shared_buffers:" in content

@@ -31,13 +31,10 @@ class PgSqlPlatform(PlatformBase, PlatformPlacementMixin, table=True):
     pg_maintenance_work_mem: str = Field(default="128MB")
     pg_max_connections: int = Field(default=100)
 
-    # Backup configuration (using Barman Cloud Object Store)
-    enable_backup: bool = Field(default=False)
-    backup_schedule: str = Field(default="0 0 * * *")
-    backup_destination: str | None = Field(default=None)
-    backup_retention_policy: str = Field(default="30d")
-    backup_encryption: str = Field(default="")
-    s3_storage_id: int | None = Field(default=None, foreign_key="dxc_s3_storage.id")
+    # Backup repository linkage (CNPG Barman Cloud Object Store & WAL archiving)
+    backup_repository_id: Optional[int] = Field(
+        default=None, foreign_key="dxc_pgsql_backup_repo.id"
+    )
 
     # PgBouncer configuration (always enabled)
     pgbouncer_pool_mode: str = Field(default="transaction")
@@ -65,17 +62,6 @@ class PgSqlPlatform(PlatformBase, PlatformPlacementMixin, table=True):
     replica_source_port: int = Field(default=5432)
     promoted_from_id: Optional[int] = Field(default=None)
     is_stopped: bool = Field(default=False)
-
-    @field_validator("backup_encryption")
-    @classmethod
-    def validate_backup_encryption(cls, v: str) -> str:
-        """Validates that backup_encryption is one of '', 'AES256', or 'aws:kms'."""
-        allowed = {"", "AES256", "aws:kms"}
-        if v not in allowed:
-            raise ValueError(
-                "backup_encryption must be one of: '' (none), AES256, aws:kms"
-            )
-        return v
 
     @field_validator("replication_mode")
     @classmethod
@@ -107,10 +93,10 @@ class PgSqlPlatform(PlatformBase, PlatformPlacementMixin, table=True):
             )
         return v
 
-    @field_validator("backup_destination", "restore_backup_destination")
+    @field_validator("restore_backup_destination")
     @classmethod
-    def validate_backup_destination(cls, v: str | None) -> str | None:
-        """Validates that backup_destination is a valid S3 URI when provided."""
+    def validate_restore_backup_destination(cls, v: str | None) -> str | None:
+        """Validates that restore_backup_destination is a valid S3 URI when provided."""
         if v:
             if not v.startswith("s3://"):
                 raise ValueError(
@@ -190,10 +176,6 @@ class PgSqlPlatform(PlatformBase, PlatformPlacementMixin, table=True):
                 )
             if self.id is not None and self.replica_source_id == self.id:
                 raise ValueError("A PostgreSQL cluster cannot replicate from itself")
-            if self.enable_backup:
-                raise ValueError(
-                    "Scheduled backups must be disabled while the cluster is a DR replica"
-                )
         return self
 
 

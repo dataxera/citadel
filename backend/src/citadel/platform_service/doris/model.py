@@ -61,89 +61,8 @@ class DorisPlatform(PlatformBase, table=True):
     admin_password: str = Field(default_factory=lambda: secrets.token_urlsafe(16))
     operator_password: str = Field(default_factory=lambda: secrets.token_urlsafe(16))
 
-    # Native SQL backup configuration (S3 repository)
-    enable_backup: bool = Field(default=False)
-    s3_storage_id: Optional[int] = Field(default=None, foreign_key="dxc_s3_storage.id")
-    backup_destination: Optional[str] = Field(default=None)
-    backup_schedule: str = Field(default="0 2 * * *")
-    backup_retention_count: int = Field(default=7)
-    backup_databases: Optional[str] = Field(default=None)
+    # Restore lineage tracking
     restored_from_id: Optional[int] = Field(default=None)
-
-    @field_validator("backup_destination", mode="before")
-    @classmethod
-    def validate_backup_destination(cls, v: Any) -> Optional[str]:
-        """Validate backup_destination is a valid S3 URI with a bucket name when provided."""
-        if v is None:
-            return None
-        stripped = str(v).strip()
-        if not stripped:
-            return None
-        if not stripped.startswith("s3://"):
-            raise ValueError(
-                "Backup destination must be a valid S3 URI (starts with s3://)"
-            )
-        bucket = stripped.removeprefix("s3://").split("/", 1)[0]
-        if not bucket:
-            raise ValueError("Backup destination must include a bucket name")
-        return stripped
-
-    @field_validator("backup_schedule", mode="before")
-    @classmethod
-    def validate_backup_schedule(cls, v: Any) -> str:
-        """Validate backup_schedule is a valid 5-field cron expression."""
-        if v is None:
-            return "0 2 * * *"
-        val = str(v).strip()
-        if not val:
-            return "0 2 * * *"
-        if len(val.split()) != 5 or not croniter.is_valid(val):
-            raise ValueError(
-                "backup_schedule must be a valid 5-field cron expression (e.g. '0 2 * * *')"
-            )
-        return val
-
-    @field_validator("backup_retention_count", mode="before")
-    @classmethod
-    def validate_backup_retention_count(cls, v: Any) -> int:
-        """Validate backup_retention_count is between 1 and 365 snapshots."""
-        if v is None:
-            return 7
-        val = int(v)
-        if val < 1 or val > 365:
-            raise ValueError("backup_retention_count must be between 1 and 365")
-        return val
-
-    @field_validator("backup_databases", mode="before")
-    @classmethod
-    def validate_backup_databases(cls, v: Any) -> Optional[str]:
-        """Validate optional comma-separated Doris database allowlist."""
-        if v is None:
-            return None
-        raw = str(v).strip()
-        if not raw:
-            return None
-        deduped: list[str] = []
-        seen: set[str] = set()
-        for part in raw.split(","):
-            db_name = part.strip()
-            if not db_name:
-                raise ValueError(
-                    "backup_databases must not contain empty entries between commas"
-                )
-            if not DORIS_DB_IDENTIFIER_RE.match(db_name):
-                raise ValueError(
-                    f"Invalid Doris database name '{db_name}': must match ^[a-zA-Z_][a-zA-Z0-9_]{{0,63}}$"
-                )
-            lowered = db_name.lower()
-            if lowered in DORIS_SYSTEM_DATABASES:
-                raise ValueError(
-                    f"System database '{db_name}' cannot be included in backup_databases"
-                )
-            if lowered not in seen:
-                seen.add(lowered)
-                deduped.append(db_name)
-        return ",".join(deduped) if deduped else None
 
     @field_validator("fe_cluster_role", "be_cluster_role", mode="before")
     @classmethod
@@ -235,15 +154,6 @@ class DorisPlatform(PlatformBase, table=True):
             raise ValueError("be_mem_limit_pct must be between 50 and 90")
         if self.be_max_compaction_threads < 1:
             raise ValueError("be_max_compaction_threads must be at least 1")
-        if self.enable_backup:
-            if self.s3_storage_id is None:
-                raise ValueError(
-                    "s3_storage_id is required when enable_backup is enabled"
-                )
-            if not self.backup_destination or not self.backup_destination.strip():
-                raise ValueError(
-                    "backup_destination is required when enable_backup is enabled"
-                )
         return self
 
 

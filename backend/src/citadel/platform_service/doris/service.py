@@ -23,7 +23,7 @@ from citadel.platform_service.overview import ServiceOverviewSpec
 from citadel.service.project.model import Project
 from citadel.service.s3_storage import S3StorageService
 from citadel.tasks.tracker import create_task_run, sync_task_run
-from .backup_helpers import (
+from citadel.backup_service.doris.backup_helpers import (
     SYSTEM_DATABASES,
     build_create_repository_sql,
     build_doris_backup_script,
@@ -180,9 +180,14 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
         return "/platform/doris"
 
     @classmethod
+    def cert_common_name_suffix(cls) -> str:
+        """Return the '-fe-service' suffix appended to Doris name in its TLS Certificate commonName."""
+        return "-fe-service"
+
+    @classmethod
     def fe_service_name(cls, model: DorisPlatform) -> str:
         """Return the Kubernetes Service name for coupled Doris FE."""
-        return f"{model.name}-fe-service"
+        return f"{model.name}{cls.cert_common_name_suffix()}"
 
     @classmethod
     def internal_fields(cls) -> list[str]:
@@ -249,20 +254,6 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
                     "be_mem_limit_pct",
                     "be_max_compaction_threads",
                     "be_storage_size",
-                ],
-            },
-            {
-                "id": "backup",
-                "label": "Backups",
-                "description": "Scheduled native SQL BACKUP SNAPSHOT to S3 with retention and optional database allowlist.",
-                "order": 3,
-                "fields": [
-                    "enable_backup",
-                    "backup_destination",
-                    "s3_storage_id",
-                    "backup_schedule",
-                    "backup_retention_count",
-                    "backup_databases",
                 ],
             },
         ]
@@ -485,15 +476,6 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
             vars["be_mem_limit_pct"] = 80
         if vars.get("be_max_compaction_threads") is None:
             vars["be_max_compaction_threads"] = 4
-        if vars.get("enable_backup") is None:
-            vars["enable_backup"] = False
-        if vars.get("backup_schedule") is None:
-            vars["backup_schedule"] = "0 2 * * *"
-        if vars.get("backup_retention_count") is None:
-            vars["backup_retention_count"] = 7
-        if vars.get("backup_databases") is None:
-            vars["backup_databases"] = ""
-
         vars["fe_jvm_xms_mb"] = int(round((vars.get("fe_jvm_xms_gb") or 3.0) * 1024))
         vars["fe_jvm_xmx_mb"] = int(round((vars.get("fe_jvm_xmx_gb") or 3.0) * 1024))
         vars["fe_service_name"] = self.fe_service_name(model)
@@ -520,23 +502,6 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
         vars["namespace"] = await self._resolve_namespace(model)
         project = await self.project(model)
         vars["ingress_domain"] = project.ingress_domain
-
-        vars["backup_repo_name"] = repository_name_for(model.name)
-        backup_s3_configured = bool(model.s3_storage_id and model.backup_destination)
-        vars["backup_s3_configured"] = backup_s3_configured
-        if backup_s3_configured:
-            s3_info = await self._resolve_s3_details(
-                model.s3_storage_id, model.backup_destination
-            )
-            vars["backup_s3_bucket"] = s3_info["bucket"]
-            vars["backup_s3_prefix"] = s3_info["prefix"]
-            vars["backup_s3_endpoint"] = s3_info["endpoint"]
-            vars["backup_s3_region"] = s3_info["region"]
-            vars["backup_s3_access_key"] = s3_info["access_key"]
-            vars["backup_s3_secret_key"] = s3_info["secret_key"]
-            vars["backup_s3_verify_ssl"] = s3_info["verify_ssl"]
-            vars["backup_s3_use_path_style"] = s3_info["use_path_style"]
-            vars["backup_script_py"] = build_doris_backup_script()
 
         component_labels = [
             ("fe", {"app.doris.cluster": model.name, "app.kubernetes.io/component": "fe"}),

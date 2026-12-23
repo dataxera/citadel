@@ -7,7 +7,6 @@ import Modal from '../../components/Modal';
 import { InternalNetworkAccessBlock, ExternalNetworkAccessBlock, CredentialBlock } from '../../components/ServiceBlocks';
 import { useVisibilityPolling } from '../../hooks/useStatePolling';
 import { useProjects } from '../../hooks/useResources';
-import BackupsTab from './BackupsTab';
 import DisasterRecoveryTab from './DisasterRecoveryTab';
 
 const ServiceView = ({
@@ -538,20 +537,6 @@ const ServiceView = ({
             overviewHeaderContent={replicaOverviewBanner}
             renderConnectTab={renderConnectTab}
             extraTabs={[
-                {
-                    id: 'backups',
-                    label: 'Backups',
-                    render: ({ setActiveTab }) => (
-                        <BackupsTab
-                            darkMode={darkMode}
-                            platformId={selectedPlatformId}
-                            selectedPlatform={selectedPlatform}
-                            isActive={Boolean(platformState?.active)}
-                            pgsql={pgsql}
-                            onOpenConfigure={() => setActiveTab('configure')}
-                        />
-                    ),
-                },
                 {
                     id: 'disaster-recovery',
                     label: 'Disaster Recovery',

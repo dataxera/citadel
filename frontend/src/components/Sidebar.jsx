@@ -10,6 +10,7 @@ import {
     Wind,
     Layers,
     Activity,
+    Archive,
     BarChart3,
     ShieldCheck,
     Server,
@@ -63,6 +64,11 @@ const SUPERADMIN_ITEMS = [
 const ENVIRONMENT_ITEMS = [
     { name: 'K8s Clusters', to: '/k8s-clusters', icon: Server },
     { name: 'Projects', to: '/projects', icon: Briefcase },
+];
+
+const BACKUP_ITEMS = [
+    { name: 'PostgreSQL Backups', to: '/backup/pgsql', icon: Archive },
+    { name: 'Doris Backups', to: '/backup/doris', icon: Archive },
 ];
 
 const DATA_SOURCE_ITEMS = [
@@ -127,6 +133,7 @@ const Sidebar = ({ darkMode, isCollapsed, toggleSidebar, isMobileOpen = false, o
         { title: 'Environment', items: ENVIRONMENT_ITEMS },
         { title: 'Data Sources', items: DATA_SOURCE_ITEMS },
         { title: 'Infrastructure', items: visibleInfraItems },
+        { title: 'Backups', items: BACKUP_ITEMS },
         { title: 'Integrations', items: INTEGRATION_ITEMS },
         { title: 'Administration', items: adminAndSuperadminItems },
     ]), [adminAndSuperadminItems, visibleInfraItems]);

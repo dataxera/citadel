@@ -34,6 +34,8 @@ from .platform_service.doris import router as doris_router
 from .platform_service.doris_disaggregated import router as doris_disaggregated_router
 from .platform_service.foundationdb import router as foundationdb_router
 from .platform_service.custom_app import router as custom_app_router
+from .backup_service.pgsql.views import router as pgsql_backup_router
+from .backup_service.doris.views import router as doris_backup_router
 from .service.name_tracker import router as name_tracker_router
 from .service.dependency_tracker import router as dependency_tracker_router
 from .service.ssh_key import router as ssh_key_router
@@ -281,6 +283,8 @@ app.include_router(doris_router, prefix="/api/v1")
 app.include_router(doris_disaggregated_router, prefix="/api/v1")
 app.include_router(foundationdb_router, prefix="/api/v1")
 app.include_router(custom_app_router, prefix="/api/v1")
+app.include_router(pgsql_backup_router, prefix="/api/v1")
+app.include_router(doris_backup_router, prefix="/api/v1")
 app.include_router(s3_router, prefix="/api/v1")
 app.include_router(ldap_config_router, prefix="/api/v1")
 app.include_router(smtp_config_router, prefix="/api/v1")

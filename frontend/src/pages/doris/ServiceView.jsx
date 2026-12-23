@@ -10,9 +10,6 @@ import { useNotification } from '../../providers/NotificationProvider';
 import PlatformServiceView from '../../components/PlatformServiceView';
 import { InternalNetworkAccessBlock, ExternalNetworkAccessBlock, CredentialBlock } from '../../components/ServiceBlocks';
 import { useVisibilityPolling } from '../../hooks/useStatePolling';
-import { useProjects } from '../../hooks/useResources';
-import apiClient from '../../services/api';
-import BackupsTab from './BackupsTab';
 
 const ServiceView = ({
     darkMode,
@@ -23,7 +20,6 @@ const ServiceView = ({
     doris
 }) => {
     const navigate = useNavigate();
-    const { projects } = useProjects();
     const {
         getPlatformState,
         refreshPlatformState,
@@ -35,7 +31,6 @@ const ServiceView = ({
     } = doris;
     const [platformState, setPlatformState] = useState(null);
     const [isRefreshing, setIsRefreshing] = useState(false);
-    const [s3Storages, setS3Storages] = useState([]);
 
     const { showSuccess, showError } = useNotification();
 
@@ -48,22 +43,6 @@ const ServiceView = ({
         if (!selectedPlatformId) {
             setPlatformState(null);
         }
-    }, [selectedPlatformId]);
-
-    useEffect(() => {
-        let cancelled = false;
-        apiClient.get('/s3_storages')
-            .then((res) => {
-                if (!cancelled) {
-                    setS3Storages(res.data?.data || []);
-                }
-            })
-            .catch(() => {
-                if (!cancelled) setS3Storages([]);
-            });
-        return () => {
-            cancelled = true;
-        };
     }, [selectedPlatformId]);
 
     const restoreStatus = platformState?.extra_data?.restore_state?.status;
@@ -272,26 +251,7 @@ const ServiceView = ({
         </button>
     ) : null;
 
-    const extraTabs = [
-        {
-            id: 'backups',
-            label: 'Backups',
-            render: ({ setActiveTab }) => (
-                <BackupsTab
-                    darkMode={darkMode}
-                    platformId={selectedPlatformId}
-                    selectedPlatform={selectedPlatform}
-                    platformState={platformState}
-                    isActive={Boolean(platformState?.active)}
-                    doris={doris}
-                    projects={projects}
-                    s3Storages={s3Storages}
-                    onOpenConfigure={() => setActiveTab('configure')}
-                    onRefreshState={handleRefresh}
-                />
-            ),
-        },
-    ];
+    const extraTabs = [];
 
     return (
         <PlatformServiceView

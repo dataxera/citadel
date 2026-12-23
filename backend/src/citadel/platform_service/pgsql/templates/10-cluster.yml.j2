@@ -170,13 +170,6 @@ spec:
             accessKey: "{{ s3_access_key }}"
             secretKey: "{{ s3_secret_key }}"
           {% endif %}
-          {% if enable_backup and backup_schedule %}
-          scheduledBackups:
-            - name: {{ name }}-scheduled-backup
-              schedule: "{{ backup_schedule }}"
-              backupOwnerReference: self
-              method: barmanObjectStore
-          {% endif %}
         {% endif %}
   destination:
     server: 'https://kubernetes.default.svc'

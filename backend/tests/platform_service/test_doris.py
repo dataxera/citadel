@@ -203,13 +203,13 @@ def test_doris_replica_count_validation():
 
 
 def test_doris_router_excludes_disaggregated_routes():
-    """Verify coupled Doris router exposes native backup/restore routes and excludes disaggregated routes."""
+    """Verify coupled Doris router excludes inline backup/restore and disaggregated routes."""
     route_paths = {route.path for route in doris_router.routes}
-    assert "/platform/doris/{id}/_backups" in route_paths
-    assert "/platform/doris/{id}/_backups/{backup_id}" in route_paths
+    assert "/platform/doris/{id}/_backups" not in route_paths
+    assert "/platform/doris/{id}/_backups/{backup_id}" not in route_paths
     assert "/platform/doris/{id}/_databases" in route_paths
-    assert "/platform/doris/{id}/_restore" in route_paths
-    assert "/platform/doris/{id}/_restore-resume" in route_paths
+    assert "/platform/doris/{id}/_restore" not in route_paths
+    assert "/platform/doris/{id}/_restore-resume" not in route_paths
     assert "/platform/doris/{id}/_switch-fdb" not in route_paths
     assert "/platform/doris/{id}/_dr-resume" not in route_paths
 

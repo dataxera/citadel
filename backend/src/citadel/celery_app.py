@@ -19,6 +19,7 @@ app = Celery(
         "citadel.tasks.pgsql_dr_tasks",
         "citadel.tasks.foundationdb_dr_tasks",
         "citadel.tasks.doris_backup_tasks",
+        "citadel.tasks.backup_tasks",
     ],
 )
 
@@ -56,6 +57,11 @@ def build_beat_schedule(app_settings) -> dict:
         "recover-stuck-doris-restore-tasks": {
             "task": "citadel.tasks.doris_backup_tasks.recover_stuck_doris_restore_tasks",
             "schedule": 60.0,
+        },
+        "sync-all-backup-repositories": {
+            "task": "citadel.tasks.backup_tasks.sync_all_backup_repositories_task",
+            "schedule": 300.0,
+            "options": {"expires": 240, "retry": False},
         },
         "check-for-citadel-updates": {
             "task": "citadel.tasks.system_update.check_for_updates_task",

@@ -17,7 +17,7 @@ from starlette.requests import Request
 
 from citadel.celery_app import app
 from citadel.fw.model import get_engine, ts_now
-from citadel.platform_service.doris.backup_helpers import (
+from citadel.backup_service.doris.backup_helpers import (
     build_drop_repository_sql,
     build_restore_snapshot_sql,
     exec_doris_sql_in_fe_pod,
