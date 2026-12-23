@@ -92,8 +92,28 @@ const TargetScopePicker = ({
         }
     };
 
+    const isDbSelected = (db) =>
+        entries.some((e) => e.database === db && !e.table);
+
     const isEntrySelected = (db, table) =>
         entries.some((e) => e.database === db && e.table === table);
+
+    const toggleDb = (db) => {
+        if (isDbSelected(db)) {
+            onChange({
+                mode,
+                entries: entries.filter((e) => !(e.database === db && !e.table)),
+            });
+        } else {
+            onChange({
+                mode,
+                entries: [
+                    ...entries.filter((e) => e.database !== db),
+                    { database: db, table: null, partitions: [] },
+                ],
+            });
+        }
+    };
 
     const toggleTable = (db, table) => {
         if (isEntrySelected(db, table)) {
@@ -104,7 +124,10 @@ const TargetScopePicker = ({
         } else {
             onChange({
                 mode,
-                entries: [...entries, { database: db, table, partitions: [] }],
+                entries: [
+                    ...entries.filter((e) => !(e.database === db && !e.table)),
+                    { database: db, table, partitions: [] },
+                ],
             });
             loadPartitions(db, table);
         }
@@ -202,15 +225,30 @@ const TargetScopePicker = ({
                         <div className="max-h-48 overflow-y-auto rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 divide-y divide-slate-100 dark:divide-slate-800/70">
                             {databases.map((db) => (
                                 <div key={db}>
-                                    <button
-                                        type="button"
-                                        onClick={() => toggleExpandDb(db)}
-                                        className="w-full flex items-center gap-1.5 px-2.5 py-1.5 text-left text-[11px] font-medium hover:bg-slate-50 dark:hover:bg-slate-900"
-                                    >
-                                        {expandedDb === db ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-                                        <Database size={12} className="text-indigo-500" />
-                                        <span>{db}</span>
-                                    </button>
+                                    <div className="w-full flex items-center gap-1.5 px-2.5 py-1.5 text-left text-[11px] font-medium hover:bg-slate-50 dark:hover:bg-slate-900">
+                                        <button
+                                            type="button"
+                                            onClick={() => toggleExpandDb(db)}
+                                            className="inline-flex items-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                                            aria-label={`Expand database ${db}`}
+                                        >
+                                            {expandedDb === db ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                                        </button>
+                                        <input
+                                            type="checkbox"
+                                            checked={isDbSelected(db)}
+                                            onChange={() => toggleDb(db)}
+                                            aria-label={`Select entire database ${db}`}
+                                        />
+                                        <button
+                                            type="button"
+                                            onClick={() => toggleExpandDb(db)}
+                                            className="inline-flex items-center gap-1.5 flex-1 text-left"
+                                        >
+                                            <Database size={12} className="text-indigo-500" />
+                                            <span>{db}</span>
+                                        </button>
+                                    </div>
                                     {expandedDb === db && (
                                         <div className="pl-6 pr-2 pb-2 space-y-1">
                                             {(tablesByDb[db] || []).length === 0 ? (

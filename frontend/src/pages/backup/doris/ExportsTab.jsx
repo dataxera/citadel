@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPLv3+
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { Play, Plus, RefreshCw, RotateCcw, Terminal, Trash2 } from 'lucide-react';
+import { CalendarClock, Download, Play, Plus, RefreshCw, RotateCcw, Terminal, Trash2 } from 'lucide-react';
 import api from '../../../services/api';
 import DataTable from '../../../components/DataTable';
 import Modal from '../../../components/Modal';
@@ -190,6 +190,8 @@ const ExportsTab = ({ repoId, dorisClusters, darkMode = true }) => {
             <DataTable
                 id="doris-exports-table"
                 title="Parquet Exports"
+                icon={<Download size={16} />}
+                iconClassName="bg-indigo-500/10 text-indigo-600 dark:text-indigo-400"
                 showCount
                 paginated
                 rows={records}
@@ -233,6 +235,8 @@ const ExportsTab = ({ repoId, dorisClusters, darkMode = true }) => {
                 <DataTable
                     id="doris-export-schedules-table"
                     title="Export Schedules"
+                    icon={<CalendarClock size={16} />}
+                    iconClassName="bg-indigo-500/10 text-indigo-600 dark:text-indigo-400"
                     showCount
                     paginated
                     rows={schedules}

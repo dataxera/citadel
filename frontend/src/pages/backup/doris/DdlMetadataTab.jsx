@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPLv3+
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { AlertTriangle, FileCode, Play, Plus, RefreshCw, RotateCcw, Terminal, Trash2 } from 'lucide-react';
+import { AlertTriangle, CalendarClock, FileCode, Play, Plus, RefreshCw, RotateCcw, Terminal, Trash2 } from 'lucide-react';
 import api from '../../../services/api';
 import DataTable from '../../../components/DataTable';
 import Modal from '../../../components/Modal';
@@ -233,6 +233,8 @@ const DdlMetadataTab = ({ repoId, dorisClusters, darkMode = true }) => {
             <DataTable
                 id="doris-ddl-backups-table"
                 title="DDL & Metadata Backups"
+                icon={<FileCode size={16} />}
+                iconClassName="bg-indigo-500/10 text-indigo-600 dark:text-indigo-400"
                 showCount
                 paginated
                 rows={records}
@@ -281,6 +283,8 @@ const DdlMetadataTab = ({ repoId, dorisClusters, darkMode = true }) => {
                 <DataTable
                     id="doris-ddl-schedules-table"
                     title="DDL Schedules"
+                    icon={<CalendarClock size={16} />}
+                    iconClassName="bg-indigo-500/10 text-indigo-600 dark:text-indigo-400"
                     showCount
                     paginated
                     rows={schedules}

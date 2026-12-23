@@ -543,16 +543,6 @@ const DorisBackupRepositoryView = ({ repoId, darkMode = true }) => {
                             className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2"
                         />
                     </div>
-                    <div>
-                        <label className="block font-medium mb-1">Databases (optional comma-separated)</label>
-                        <input
-                            type="text"
-                            value={triggerForm.databases}
-                            onChange={(e) => setTriggerForm((f) => ({ ...f, databases: e.target.value }))}
-                            placeholder="db1, db2"
-                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2"
-                        />
-                    </div>
                     <TargetScopePicker
                         repoId={repoId}
                         platformId={triggerForm.platform_id}
@@ -599,25 +589,15 @@ const DorisBackupRepositoryView = ({ repoId, darkMode = true }) => {
                             ))}
                         </select>
                     </div>
-                    <div>
-                        <label className="block font-medium mb-1">Cron Expression</label>
-                        <input
-                            required
-                            type="text"
-                            value={scheduleForm.schedule}
-                            onChange={(e) => setScheduleForm((f) => ({ ...f, schedule: e.target.value }))}
-                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 font-mono"
-                        />
-                    </div>
                     <div className="grid grid-cols-2 gap-3">
                         <div>
-                            <label className="block font-medium mb-1">Databases (optional)</label>
+                            <label className="block font-medium mb-1">Cron Expression</label>
                             <input
+                                required
                                 type="text"
-                                value={scheduleForm.databases}
-                                onChange={(e) => setScheduleForm((f) => ({ ...f, databases: e.target.value }))}
-                                placeholder="db1, db2"
-                                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2"
+                                value={scheduleForm.schedule}
+                                onChange={(e) => setScheduleForm((f) => ({ ...f, schedule: e.target.value }))}
+                                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 font-mono"
                             />
                         </div>
                         <div>
