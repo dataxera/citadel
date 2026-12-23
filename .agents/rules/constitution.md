@@ -126,14 +126,37 @@ the tests first before implementing the fixes.
   - Automatic rendering from backend JSON schema.
   - Field ordering and column spanning.
   - Label overrides from backend metadata.
-- **Custom Forms**: Implement a **Custom Form** (e.g., using `LargeDialog`) if a form requires:
+- **Custom Forms**: Implement a **Custom Form** (e.g., using `LargeDialog` / `Modal`) if a form requires:
   - Conditional field display (logic-based visibility).
   - Complex validation beyond basic types.
   - Multi-step logic or non-standard submission formats.
   - Specialized widgets not supported by `DynamicForm`.
 - **Naming**: Custom view paths in frontend providers must match the `_` prefix used in the backend.
-- **Identifier**: Key elements such as buttons, meaningful div, cards should have semantic identifier or class name applied to it.
-- **S3 Path Selection (`S3LocationWidget`)**: Whenever any frontend form, settings tab, or wizard step (whether via `DynamicForm` with `type: "s3-location"` or a custom form) needs S3 storage + bucket/path selection, MUST use `S3LocationWidget` (`frontend/src/components/form_widgets/S3LocationWidget.jsx`).
+- **Identifier**: Key elements such as buttons, meaningful div, cards, and tables should have a semantic identifier (`id`) or class name applied to it.
+
+### Mandatory Reusable UI Widgets
+Always reuse Citadel's shared components and `form_widgets/` instead of hand-rolling raw HTML elements or duplicate UI patterns:
+- **Tables (`DataTable`)**: Whenever creating or refactoring any tabular display in the frontend, **MUST use `DataTable`** (`frontend/src/components/DataTable.jsx`) instead of raw `<table>`, `<thead>`, `<tbody>`, or custom pagination bars.
+  - Place headings and descriptions inside `title`, `subtitle`, `icon`, and `showCount` props rather than separate headings above the table.
+  - Always pass a semantic `id` prop (pagination control IDs are derived automatically).
+  - Use a stable `rowKey`, align action columns with `align: 'right'`, and enable `paginated` for unbounded or potentially long lists.
+  - See [dxc-datatable](file:///home/izhar/Projects/mindweaver/.agents/skills/dxc-datatable/SKILL.md) for full props and examples.
+- **S3 Path Selection (`S3LocationWidget`)**: Whenever any frontend form, settings tab, or wizard step (whether via `DynamicForm` with `type: "s3-location"` or a custom form) needs S3 storage + bucket/path selection, **MUST use `S3LocationWidget`** (`frontend/src/components/form_widgets/S3LocationWidget.jsx`). Never use plain text inputs or separate `s3_bucket`/`s3_prefix` fields.
+- **Resource Cards (`ResourceCard`)**: Use `ResourceCard` (`frontend/src/components/ResourceCard.jsx`) for card-based resource displays (enforced by `.agents/rules/frontend.md`).
+- **Form Widgets (`frontend/src/components/form_widgets/`)**: Reuse existing form widgets rather than building ad-hoc inputs — e.g., `KeyValueWidget`, `SecretKeyValueWidget`, `PortMappingsWidget`, `AuthRoleMappingWidget`, `DataPlatformServicesWidget`, `RelationshipWidget`, `PasswordWidget`, `RangeWidget`, `SelectWidget`, `BooleanWidget`, `InputWidget`, `TextAreaWidget`.
+- **Shared Operational & Layout Components**: Prefer existing components for standard UI chrome — `PageLayout`, `PanelCard`, `StatusBadge`, `PodsTable`, `StoragePvcsTable`, `SyncProgressAccordion`, `MultiStepTaskWidget`, `WizardStepper`, `ResourceCreatePage`, `PlatformResourcePage`, `PlatformServiceView`, `ConfigServiceView`, `GenericListingView`, and `service_tabs/` (`ServiceOverviewTab`, `ConfigurationTab`, `ConnectionTab`, `AdministrativeTab`, `VersionHistoryTab`, `ServiceDetailHeader`, `ServiceViewTabs`).
+
+### Mandatory Styling, Typography & Sizing Standards
+Always use Citadel's canonical design tokens in `frontend/src/index.css` and `frontend/src/components/form_widgets/widgetStyles.js` (full tables in [dxc-frontend](file:///home/izhar/Projects/mindweaver/.agents/skills/dxc-frontend/SKILL.md)):
+- **Font Sizes (Minimum `12px`)**: Never use `text-[9px]`, `text-[10px]`, or `text-[11px]` in new/updated UI. Use `text-xs` (12px) for badges/pills/helper text/table headers & cells, `text-sm` (14px) for body/inputs/labels/buttons/nav/tabs, `text-base`–`text-lg` (16–18px) for section/card headings, and `text-lg sm:text-xl` (18–20px) for page and modal titles.
+- **Tables (`DataTable`)**: Title `text-sm font-bold`, subtitle `text-xs`, `.dxc-table-th` headers (`text-xs font-bold uppercase tracking-wider px-4 py-3`), body cells `text-xs px-4 py-3` (`font-mono` for IDs/LSNs), row actions `text-xs` with `size={12}` icons and `align: 'right'`, pagination/empty state `text-xs`.
+- **Sidebar (`Sidebar`)**: Brand `text-xl font-bold`, `.dxc-sidebar-section` (`text-xs font-bold uppercase tracking-[0.14em]`), `.dxc-nav-item` (`min-h-[38px] px-3 py-1.5 rounded-lg text-sm font-medium`, active `font-semibold`, icon `size={18}`).
+- **Tabs (`ServiceViewTabs` & Segmented)**: Page/service tabs use `min-h-[40px] px-3.5 py-2 text-sm font-semibold border-b-2`; card-header segmented tabs (`DataTable` `headerTabs`) use `min-h-[30px] px-2.5 py-1 text-xs font-semibold rounded-md`.
+- **Pills & Badges**: Status badges use `StatusBadge` / `.dxc-badge*` (`px-2 py-0.5 rounded-md text-xs font-semibold`); metadata pills (`dxc-project-pill`, `dxc-k8s-pill`) use `px-2.5 py-0.5 rounded-full text-xs font-semibold gap-1.5` with `size={12}` icons.
+- **Dialogs & Modals (`Modal`, `ResourceConfirmModal`)**: `.dxc-modal` (`rounded-[24px]`), header `px-4 py-3 sm:px-6 sm:py-4` with `text-lg sm:text-xl font-bold` title, body `p-4 sm:p-6 text-sm`, action bar buttons sharing `min-h-[38px]`.
+- **Forms (`DynamicForm` & Custom)**: `.dxc-label` (`text-sm font-semibold`), `.dxc-input` / `InputWidget` / `getSelectStyles()` aligned at `42px` height (`rounded-xl text-sm`), helper/error text `text-xs`, `.dxc-search-box` (`px-4 py-2 rounded-xl`).
+- **Buttons**: Reuse `.dxc-btn-primary`, `.dxc-btn-secondary`, `.dxc-btn-danger` (`min-h-[38px] px-4 py-2 rounded-xl text-sm font-semibold`), `.dxc-btn-icon` (`min-w-[38px] min-h-[38px] rounded-xl`), or `.dxc-btn-icon-sm` (`min-w-[36px] min-h-[36px] rounded-lg`). Never mix button heights within the same toolbar.
+- **Containers & Icons**: `.dxc-card` / `.dxc-panel` (`rounded-2xl p-4 sm:p-5`), `.dxc-list-item` (`rounded-xl px-5 py-4`). `lucide-react` icons: `size={12}` in badges/pills/compact row actions, `size={14}`–`16` in compact icon buttons, `size={16}` in standard buttons/labels, `size={16}`–`18` in headers/search/sidebar nav/standard icon buttons.
 
 
 ### Backend Synchronization
@@ -161,7 +184,7 @@ the tests first before implementing the fixes.
 
 ## 8. AI Agent Instructions
 
-- **Consult the Rules**: Always check `.agent/rules/` before proposing changes.
+- **Consult the Rules & Skills**: Always check `.agents/rules/` before proposing changes, and read the relevant `.agents/skills/<skill>/SKILL.md` listed in Section 10 before working in that domain.
 - **Be Concise**: When updating code, make targeted edits rather than replacing entire files.
 - **Verify**: Never assume code works; run tests and provide proof of verification in walkthroughs.
 - **Frontend Linting**: Always run `npm run lint` to lint the frontend code if there were changes made in frontend.
@@ -176,54 +199,112 @@ the tests first before implementing the fixes.
 ## 9. Repository Structure
 
 ### Root Directory
-- `pyproject.toml`: `uv` workspace root (`backend`, `releaser`).
-- `VERSION.txt`, `CHANGELOG.md`: Application version and release changelog.
+- `pyproject.toml`, `uv.lock`: `uv` workspace root (`backend`, `releaser`) and locked dependencies.
+- `VERSION.txt`, `CHANGELOG.md`, `LICENSE.txt`: Application version, release changelog, and license.
 - `Dockerfile`, `docker-compose.yml`, `docker-compose.e2e.yml`: Container build and local/E2E orchestration definitions.
 - `setup-dev.py`, `start-dev.py`, `start.sh`, `stop.sh`: Local development environment setup and start/stop scripts.
 - `run-all-tests.sh`, `run-e2e-tests.sh`: Docker-based full test suite and E2E test runners.
 - `mkdocs.yml`, `.readthedocs.yaml`: MkDocs documentation site configuration.
 - `HACKING.md`, `README.md`, `TODO.md`: Contributor guide, project overview, and task notes.
+- `values.yml`, `values-hms.yml`, `ippool.yml`: Local/example Helm values and IP pool manifests.
 
 ### `.agents/` (Agent Rules, Skills & Memory)
-- `.agents/rules/`: Always-loaded project rules (`constitution.md`, `frontend.md`, `spdx.md`).
-- `.agents/skills/`: Domain-specific `dxc-*` skills (`SKILL.md`) for backend, frontend, packaging, testing, and releases.
+- `.agents/rules/`: Always-loaded and glob-triggered project rules (`constitution.md`, `frontend.md`, `spdx.md`).
+- `.agents/skills/`: Domain-specific `dxc-*` skills (`SKILL.md`) mapped in Section 10.
 - `.agents/custom/MEMORY.md`: Lessons learned registry from user corrections.
 
 ### `backend/` (FastAPI + SQLModel + Celery Backend)
-- `backend/pyproject.toml`, `backend/alembic.ini`: Python package config and Alembic migration settings.
-- `backend/migration/`: Alembic migration environment (`env.py`) and versioned migrations (`versions/`).
+- `backend/pyproject.toml`, `backend/alembic.ini`, `backend/repo.yml`: Python package config, Alembic migration settings, and repo config.
+- `backend/migration/`: Alembic migration environment (`env.py`, `script.py.mako`) and versioned migrations (`versions/`).
 - `backend/src/citadel/`:
   - `app.py`, `celery_app.py`, `cli.py`, `config.py`, `crypto.py`: FastAPI entrypoint, Celery app, CLI, settings, and encryption helpers.
-  - `fw/`: Core framework — base models (`model.py`), CRUD/service engine (`service.py`), actions (`action.py`), hooks (`hooks.py`), permissions (`permission.py`), schemas (`schema.py`), registry (`registry.py`), auth (`auth/`), mixins (`mixins/`), ArgoCD drift, cert-manager, and K8s metrics.
-  - `service/`: Standard metadata and control-plane services (`project`, `k8s_cluster`, `data_platform`, `stack`, `s3_storage`, `git_repo`, `container_registry`, `ssh_key`, `trusted_certs`, `ldap_config`, `smtp_config`, `user`, `project_user`, `system_license`, `system_update`, `fleet`, `dependency_tracker`, `name_tracker`).
-  - `platform_service/`: Kubernetes-deployed platform component services (`airflow`, `custom_app`, `doris`, `elasticsearch`, `hive_metastore`, `kafka`, `nifi`, `pgsql`, `ranger`, `solr`, `superset`, `trino`, `zookeeper`), plus shared `actions.py`, `overview.py`, `version.py`.
-  - `datasource_service/`: Data source connectors (`api_source`, `database_source`, `streaming_source`, `web_source`).
-  - `ext/`: Extension modules (e.g., `data_source/`).
+  - `fw/`: Core framework — base models (`model.py`), CRUD/service engine (`service.py`), actions (`action.py`), hooks (`hooks.py`), permissions (`permission.py`), schemas (`schema.py`), registry (`registry.py`), state (`state.py`), exceptions (`exc.py`), hashing (`hash.py`), utilities (`util.py`), auth (`auth/`), mixins (`mixins/`), ArgoCD drift (`argocd_drift.py`), cert-manager (`cert_manager.py`), and K8s metrics (`k8s_metrics.py`).
+  - `service/`: Standard metadata and control-plane services (`api_key`, `container_registry`, `data_platform`, `dependency_tracker`, `fleet`, `git_repo`, `k8s_cluster`, `ldap_config`, `name_tracker`, `project`, `project_user`, `s3_storage`, `smtp_config`, `ssh_key`, `stack`, `system_license`, `system_update`, `trusted_certs`, `user`), plus `base.py`.
+  - `platform_service/`: Kubernetes-deployed platform component services (`airflow`, `custom_app`, `doris`, `doris_disaggregated`, `elasticsearch`, `foundationdb`, `hive_metastore`, `kafka`, `nifi`, `pgsql`, `ranger`, `solr`, `superset`, `trino`, `zookeeper`), plus shared `base.py`, `actions.py`, `overview.py`, `version.py`.
+  - `backup_service/`: Backup and restore services (`base.py`, `doris/`, `pgsql/`).
+  - `datasource_service/`: Data source connectors (`base.py`, `api_source/`, `database_source/`, `streaming_source/`, `web_source/`).
+  - `ext/`: Extension modules (`data_source/`).
+  - `mcp/`: Model Context Protocol (MCP) server integration (`server.py`).
   - `operator/`: Kubernetes CRD definitions and operator handlers (`crd.py`, `crdgenerator.py`, `operator.py`, `handler/`).
-  - `tasks/`: Celery background tasks (`platform_status.py`, `k8s_cluster_status.py`, `project_status.py`, `project_tasks.py`, `data_platform_tasks.py`, `platform_version.py`, `poll_coordinator.py`, `resiliency.py`, `system_update.py`, `name_tracker.py`).
+  - `tasks/`: Celery background tasks (`base.py`, `tracker.py`, `resiliency.py`, `poll_coordinator.py`, `platform_status.py`, `platform_version.py`, `k8s_cluster_status.py`, `project_status.py`, `project_tasks.py`, `data_platform_tasks.py`, `backup_tasks.py`, `doris_backup_tasks.py`, `foundationdb_dr_tasks.py`, `pgsql_dr_tasks.py`, `name_tracker.py`, `system_update.py`).
   - `resources/`: Bundled static assets (`assets/`), license texts/keys (`licenses/`), stack definitions (`stacks/citadel-*.yml`), and Jinja2 K8s templates (`templates/`).
-- `backend/tests/`: `pytest` unit/integration tests mirroring `citadel/` (`fw/`, `service/`, `platform_service/`, `datasource_service/`, `operator/`, `tasks/`, `security/`).
-- `backend/e2e_k8s/`: Tier 3 real-Kubernetes E2E lifecycle tests.
+- `backend/tests/`: `pytest` unit/integration tests mirroring `citadel/` (`backup_service/`, `datasource_service/`, `fw/`, `mcp/`, `platforms/`, `platform_service/`, `resources/`, `service/`, `tasks/`, plus top-level config/CLI/worker tests).
+- `backend/e2e_k8s/`: Tier 3 real-Kubernetes E2E lifecycle tests (`test_blueprint_lifecycle.py`, `test_real_k8s_lifecycle.py`).
 
 ### `frontend/` (React + Vite Web UI)
 - `frontend/package.json`, `frontend/vite.config.js`, `frontend/eslint.config.js`, `frontend/playwright.config.js`: Node dependencies, Vite build, ESLint, and Playwright config.
 - `frontend/src/`:
-  - `main.jsx`, `index.css`: App bootstrap and global styles.
-  - `components/`: Reusable UI components (`DynamicForm`, `ResourceCard`, `ResourceCreatePage`, `WizardStepper`, `SyncProgressAccordion`, `service_tabs/`, etc.).
-  - `pages/`: Feature pages per service/platform component (`projects`, `k8s_clusters`, `data_platforms`, `pgsql`, `kafka`, `trino`, `airflow`, `superset`, `doris`, `nifi`, `hive_metastore`, `custom_app`, `system_updates`, etc.).
+  - `main.jsx`, `App.jsx`, `index.css`: App bootstrap, routes, and global styles.
+  - `components/`: Reusable UI components (`DataTable.jsx`, `DynamicForm.jsx`, `ResourceCard.jsx`, `ResourceCreatePage.jsx`, `PlatformResourcePage.jsx`, `PlatformServiceView.jsx`, `ConfigServiceView.jsx`, `GenericListingView.jsx`, `CommandPalette.jsx`, `MultiStepTaskWidget.jsx`, `SyncProgressAccordion.jsx`, `WizardStepper.jsx`, `PodsTable.jsx`, `StoragePvcsTable.jsx`, `StatusBadge.jsx`, `PanelCard.jsx`, `Modal.jsx`, `Drawer.jsx`, `ResizeVolumeModal.jsx`, `DriftDetailsModal.jsx`, `fleet/`, `form_widgets/`, `service_tabs/`).
+  - `pages/`: Feature pages per service/platform component (`airflow`, `backup`, `container_registries`, `custom_app`, `data_platforms`, `data_sources`, `doris`, `doris_disaggregated`, `foundationdb`, `getting_started`, `git_repos`, `hive_metastore`, `k8s_clusters`, `kafka`, `ldap_config`, `nifi`, `pgsql`, `projects`, `s3_storage`, `smtp_config`, `ssh_keys`, `stacks`, `superset`, `system_license`, `system_updates`, `trino`, `trusted_certs`, `users`, `user_settings`, plus `HomePage.jsx`, `LoginPage.jsx`, `CallbackPage.jsx`).
   - `hooks/`: Custom React hooks (`usePermissions.js`, `useResources.js`, `useStatePolling.js`).
   - `layouts/`: Page layouts (`MainLayout.jsx`).
   - `providers/`: React context providers (`AuthProvider.jsx`, `NotificationProvider.jsx`).
   - `services/`: API client and service helpers (`api.js`, `systemUpdate.js`).
   - `utils/`: Shared frontend utilities (`cn.js`, `deployProgress.js`, `statusStyles.js`).
   - `test/`: Frontend unit test setup (`setup.js`).
-- `frontend/e2e/`: Tier 2 Playwright end-to-end tests.
+- `frontend/e2e/`: Tier 2 Playwright end-to-end tests (`auth-and-crud.spec.js`, `blueprints-and-platforms.spec.js`, `helpers.js`).
 
 ### `charts/`, `images/`, `container/`, `releaser/`, `scripts/`, `docs/`, `ext_src/`
-- `charts/`: Helm charts (`citadel`, `citadel-project-integrations`, `custom-app`, `hive-metastore`, `kafka`, `nifi`).
-- `images/`: Custom container image builds and version markers (`airflow`, `citadel-probe` [Rust probe], `hive-metastore`, `kafka`, `nifi`, `superset`, `trino`).
-- `container/`: Runtime container configs (`nginx*.conf`, `start.sh`, `dex-config.e2e.yaml`, `seaweedfs-s3.e2e.json`).
-- `releaser/`: `dxc_releaser` Python package for building, versioning, and releasing Helm charts and container images.
+- `charts/`: Helm charts (`citadel`, `citadel-project-integrations`, `custom-app`, `doris`, `doris-disaggregated`, `fdb-operator`, `foundationdb`, `hive-metastore`, `kafka`, `nifi`, `pgsql`).
+- `images/`: Custom container image builds and version markers (`airflow`, `citadel-probe` [Rust probe], `hive-metastore`, `kafka`, `nifi`, `pgsql`, `superset`, `trino`).
+- `container/`: Runtime container configs (`nginx.conf`, `nginx.dev.conf`, `nginx.e2e.conf`, `nginx-tls.conf`, `start.sh`, `dex-config.e2e.yaml`, `seaweedfs-s3.e2e.json`).
+- `releaser/`: `dxc_releaser` Python package (`src/dxc_releaser/`, `tests/`) for building, versioning, and releasing Helm charts and container images.
 - `scripts/`: Utility scripts (`install.sh`, `cleanup-e2e-k8s.sh`, `license_tool.py`).
-- `docs/`: MkDocs documentation (`user/`, `admin/`, `installation/`, `developer/`, `architecture-decisions/`).
-- `ext_src/`: Vendored external source/binaries (e.g., `ranger-2.8.0-usersync/`).
+- `docs/`: MkDocs documentation (`user/`, `admin/`, `installation/`, `developer/`, `architecture-decisions/` [ADRs `0001`–`0019`]).
+- `ext_src/`: Vendored external source/binaries (`ranger-2.8.0-usersync/`).
+
+---
+
+## 10. Project Skills Mapping
+
+Read the corresponding `SKILL.md` under `.agents/skills/` before starting work in any of the domains below.
+
+### Backend Core, Config & Security
+| Skill | Path | When to Use |
+| :--- | :--- | :--- |
+| `dxc-backend-core` | `.agents/skills/dxc-backend-core/SKILL.md` | Creating standard CRUD models and backend services. |
+| `dxc-backend-config` | `.agents/skills/dxc-backend-config/SKILL.md` | Configuring UI widgets, field settings, and secret/encrypted fields in backend models. |
+| `dxc-backend-extensions` | `.agents/skills/dxc-backend-extensions/SKILL.md` | Extending services with custom actions (`@register_action`), views, hooks, and state. |
+| `dxc-backend-permission` | `.agents/skills/dxc-backend-permission/SKILL.md` | Defining class-based service permissions, inheritance, and endpoint protection. |
+| `dxc-backend-advanced` | `.agents/skills/dxc-backend-advanced/SKILL.md` | Multi-tenancy, advanced framework operations, background tasks, and error handling. |
+| `dxc-orm-nullable-template-vars` | `.agents/skills/dxc-orm-nullable-template-vars/SKILL.md` | Preventing `NoneType` errors when rendering Jinja2 templates or reading legacy SQLModel rows with `NULL` columns. |
+| `dxc-migration-merge` | `.agents/skills/dxc-migration-merge/SKILL.md` | Squashing new Alembic migrations in `backend/migration/versions/` into a single release migration before merging into `main`. |
+
+### Platform Services, Kubernetes & Operations
+| Skill | Path | When to Use |
+| :--- | :--- | :--- |
+| `dxc-service-creation` | `.agents/skills/dxc-service-creation/SKILL.md` | End-to-end guide for creating a new platform service from backend to frontend. |
+| `dxc-backend-platform` | `.agents/skills/dxc-backend-platform/SKILL.md` | Implementing platform services that manage external/Kubernetes resources. |
+| `dxc-dependency-tracker` | `.agents/skills/dxc-dependency-tracker/SKILL.md` | Defining and tracking upstream/downstream service dependencies in platform services and modules. |
+| `dxc-service-overview` | `.agents/skills/dxc-service-overview/SKILL.md` | Enabling/customizing the Service Overview tab (pods, `citadel-probe` port health, CPU/RAM/storage, alerts). |
+| `dxc-fleet-overview` | `.agents/skills/dxc-fleet-overview/SKILL.md` | Registering new platform services and cluster core integrations in the Fleet Overview aggregator and dashboard. |
+| `dxc-tls-prep` | `.agents/skills/dxc-tls-prep/SKILL.md` | Preparing TLS certificates, Java keystores (`.jks`), and credential stores (`.jceks`) in Kubernetes `initContainer`s. |
+
+### Background Tasks, Sync & Polling
+| Skill | Path | When to Use |
+| :--- | :--- | :--- |
+| `dxc-background-task-resiliency` | `.agents/skills/dxc-background-task-resiliency/SKILL.md` | Building crash-resilient, idempotent, and resumable Celery background tasks that survive restarts. |
+| `dxc-integration-sync-architecture` | `.agents/skills/dxc-integration-sync-architecture/SKILL.md` | Multi-step integration syncs with orchestrator/subtask fan-out, Redis locking, buffered log streaming, stuck-task recovery, and progress UI. |
+| `dxc-status-polling` | `.agents/skills/dxc-status-polling/SKILL.md` | Frontend visibility-aware polling (max once every 3s) and backend Redis-deduplicated Celery polling. |
+
+### Frontend & UI Components
+| Skill | Path | When to Use |
+| :--- | :--- | :--- |
+| `dxc-frontend` | `.agents/skills/dxc-frontend/SKILL.md` | Creating frontend components, working with `DynamicForm`, hooks, and state management. |
+| `dxc-datatable` | `.agents/skills/dxc-datatable/SKILL.md` | Mandatory guide for using `DataTable` (`frontend/src/components/DataTable.jsx`) for all frontend tables. |
+
+### Testing
+| Skill | Path | When to Use |
+| :--- | :--- | :--- |
+| `dxc-backend-testing` | `.agents/skills/dxc-backend-testing/SKILL.md` | Writing and running `pytest` unit tests for the Citadel backend. |
+| `dxc-e2e-testing` | `.agents/skills/dxc-e2e-testing/SKILL.md` | Building, running, and troubleshooting Tier 2 (Playwright/Docker Compose) and Tier 3 (real Kubernetes) E2E tests. |
+
+### Packaging, Stacks, Releases & Documentation
+| Skill | Path | When to Use |
+| :--- | :--- | :--- |
+| `dxc-packaging` | `.agents/skills/dxc-packaging/SKILL.md` | Helm chart and container image packaging rules, `VERSION.txt` versioning, and tagging strategy. |
+| `dxc-stack-release` | `.agents/skills/dxc-stack-release/SKILL.md` | Creating a new Citadel stack YAML (`citadel-*.yml`) and upgrading component chart/image versions across stacks. |
+| `dxc-stack-version-locking` | `.agents/skills/dxc-stack-version-locking/SKILL.md` | Keeping platform services, K8s integrations, stack YAMLs, and unit tests aligned when adding services/image roles or updating stacks. |
+| `dxc-docs-navigation` | `.agents/skills/dxc-docs-navigation/SKILL.md` | Adding, renaming, or removing docs and ADRs under `docs/` while keeping `mkdocs.yml` and `index.md` files in sync. |
+| `dxc-discord-announcement` | `.agents/skills/dxc-discord-announcement/SKILL.md` | Analyzing changes since the previous release, updating `CHANGELOG.md`, and drafting a Discord announcement. |
