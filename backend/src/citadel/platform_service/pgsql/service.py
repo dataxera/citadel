@@ -445,10 +445,12 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
                 PgSqlBackupRepository, model.backup_repository_id
             )
             if repo:
-                vars["backup_destination"] = repo.backup_destination
+                cluster_key = f"{model.name}-{model.uuid}"
+                scoped_dest = f"{repo.backup_destination.rstrip('/')}/{cluster_key}"
+                vars["backup_destination"] = scoped_dest
                 vars["backup_retention_policy"] = repo.retention_policy
                 vars["backup_encryption"] = repo.encryption
-                stripped = repo.backup_destination.removeprefix("s3://")
+                stripped = scoped_dest.removeprefix("s3://")
                 bucket, _, path = stripped.partition("/")
                 vars["backup_bucket"] = bucket
                 vars["backup_path"] = f"/{path}" if path else "/"
@@ -524,7 +526,10 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
                     raise ValueError(
                         f"Source primary '{source_model.name}' must have a Backup Repository linked for {model.replication_mode} replication."
                     )
-                vars["replica_backup_destination"] = source_repo.backup_destination
+                source_key = f"{source_model.name}-{source_model.uuid}"
+                vars["replica_backup_destination"] = (
+                    f"{source_repo.backup_destination.rstrip('/')}/{source_key}"
+                )
                 if source_repo.s3_storage_id:
                     s3_svc = S3StorageService(self.request, self.session)
                     rep_s3 = await s3_svc.get(source_repo.s3_storage_id)

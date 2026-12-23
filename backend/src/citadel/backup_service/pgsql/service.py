@@ -31,8 +31,13 @@ from .model import PgSqlBackupRecord, PgSqlBackupRepository, PgSqlBackupSchedule
 logger = logging.getLogger(__name__)
 
 
+def cluster_s3_key(cluster_name: str, cluster_uuid: Any) -> str:
+    """Return the unique S3 sub-path key combining cluster name and UUID."""
+    return f"{cluster_name}-{cluster_uuid}"
+
+
 def parse_cnpg_wal_s3_key(key: str, base_prefix: str = "") -> dict[str, Any] | None:
-    """Parse a CNPG Barman S3 WAL segment key into cluster, timeline, and filename metadata."""
+    """Parse a UUID-scoped CNPG Barman S3 WAL key into cluster, timeline, and filename metadata."""
     clean_base = (base_prefix or "").strip("/")
     rel = key.lstrip("/")
     if clean_base:
@@ -41,16 +46,17 @@ def parse_cnpg_wal_s3_key(key: str, base_prefix: str = "") -> dict[str, Any] | N
             return None
         rel = rel[len(prefix) :]
     parts = [p for p in rel.split("/") if p]
-    # Expected CNPG Barman layout: <cluster_name>/wals/<dir_or_timeline>/<wal_file>
-    # or <cluster_name>/wals/<wal_file>
-    if len(parts) < 3 or parts[1] != "wals":
+    # UUID-scoped layout: <name>-<uuid>/<name>/wals/<dir_or_timeline>/<wal_file>
+    if len(parts) < 4 or parts[2] != "wals":
         return None
-    cluster_name = parts[0]
+    s3_key_prefix = parts[0]
+    cluster_name = parts[1]
     wal_file = parts[-1]
-    timeline = parts[2] if len(parts) >= 4 else None
+    timeline = parts[3] if len(parts) >= 5 else None
     if timeline is None and re.match(r"^[0-9A-Fa-f]{24}", wal_file):
         timeline = wal_file[:8]
     return {
+        "cluster_s3_key": s3_key_prefix,
         "source_cluster_name": cluster_name,
         "timeline": timeline,
         "wal_file": wal_file,
@@ -531,15 +537,7 @@ class PgSqlBackupService(Service[PgSqlBackupRepository], BackupServiceBase):
         bucket, base_prefix = parse_s3_uri(repo.backup_destination)
         clean_filter = source_cluster.strip() if source_cluster and source_cluster.strip() else None
         effective_limit = max(1, min(int(limit or 500), 2000))
-        scan_prefix = (
-            f"{base_prefix}/{clean_filter}/wals/"
-            if base_prefix and clean_filter
-            else f"{base_prefix}/"
-            if base_prefix
-            else f"{clean_filter}/wals/"
-            if clean_filter
-            else ""
-        )
+        scan_prefix = f"{base_prefix}/" if base_prefix else ""
 
         s3_client = build_s3_client(s3_storage)
 
@@ -555,6 +553,7 @@ class PgSqlBackupService(Service[PgSqlBackupRepository], BackupServiceBase):
                     if not parsed:
                         continue
                     c_name = parsed["source_cluster_name"]
+                    c_key = parsed["cluster_s3_key"]
                     clusters_set.add(c_name)
                     if clean_filter and c_name != clean_filter:
                         continue
@@ -566,8 +565,10 @@ class PgSqlBackupService(Service[PgSqlBackupRepository], BackupServiceBase):
                     )
                     size = int(obj.get("Size") or 0)
                     stat = wal_stats.setdefault(
-                        c_name,
+                        c_key,
                         {
+                            "source_cluster_name": c_name,
+                            "cluster_s3_key": c_key,
                             "wal_count": 0,
                             "total_size_bytes": 0,
                             "latest_wal_at": None,
@@ -603,7 +604,7 @@ class PgSqlBackupService(Service[PgSqlBackupRepository], BackupServiceBase):
         data = await asyncio.to_thread(_scan)
         wal_stats = data.pop("wal_stats", {})
 
-        # Resolve earliest completed base backup per cluster for recovery window anchoring
+        # Resolve earliest completed base backup per cluster_s3_key (UUID-scoped)
         rec_stmt = select(PgSqlBackupRecord).where(
             PgSqlBackupRecord.repository_id == repo.id,
             PgSqlBackupRecord.status == "completed",
@@ -613,33 +614,55 @@ class PgSqlBackupService(Service[PgSqlBackupRepository], BackupServiceBase):
                 PgSqlBackupRecord.source_cluster_name == clean_filter
             )
         completed_records = (await self.session.exec(rec_stmt)).all()
-        earliest_by_cluster: dict[str, datetime] = {}
+        earliest_by_key: dict[str, tuple[str, datetime]] = {}
         for rec in completed_records:
+            meta = rec.metadata_json or {}
+            c_key = meta.get("cluster_s3_key") or rec.source_cluster_name
             anchor = rec.first_recoverability_point or rec.completed_at or rec.started_at
             if not anchor:
                 continue
             anchor_utc = anchor if anchor.tzinfo else anchor.replace(tzinfo=timezone.utc)
-            prev = earliest_by_cluster.get(rec.source_cluster_name)
-            if prev is None or anchor_utc < prev:
-                earliest_by_cluster[rec.source_cluster_name] = anchor_utc
+            prev = earliest_by_key.get(c_key)
+            if prev is None or anchor_utc < prev[1]:
+                earliest_by_key[c_key] = (rec.source_cluster_name, anchor_utc)
 
-        # Include linked clusters in dropdown even before their first WAL segment lands.
-        linked_stmt = select(PgSqlPlatform.name).where(
+        linked_stmt = select(PgSqlPlatform).where(
             PgSqlPlatform.backup_repository_id == repo.id
         )
-        linked_names = set((await self.session.exec(linked_stmt)).all())
+        linked_clusters = (await self.session.exec(linked_stmt)).all()
+        linked_names = {c.name for c in linked_clusters}
         all_clusters = sorted(
-            set(data["clusters"]) | set(earliest_by_cluster.keys()) | linked_names
+            set(data["clusters"])
+            | {name for name, _ in earliest_by_key.values()}
+            | linked_names
         )
         data["clusters"] = all_clusters
 
-        window_clusters = [clean_filter] if clean_filter else all_clusters
+        all_keys: set[str] = set(wal_stats.keys()) | set(earliest_by_key.keys())
+        for c in linked_clusters:
+            if not clean_filter or c.name == clean_filter:
+                all_keys.add(cluster_s3_key(c.name, c.uuid))
+
         recovery_windows: list[dict[str, Any]] = []
-        for c_name in window_clusters:
-            stat = wal_stats.get(c_name) or {}
-            earliest = earliest_by_cluster.get(c_name)
+        for c_key in sorted(all_keys):
+            stat = wal_stats.get(c_key) or {}
+            earliest_entry = earliest_by_key.get(c_key)
+            c_name = (
+                stat.get("source_cluster_name")
+                or (earliest_entry[0] if earliest_entry else None)
+                or next(
+                    (
+                        c.name
+                        for c in linked_clusters
+                        if cluster_s3_key(c.name, c.uuid) == c_key
+                    ),
+                    c_key,
+                )
+            )
+            earliest = earliest_entry[1] if earliest_entry else None
             recovery_windows.append(
                 {
+                    "cluster_s3_key": c_key,
                     "source_cluster_name": c_name,
                     "earliest_backup_at": earliest.isoformat() if earliest else None,
                     "latest_wal_at": stat.get("latest_wal_at"),
@@ -713,6 +736,7 @@ class PgSqlBackupService(Service[PgSqlBackupRepository], BackupServiceBase):
             trigger_type="manual",
             status="pending",
             started_at=ts_now(),
+            metadata_json={"cluster_s3_key": cluster_s3_key(cluster.name, cluster.uuid)},
         )
         self.session.add(record)
         await self.session.flush()
@@ -776,10 +800,11 @@ class PgSqlBackupService(Service[PgSqlBackupRepository], BackupServiceBase):
                 rec_stmt = select(PgSqlBackupRecord).where(
                     PgSqlBackupRecord.repository_id == repo.id,
                     PgSqlBackupRecord.backup_identifier == bkp_name,
-                    PgSqlBackupRecord.source_cluster_name == cluster.name,
+                    PgSqlBackupRecord.source_platform_id == cluster.id,
                 )
                 rec_res = await self.session.exec(rec_stmt)
                 existing = rec_res.first()
+                s3_key_val = cluster_s3_key(cluster.name, cluster.uuid)
 
                 mapped_status = _normalize_cnpg_phase(status.get("phase"))
                 started_at = _parse_iso_dt(status.get("startedAt")) or _parse_iso_dt(
@@ -809,6 +834,9 @@ class PgSqlBackupService(Service[PgSqlBackupRepository], BackupServiceBase):
                     existing.last_recoverability_point = _parse_iso_dt(
                         status.get("lastRecoverabilityPoint")
                     )
+                    meta_copy = dict(existing.metadata_json or {})
+                    meta_copy["cluster_s3_key"] = s3_key_val
+                    existing.metadata_json = meta_copy
                     self.session.add(existing)
                     updated_count += 1
                 else:
@@ -832,6 +860,7 @@ class PgSqlBackupService(Service[PgSqlBackupRepository], BackupServiceBase):
                         last_recoverability_point=_parse_iso_dt(
                             status.get("lastRecoverabilityPoint")
                         ),
+                        metadata_json={"cluster_s3_key": s3_key_val},
                     )
                     self.session.add(new_rec)
                     created_count += 1
@@ -893,6 +922,7 @@ class PgSqlBackupService(Service[PgSqlBackupRepository], BackupServiceBase):
         *,
         record_id: int | None = None,
         source_cluster_name: str | None = None,
+        cluster_s3_key_override: str | None = None,
         backup_id: str | None = None,
         target_name: str,
         target_title: str | None = None,
@@ -911,6 +941,7 @@ class PgSqlBackupService(Service[PgSqlBackupRepository], BackupServiceBase):
 
         resolved_source_cluster = source_cluster_name
         resolved_backup_id = backup_id
+        resolved_s3_key: str | None = cluster_s3_key_override
         source_model: PgSqlPlatform | None = None
 
         if record_id is not None:
@@ -919,6 +950,7 @@ class PgSqlBackupService(Service[PgSqlBackupRepository], BackupServiceBase):
                 raise FileNotFoundError(f"Backup record {record_id} not found")
             resolved_source_cluster = rec.source_cluster_name
             resolved_backup_id = resolved_backup_id or rec.cnpg_backup_id
+            resolved_s3_key = (rec.metadata_json or {}).get("cluster_s3_key")
             if rec.source_platform_id:
                 source_model = await self.session.get(
                     PgSqlPlatform, rec.source_platform_id
@@ -926,6 +958,13 @@ class PgSqlBackupService(Service[PgSqlBackupRepository], BackupServiceBase):
 
         if not resolved_source_cluster:
             raise ValueError("Source cluster name is required for restore.")
+
+        if not resolved_s3_key and source_model is not None:
+            resolved_s3_key = cluster_s3_key(source_model.name, source_model.uuid)
+        if not resolved_s3_key:
+            resolved_s3_key = resolved_source_cluster
+
+        restore_dest = f"{repo.backup_destination.rstrip('/')}/{resolved_s3_key}"
 
         new_cluster = PgSqlPlatform(
             project_id=target_project_id,
@@ -940,7 +979,7 @@ class PgSqlBackupService(Service[PgSqlBackupRepository], BackupServiceBase):
             mem_limit=source_model.mem_limit if source_model else 2.0,
             backup_repository_id=repo.id,
             restore_source_cluster=resolved_source_cluster,
-            restore_backup_destination=repo.backup_destination,
+            restore_backup_destination=restore_dest,
             restore_s3_storage_id=repo.s3_storage_id,
             restore_backup_id=resolved_backup_id,
             restore_target_time=target_time,

@@ -127,23 +127,25 @@ def test_pgsql_backup_record_defaults():
 
 
 def test_parse_cnpg_wal_s3_key():
-    """CNPG Barman S3 WAL keys parse cluster name, timeline, and WAL filename cleanly."""
+    """UUID-scoped CNPG Barman S3 WAL keys parse cluster_s3_key, name, timeline, and filename."""
     parsed = parse_cnpg_wal_s3_key(
-        "pgsql/pg-main/wals/0000000100000000/00000001000000000000000A.gz",
+        "pgsql/pg-main-11111111-2222-3333-4444-555555555555/pg-main/wals/0000000100000000/00000001000000000000000A.gz",
         "pgsql",
     )
     assert parsed == {
+        "cluster_s3_key": "pg-main-11111111-2222-3333-4444-555555555555",
         "source_cluster_name": "pg-main",
         "timeline": "0000000100000000",
         "wal_file": "00000001000000000000000A.gz",
-        "key": "pgsql/pg-main/wals/0000000100000000/00000001000000000000000A.gz",
+        "key": "pgsql/pg-main-11111111-2222-3333-4444-555555555555/pg-main/wals/0000000100000000/00000001000000000000000A.gz",
     }
     flat = parse_cnpg_wal_s3_key(
-        "pg-main/wals/00000001000000000000000B.gz",
+        "pg-main-aaaa-bbbb/pg-main/wals/00000001000000000000000B.gz",
         "",
     )
+    assert flat["cluster_s3_key"] == "pg-main-aaaa-bbbb"
     assert flat["source_cluster_name"] == "pg-main"
     assert flat["timeline"] == "00000001"
     assert flat["wal_file"] == "00000001000000000000000B.gz"
-    assert parse_cnpg_wal_s3_key("pgsql/pg-main/base/backup-1/data.tar.gz", "pgsql") is None
-    assert parse_cnpg_wal_s3_key("other/pg-main/wals/001/file.gz", "pgsql") is None
+    assert parse_cnpg_wal_s3_key("pgsql/pg-main-uuid/pg-main/base/backup-1/data.tar.gz", "pgsql") is None
+    assert parse_cnpg_wal_s3_key("other/pg-main-uuid/pg-main/wals/001/file.gz", "pgsql") is None

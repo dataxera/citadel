@@ -277,6 +277,9 @@ const PgSqlBackupRepositoryView = ({ repoId, darkMode = true }) => {
                 payload.record_id = restoreRecord.id;
             } else {
                 payload.source_cluster_name = restoreRecord.source_cluster_name;
+                if (restoreRecord.cluster_s3_key) {
+                    payload.cluster_s3_key = restoreRecord.cluster_s3_key;
+                }
             }
             const resp = await api.post(`${basePath}/_restore`, payload);
             showSuccess('Restored PostgreSQL cluster created');
@@ -562,7 +565,7 @@ const PgSqlBackupRepositoryView = ({ repoId, darkMode = true }) => {
                                                     ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
                                                     : 'bg-rose-500/15 text-rose-600 dark:text-rose-400';
                                             return (
-                                            <tr key={win.source_cluster_name} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
+                                            <tr key={win.cluster_s3_key || win.source_cluster_name} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
                                                 <td className="px-4 py-3 font-medium text-slate-900 dark:text-white">
                                                     {win.source_cluster_name}
                                                 </td>
@@ -590,6 +593,7 @@ const PgSqlBackupRepositoryView = ({ repoId, darkMode = true }) => {
                                                             setRestoreRecord({
                                                                 id: null,
                                                                 source_cluster_name: win.source_cluster_name,
+                                                                cluster_s3_key: win.cluster_s3_key,
                                                                 earliest_backup_at: win.earliest_backup_at,
                                                                 latest_wal_at: win.latest_wal_at,
                                                             });

@@ -44,6 +44,7 @@ class RestorePgSqlBackupPayload(BaseModel):
 
     record_id: Optional[int] = None
     source_cluster_name: Optional[str] = None
+    cluster_s3_key: Optional[str] = None
     backup_id: Optional[str] = None
     target_name: str
     target_title: Optional[str] = None
@@ -284,6 +285,7 @@ async def restore_pgsql_repo_backup(
             repo,
             record_id=payload.record_id,
             source_cluster_name=payload.source_cluster_name,
+            cluster_s3_key_override=payload.cluster_s3_key,
             backup_id=payload.backup_id,
             target_name=payload.target_name,
             target_title=payload.target_title,
