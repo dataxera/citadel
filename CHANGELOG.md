@@ -10,7 +10,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.4.1-alpha] - Unreleased
+## [0.5.0] - 2026-12-23
 
 ### Breaking Changes
 - **Cluster-Level FoundationDB Operator**: FoundationDB Operator (`fdb-operator`) is now deployed once per Kubernetes cluster as a Core Integration (watching all namespaces in Global Mode) instead of per-instance via `doris-foundationdb`. Clusters with existing `doris-foundationdb` deployments must decommission or migrate those deployments and clean up any orphaned CRDs from the older install before syncing the new cluster-level `fdb_operator` integration so two operators do not fight over the same `FoundationDBCluster` CR and conflicting-operator checks pass:
@@ -27,11 +27,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ```
 
 ### Added
-- **`citadel-0.3.0` Stack**: Added the `citadel-0.3.0` stack definition with cluster-level `fdb-operator` and standalone `foundationdb` Helm charts.
-- **Cluster-Level `fdb-operator` & Standalone `foundationdb` Charts**: Added `charts/fdb-operator` (extracted from `selectdb/doris-foundationdb` `25.8.0` with `globalMode.enabled: true`) and `charts/foundationdb` (rendering standalone `FoundationDBCluster` CRs with per-component resources, storage sizes, and affinity), along with `dxc-releaser` commands.
+- **Global Backup Service for PostgreSQL & Apache Doris**: Introduced centralized `backup_service` repositories, schedules, and backup records for both PostgreSQL and Apache Doris, decoupled from individual service instances (with composite `s3-location` selection).
+- **Multi-Mode Apache Doris Backups & Restore**: Added native SQL `BACKUP SNAPSHOT` / `RESTORE SNAPSHOT` (with table/partition scoping via `TargetScopePicker`), **DDL & Metadata** backups (including a `schema_only` preset), and portable **Parquet Data Exports** with S3 TVF restore workflows under a unified Doris Backup Repository UI.
+- **Apache Doris FE HTTPS & MySQL SSL**: Added cert-manager TLS certificate provisioning for Apache Doris FE HTTPS endpoints and MySQL SSL connections, along with a dedicated `charts/doris` Helm chart.
+- **Apache Doris / Doris (Disaggregated) Service Split**: Separated coupled Apache Doris (`doris`) and compute-storage decoupled Apache Doris (`doris_disaggregated`) into independent platform services (ADR 0017), with a Tech Preview banner and feature flag to hide FoundationDB and Doris Disaggregated when disabled.
+- **FoundationDB Backup, Restore & Disaster Recovery**: Added S3 continuous backups, on-demand snapshots, restore UI, DR replication, failover workflow, DR UI, overview topology widget, and encrypted/masked connection strings.
+- **Cluster-Level `fdb-operator` & Standalone `foundationdb` Charts (`citadel-0.3.0`)**: Added the `citadel-0.3.0` stack definition with `charts/fdb-operator` (`globalMode.enabled: true`) and `charts/foundationdb`, plus `dxc-releaser` commands and `citadel-0.3.0` integration metadata.
+- **Kubernetes Cluster Pods & PV/PVC Management**: Added a Cluster Pods tab with reusable `PodsTable` (logs, terminal, delete actions), PV/PVC management sub-tabs (delete, resize, pagination, node fallback), paginated node topology table, and a shared storage panel across platform services.
+- **Database Metadata Search & `DbObjectSelectionWidget`**: Added generic `db_object_metadata` / `db_metadata_sync_state` caching with Celery sync tasks, search endpoints (PostgreSQL, Trino, Doris), and the reusable `DbObjectSelectionWidget`.
+- **MCP Server Operational Tools**: Added `get_platform_service_state`, `inspect_platform_service_drift`, and `poll_platform_service` tools to the MCP server.
+- **System Updates Retry & Manual Command**: Added a retry button and copyable manual Helm upgrade command for the latest failed system update.
 
 ### Changed
 - **FoundationDB Platform Service**: Updated `FoundationDBPlatformService` to deploy standalone `FoundationDBCluster` resources via `charts/foundationdb` without per-deployment operators, and updated `restart_service` to patch the `FoundationDBCluster` CR directly.
+- **Unified `DataTable` & UI Style Consistency**: Migrated backup, cluster, project, and topology tables to the reusable `DataTable` component (with table icons and unified database selection in `TargetScopePicker`) and standardized typography, sizing, and widget styles across the frontend.
+- **Apache Doris Restore Workflow**: Removed `new_cluster` restore mode in favor of restoring onto existing active clusters (`existing_cluster` / `same_cluster`).
+- **Platform Namespace Length & Cert CommonName**: Enforced certificate `commonName` suffix and lowered the maximum generated namespace length to 16 characters.
+
+### Fixed
+- **PostgreSQL Backup & DR Repository Support**: Updated PostgreSQL DR/restore workflows for `backup_repository_id` and scoped backup and WAL paths by cluster UUID.
+- **Apache Doris Backup & Restore Reliability**: Retained failed backup pods for debugging, captured full sanitized logs on early failures, avoided the Doris 4.1.5 `BackupCommand` Nereids bug, switched to the resilient task widget, and fixed restore lock/resume handling.
+- **Apache Doris Networking & JVM Defaults**: Fixed LoadBalancer selector, HTTPRoute backend, service names, and FE JVM heap configuration.
+- **Backup Repository S3 Selector**: Switched backup repository forms to use the composite `s3-location` widget.
 
 ## [0.4.0] - 2026-12-18
 
