@@ -43,7 +43,7 @@ def widgets(cls) -> Dict[str, Any]:
 | `range` | Slider control | `min`, `max`, `step` |
 | `password` | Password input | |
 | `key-value` | Dynamic list of key-value pairs | |
-| `s3-location` | Composite S3 storage + bucket + path selector (`S3LocationWidget`). **Always use this** instead of separate `s3_bucket` / `s3_prefix` fields whenever a service needs S3 storage + bucket + path/location. | `scheme` (e.g. `"s3"`, `"s3a"`), `path_label` (default `"Path"`), `path_placeholder`, `storage_field` (`"s3_storage_id"`), `merged_fields` (`["s3_storage_id"]`), `column_span` (`2`) |
+| `s3-location` | Composite S3 storage + bucket + path selector (`S3LocationWidget`). **Always use this** (never plain `text` or an unsupported type like `s3_uri`, and never separate `s3_bucket` / `s3_prefix` fields) whenever a service needs S3 storage + bucket + path/location. | `scheme` (e.g. `"s3"`, `"s3a"`), `path_label` (default `"Path"`), `path_placeholder`, `storage_field` (`"s3_storage_id"`), `merged_fields` (`["s3_storage_id"]`), `column_span` (`2`) |
 
 **Common Metadata:**
 -   `order`: Integer to control field order (lower is first).

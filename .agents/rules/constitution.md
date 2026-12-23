@@ -94,14 +94,11 @@ the tests first before implementing the fixes.
 - **Timezones**: Always use timezone-aware columns in database models.
 - **Service**: Always refer to backend/src/citadel/fw/service.py to know how to handle services
 - **Widget Label**: In backend model widget provider, for relationship fields that name ends with "ID", use a label that does not include the "ID" text . Eg: "Project ID" should be shown as "Project", "K8S Cluster ID" should be shown as "K8S Cluster" and so on
+- **S3 Path Selection Widget**: For any form of S3 storage + bucket/path selection (e.g. backup destinations, warehouse dirs, storage roots), backend `widgets()` MUST use `"type": "s3-location"` with `"storage_field": "s3_storage_id"`, `"merged_fields": ["s3_storage_id"]`, `"scheme"` (e.g. `"s3"` or `"s3a"`), and `"column_span": 2`. Never use plain text inputs, separate `s3_bucket`/`s3_prefix` fields, or unsupported types like `"s3_uri"`.
 
 ### Code Quality & Deprecations
 - If a deprecation warning appear in backend for newly written work, rectify the warning. ideally there should not be any deprecation warning for newly created work. Granted, sometimes it is not feasible (require major changes), if that happens, advise the developer accordingly
 - Python imports MUST ALWAYS be at the top of the file. Get permission if you have to put inside functions / classes and there are no other choice.
-
-### Modifying Agent Rules
-- If you are requested to update rule file in `.agent/rules/` first copy it out into a temporary file in
-  project root. Modify it, and then move the modified copy to replace the old file
 - Avoid doing in-function imports. Import must always be at top of file 
   unless trying to workaround circular import, or when writing function
   for pickling (eg: pyspark udf, multiprocessing)
@@ -136,6 +133,7 @@ the tests first before implementing the fixes.
   - Specialized widgets not supported by `DynamicForm`.
 - **Naming**: Custom view paths in frontend providers must match the `_` prefix used in the backend.
 - **Identifier**: Key elements such as buttons, meaningful div, cards should have semantic identifier or class name applied to it.
+- **S3 Path Selection (`S3LocationWidget`)**: Whenever any frontend form, settings tab, or wizard step (whether via `DynamicForm` with `type: "s3-location"` or a custom form) needs S3 storage + bucket/path selection, MUST use `S3LocationWidget` (`frontend/src/components/form_widgets/S3LocationWidget.jsx`).
 
 
 ### Backend Synchronization

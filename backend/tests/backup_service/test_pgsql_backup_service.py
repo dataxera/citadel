@@ -11,6 +11,7 @@ from citadel.backup_service.pgsql.model import (
     PgSqlBackupSchedule,
 )
 from citadel.backup_service.pgsql.service import (
+    PgSqlBackupService,
     _normalize_cnpg_phase,
     parse_cnpg_wal_s3_key,
     scheduled_backup_cr_name,
@@ -149,3 +150,15 @@ def test_parse_cnpg_wal_s3_key():
     assert flat["wal_file"] == "00000001000000000000000B.gz"
     assert parse_cnpg_wal_s3_key("pgsql/pg-main-uuid/pg-main/base/backup-1/data.tar.gz", "pgsql") is None
     assert parse_cnpg_wal_s3_key("other/pg-main-uuid/pg-main/wals/001/file.gz", "pgsql") is None
+
+
+def test_pgsql_backup_service_widgets_use_s3_location():
+    """PgSqlBackupService must expose the composite s3-location widget for backup_destination."""
+    widgets = PgSqlBackupService.widgets()
+    dest = widgets["backup_destination"]
+    assert dest["type"] == "s3-location"
+    assert dest["scheme"] == "s3"
+    assert dest["storage_field"] == "s3_storage_id"
+    assert dest["merged_fields"] == ["s3_storage_id"]
+    assert dest["column_span"] == 2
+    assert dest["fieldset"] == "storage"

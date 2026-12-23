@@ -12,6 +12,7 @@ from citadel.backup_service.doris.model import (
     validate_database_list,
 )
 from citadel.backup_service.doris.service import (
+    DorisBackupService,
     _normalize_manifest_status,
     _schedule_resource_names,
 )
@@ -134,3 +135,15 @@ def test_doris_backup_record_defaults():
     )
     assert rec.databases == []
     assert rec.status == "pending"
+
+
+def test_doris_backup_service_widgets_use_s3_location():
+    """DorisBackupService must expose the composite s3-location widget for backup_destination."""
+    widgets = DorisBackupService.widgets()
+    dest = widgets["backup_destination"]
+    assert dest["type"] == "s3-location"
+    assert dest["scheme"] == "s3"
+    assert dest["storage_field"] == "s3_storage_id"
+    assert dest["merged_fields"] == ["s3_storage_id"]
+    assert dest["column_span"] == 2
+    assert dest["fieldset"] == "storage"

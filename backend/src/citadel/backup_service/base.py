@@ -115,9 +115,14 @@ class BackupServiceBase:
             },
             "backup_destination": {
                 "order": 11,
-                "label": "Backup Destination",
-                "type": "s3_uri",
+                "label": "Backup S3 Location",
+                "type": "s3-location",
+                "scheme": "s3",
+                "path_label": "Backup Path",
+                "path_placeholder": "e.g. backups",
                 "fieldset": "storage",
+                "column_span": 2,
                 "storage_field": "s3_storage_id",
+                "merged_fields": ["s3_storage_id"],
             },
         }
