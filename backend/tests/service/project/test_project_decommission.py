@@ -36,7 +36,7 @@ def _create_cluster_and_project(
             "name": f"decomm-proj-{suffix}",
             "title": f"Decomm Proj {suffix}",
             "k8s_cluster_id": cluster["id"],
-            "k8s_namespace": f"decomm-ns-{suffix}",
+            "k8s_namespace": f"d-{suffix}",
             "ingress_domain": ingress_domain,
         },
     )

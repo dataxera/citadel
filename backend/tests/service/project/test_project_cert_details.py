@@ -127,7 +127,7 @@ def test_get_certificate_details_valid(client: TestClient, test_cluster: dict, c
     project = client.post(
         "/api/v1/projects",
         json={
-            "name": "project-cert-test",
+            "name": "proj-cert-test",
             "title": "Project Cert Test",
             "k8s_cluster_id": test_cluster["id"],
             "ingress_domain": "cert1.example.com",
@@ -216,7 +216,7 @@ def test_get_certificate_details_mismatched_signature(client: TestClient, test_c
     project = client.post(
         "/api/v1/projects",
         json={
-            "name": "project-cert-mismatch",
+            "name": "proj-cert-mis",
             "title": "Project Cert Mismatch",
             "k8s_cluster_id": test_cluster["id"],
             "ingress_domain": "cert2.example.com",
@@ -425,7 +425,7 @@ def test_get_certificate_details_missing_secret(client: TestClient, test_cluster
     project = client.post(
         "/api/v1/projects",
         json={
-            "name": "project-cert-notready",
+            "name": "proj-cert-nr",
             "title": "Project Cert Not Ready",
             "k8s_cluster_id": test_cluster["id"],
             "ingress_domain": "cert5.example.com",
@@ -527,7 +527,7 @@ def test_renew_certificate_success(client: TestClient, test_cluster: dict):
     project = client.post(
         "/api/v1/projects",
         json={
-            "name": "project-renew-test",
+            "name": "proj-renew-test",
             "title": "Project Renew Test",
             "k8s_cluster_id": test_cluster["id"],
             "ingress_domain": "cert8.example.com",
@@ -598,7 +598,7 @@ def test_renew_certificate_not_found(client: TestClient, test_cluster: dict):
     project = client.post(
         "/api/v1/projects",
         json={
-            "name": "project-renew-404",
+            "name": "proj-renew-404",
             "title": "Project Renew 404",
             "k8s_cluster_id": test_cluster["id"],
             "ingress_domain": "cert9.example.com",

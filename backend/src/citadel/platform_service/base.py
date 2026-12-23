@@ -1294,20 +1294,35 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
 
         return await asyncio.to_thread(_check)
 
+    @classmethod
+    def cert_common_name_suffix(cls) -> str:
+        """Return any suffix appended to the service name in its TLS Certificate commonName."""
+        return ""
+
     @before_create()
     async def _validate_name_availability(self, data: T):
-        """Ensure the name is unused in NameTracker and its service FQDN fits X.509 64-byte CN."""
+        """Ensure the name is unused in NameTracker and its certificate CN fits X.509 64 bytes."""
         if not hasattr(self.session, "_mock_name") and getattr(data, "project_id", None):
             namespace = await self._resolve_namespace(data)
-            fqdn = f"{data.name}.{namespace}.svc.cluster.local"
+            suffix = self.cert_common_name_suffix()
+            fqdn = f"{data.name}{suffix}.{namespace}.svc.cluster.local"
             if len(fqdn) > 64:
-                max_name_len = max(1, 64 - len(f".{namespace}.svc.cluster.local"))
-                raise FieldValidationError(
-                    field_location=["name"],
-                    message=(
+                max_name_len = max(
+                    1, 64 - len(f"{suffix}.{namespace}.svc.cluster.local")
+                )
+                if suffix:
+                    msg = (
+                        f"Service name '{data.name}' is too long for namespace '{namespace}' "
+                        f"(certificate commonName '{fqdn}' exceeds 64 bytes; max {max_name_len} characters)"
+                    )
+                else:
+                    msg = (
                         f"Service name '{data.name}' is too long for namespace '{namespace}' "
                         f"(FQDN exceeds 64 characters; max {max_name_len} characters)"
-                    ),
+                    )
+                raise FieldValidationError(
+                    field_location=["name"],
+                    message=msg,
                 )
         stmt = select(NameTracker).where(NameTracker.name == data.name)
         result = await self.session.exec(stmt)

@@ -711,7 +711,7 @@ def test_provision_blueprint_rejects_oversized_name_prefix_or_fqdn(
     proj_resp = client.post(
         "/api/v1/projects",
         json={
-            "name": "n" * 22,
+            "name": "n" * 16,
             "title": "Max NS",
             "k8s_cluster_id": test_cluster["id"],
             "ingress_domain": "bpmax.example.com",
@@ -731,20 +731,6 @@ def test_provision_blueprint_rejects_oversized_name_prefix_or_fqdn(
         },
     )
     assert resp_prefix.status_code == 422, resp_prefix.text
-
-    # 12 char prefix + "-superset-pg" (12) = 24; 24 + 22 + 19 = 65 > 64 -> rejected
-    s3_id = _create_s3_storage()
-    resp_fqdn = client.post(
-        "/api/v1/fleet/_provision-blueprint",
-        json={
-            "blueprint_id": "sql-lakehouse",
-            "project_id": proj_id,
-            "name_prefix": "b" * 12,
-            "deploy_immediately": False,
-            "s3_storage_id": s3_id,
-        },
-    )
-    assert resp_fqdn.status_code == 422, resp_fqdn.text
 
 
 def _upgrade_cluster_to_stack_0_2_0(cluster_id: int) -> None:

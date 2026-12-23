@@ -373,7 +373,7 @@ def test_create_project_does_not_trigger_sync_when_cluster_not_synced(
         resp = client.post(
             "/api/v1/projects",
             json={
-                "name": "unsynced-cluster-proj",
+                "name": "unsynced-proj",
                 "title": "Unsynced Cluster Project",
                 "k8s_cluster_id": test_cluster["id"],
                 "ingress_domain": "unsynced.example.com",
@@ -588,11 +588,11 @@ def test_project_does_not_expose_stack_id(
 def test_project_namespace_and_service_fqdn_length_limits(
     client: TestClient, test_cluster: dict
 ):
-    """Project namespace (>22 chars) and platform service FQDN (>64 chars) are rejected."""
+    """Project namespace (>16 chars) and platform service FQDN (>64 chars) are rejected."""
     too_long_ns_resp = client.post(
         "/api/v1/projects",
         json={
-            "name": "a" * 23,
+            "name": "a" * 17,
             "title": "Too Long Namespace",
             "k8s_cluster_id": test_cluster["id"],
             "ingress_domain": "longns.example.com",
@@ -603,7 +603,7 @@ def test_project_namespace_and_service_fqdn_length_limits(
     proj_resp = client.post(
         "/api/v1/projects",
         json={
-            "name": "p" * 22,
+            "name": "p" * 16,
             "title": "Max Namespace Project",
             "k8s_cluster_id": test_cluster["id"],
             "ingress_domain": "maxns.example.com",
@@ -612,18 +612,60 @@ def test_project_namespace_and_service_fqdn_length_limits(
     assert proj_resp.status_code == 200, proj_resp.text
     proj_id = proj_resp.json()["data"]["id"]
 
-    # 24 + 1 + 22 + 18 = 65 > 64 -> rejected
+    # 30 + 1 + 16 + 18 = 65 > 64 -> rejected
     too_long_svc = client.post(
         "/api/v1/platform/pgsql",
         json={
             "project_id": proj_id,
-            "name": "s" * 24,
+            "name": "s" * 30,
             "title": "Too Long Service",
             "instances": 1,
             "storage_size": "1Gi",
         },
     )
     assert too_long_svc.status_code == 422, too_long_svc.text
+
+
+def test_doris_name_length_respects_fe_service_cert_cn_limit(
+    client: TestClient, test_cluster: dict
+):
+    """Doris name validation accounts for '-fe-service' suffix in cert-manager commonName."""
+    proj_resp = client.post(
+        "/api/v1/projects",
+        json={
+            "name": "d" * 16,
+            "title": "Doris CN Limit Project",
+            "k8s_cluster_id": test_cluster["id"],
+            "ingress_domain": "doriscn.example.com",
+        },
+    )
+    assert proj_resp.status_code == 200, proj_resp.text
+    proj_id = proj_resp.json()["data"]["id"]
+
+    # namespace len = 16; suffix '-fe-service' (11) + '.' (1) + ns (16) + '.svc.cluster.local' (18) = 46
+    # max Doris name len = 64 - 46 = 18
+    too_long_doris = client.post(
+        "/api/v1/platform/doris",
+        json={
+            "project_id": proj_id,
+            "name": "x" * 19,
+            "title": "Too Long Doris",
+        },
+    )
+    assert too_long_doris.status_code == 422, too_long_doris.text
+    assert "64" in too_long_doris.text
+    assert "18" in too_long_doris.text
+
+    exact_doris = client.post(
+        "/api/v1/platform/doris",
+        json={
+            "project_id": proj_id,
+            "name": "x" * 18,
+            "title": "Exact Limit Doris",
+        },
+    )
+    assert exact_doris.status_code == 200, exact_doris.text
+
 
 
 

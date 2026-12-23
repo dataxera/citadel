@@ -31,7 +31,7 @@ from . import permission
 logger = logging.getLogger(__name__)
 
 
-MAX_PROJECT_NAMESPACE_LEN = 22
+MAX_PROJECT_NAMESPACE_LEN = 16
 MAX_CERT_COMMON_NAME_LEN = 64
 SVC_CLUSTER_LOCAL_SUFFIX = ".svc.cluster.local"
 

@@ -114,7 +114,7 @@ async def test_sync_renders_only_selected_trusted_certs(client: TestClient, test
             "name": "proj-sync-cert",
             "title": "Proj Sync Cert",
             "k8s_cluster_id": test_cluster["id"],
-            "k8s_namespace": "proj-sync-cert-ns",
+            "k8s_namespace": "proj-cert-ns",
             "ingress_domain": "tc3.example.com",
             "trusted_cert_ids": [cert1["id"]],
         },
@@ -133,7 +133,7 @@ async def test_sync_renders_only_selected_trusted_certs(client: TestClient, test
     secret = yaml.safe_load(manifest)
     assert secret["kind"] == "Secret"
     assert secret["metadata"]["name"] == "trusted-certs"
-    assert secret["metadata"]["namespace"] == "proj-sync-cert-ns"
+    assert secret["metadata"]["namespace"] == "proj-cert-ns"
     assert "selected-ca.crt" in secret["data"]
     assert "unselected-ca.crt" not in secret["data"]
     assert base64.b64decode(secret["data"]["selected-ca.crt"]).decode("utf-8") == VALID_CERT

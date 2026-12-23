@@ -32,7 +32,7 @@ def _make_project_and_cluster_sync(client: TestClient, suffix: str, ingress_doma
             "name": f"integ-proj-{suffix}",
             "title": f"Integ Proj {suffix}",
             "k8s_cluster_id": cluster["id"],
-            "k8s_namespace": f"integ-proj-{suffix}",
+            "k8s_namespace": f"ip-{suffix}"[:16],
             "ingress_domain": ingress_domain,
         },
     )

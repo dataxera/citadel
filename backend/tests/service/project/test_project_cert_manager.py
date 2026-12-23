@@ -260,7 +260,7 @@ def test_get_cert_manager_resources_expired_cert(client: TestClient, test_cluste
     project = client.post(
         "/api/v1/projects",
         json={
-            "name": "project-cm-expired",
+            "name": "proj-cm-expired",
             "title": "Project CM Expired",
             "k8s_cluster_id": test_cluster["id"],
             "ingress_domain": "cm2.example.com",
@@ -307,7 +307,7 @@ def test_get_cert_manager_resources_invalid_signature(client: TestClient, test_c
     project = client.post(
         "/api/v1/projects",
         json={
-            "name": "project-cm-invalid-sig",
+            "name": "proj-cm-bad-sig",
             "title": "Project CM Invalid Sig",
             "k8s_cluster_id": test_cluster["id"],
             "ingress_domain": "cm3.example.com",
@@ -353,7 +353,7 @@ def test_get_cert_manager_resources_missing_secret(client: TestClient, test_clus
     project = client.post(
         "/api/v1/projects",
         json={
-            "name": "project-cm-no-sec",
+            "name": "proj-cm-no-sec",
             "title": "Project CM No Sec",
             "k8s_cluster_id": test_cluster["id"],
             "ingress_domain": "cm4.example.com",
@@ -384,7 +384,7 @@ def test_get_issuer_ca_cert_success(client: TestClient, test_cluster: dict, mock
     project = client.post(
         "/api/v1/projects",
         json={
-            "name": "project-ca-success",
+            "name": "proj-ca-ok",
             "title": "Project CA Success",
             "k8s_cluster_id": test_cluster["id"],
             "ingress_domain": "cm5.example.com",
@@ -394,19 +394,19 @@ def test_get_issuer_ca_cert_success(client: TestClient, test_cluster: dict, mock
     # Namespaced Issuer CA cert
     resp = client.get(
         f"/api/v1/projects/{project['id']}/_issuer_cert",
-        params={"name": "project-ca-success-selfsigned-issuer", "kind": "Issuer", "namespace": "project-ca-success"},
+        params={"name": "proj-ca-ok-selfsigned-issuer", "kind": "Issuer", "namespace": "proj-ca-ok"},
     )
     assert resp.status_code == 200
     data = resp.json()
     assert data["pem"] == mock_cert_manager_k8s["ca_pem"]
-    assert data["filename"] == "project-ca-success-selfsigned-issuer-ca.crt"
+    assert data["filename"] == "proj-ca-ok-selfsigned-issuer-ca.crt"
 
 
 def test_get_issuer_ca_cert_failures(client: TestClient, test_cluster: dict, mock_cert_manager_k8s):
     project = client.post(
         "/api/v1/projects",
         json={
-            "name": "project-ca-failures",
+            "name": "proj-ca-fail",
             "title": "Project CA Failures",
             "k8s_cluster_id": test_cluster["id"],
             "ingress_domain": "cm6.example.com",
@@ -416,7 +416,7 @@ def test_get_issuer_ca_cert_failures(client: TestClient, test_cluster: dict, moc
     # Non-CA issuer error
     resp = client.get(
         f"/api/v1/projects/{project['id']}/_issuer_cert",
-        params={"name": "test-non-ca-issuer", "kind": "Issuer", "namespace": "project-ca-failures"},
+        params={"name": "test-non-ca-issuer", "kind": "Issuer", "namespace": "proj-ca-fail"},
     )
     assert resp.status_code == 400
     assert "does not have a CA secretName defined" in resp.json()["detail"]
@@ -424,7 +424,7 @@ def test_get_issuer_ca_cert_failures(client: TestClient, test_cluster: dict, moc
     # Non-existent issuer
     resp = client.get(
         f"/api/v1/projects/{project['id']}/_issuer_cert",
-        params={"name": "non-existent", "kind": "Issuer", "namespace": "project-ca-failures"},
+        params={"name": "non-existent", "kind": "Issuer", "namespace": "proj-ca-fail"},
     )
     assert resp.status_code == 404
     assert "not found" in resp.json()["detail"]

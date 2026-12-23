@@ -186,7 +186,7 @@ def test_download_haproxy_cert_view(client: TestClient):
             "name": "cert-project-test",
             "title": "Cert Project Test",
             "k8s_cluster_id": cluster_data["id"],
-            "k8s_namespace": "cert-project-test",
+            "k8s_namespace": "cert-proj-test",
             "ingress_domain": "cert-test.domain",
         },
     ).json()["data"]
