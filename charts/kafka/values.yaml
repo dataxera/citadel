@@ -21,3 +21,27 @@ controller:
     size: "20Gi"
 
 enableLoadBalancer: false
+
+replicationListener:
+  enabled: true
+
+replica:
+  enabled: false
+  sourceCluster: ""
+  sourceBootstrap: ""
+  sourceCaSecretName: ""
+  replicationPolicy: "identity"
+  topicsPattern: ".*"
+  topicsExcludePattern: ".*[\\-\\.]internal,.*\\.replica,__.*,mm2-.*"
+  groupsPattern: ".*"
+  groupsExcludePattern: "console-consumer-.*,connect-.*,__.*"
+  syncGroupOffsets: true
+  mm2Replicas: 1
+  tasksMax: 2
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "512Mi"
+    limits:
+      cpu: "1000m"
+      memory: "1Gi"
