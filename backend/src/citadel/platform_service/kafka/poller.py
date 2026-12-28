@@ -176,6 +176,14 @@ class KafkaPoller:
         extra_data = argo_status
         extra_data["namespace"] = namespace
         extra_data["ingress_domain"] = project.ingress_domain
+        extra_data["is_replica"] = self.model.is_replica
+        extra_data["replica_source_id"] = self.model.replica_source_id
+        extra_data["replication_policy"] = self.model.replication_policy
+        if isinstance(state.extra_data, dict):
+            if "dr_state" in state.extra_data:
+                extra_data["dr_state"] = state.extra_data["dr_state"]
+            if "replication_status" in state.extra_data:
+                extra_data["replication_status"] = state.extra_data["replication_status"]
         if service_name:
             extra_data["service_name"] = service_name
         state.extra_data = extra_data

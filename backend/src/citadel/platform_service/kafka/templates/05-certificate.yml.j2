@@ -31,6 +31,16 @@ spec:
     - {{ name }}-kafka-bootstrap.{{ namespace }}
     - {{ name }}-kafka-bootstrap.{{ namespace }}.svc
     - {{ name }}-kafka-bootstrap.{{ namespace }}.svc.cluster.local
+    - {{ name }}-kafka-repl-bootstrap
+    - {{ name }}-kafka-repl-bootstrap.{{ namespace }}
+    - {{ name }}-kafka-repl-bootstrap.{{ namespace }}.svc
+    - {{ name }}-kafka-repl-bootstrap.{{ namespace }}.svc.cluster.local
+    {% for i in range(9) %}
+    - {{ name }}-kafka-repl-{{ i }}
+    - {{ name }}-kafka-repl-{{ i }}.{{ namespace }}
+    - {{ name }}-kafka-repl-{{ i }}.{{ namespace }}.svc
+    - {{ name }}-kafka-repl-{{ i }}.{{ namespace }}.svc.cluster.local
+    {% endfor %}
     {% if enable_loadbalancer %}
     - {{ name }}-kafka-external-bootstrap
     - {{ name }}-kafka-external-bootstrap.{{ namespace }}

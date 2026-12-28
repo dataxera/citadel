@@ -4,7 +4,7 @@
 from typing import Any, Optional
 from sqlmodel import Field
 from sqlalchemy_utils import JSONType
-from pydantic import model_validator
+from pydantic import field_validator, model_validator
 from citadel.platform_service.base import PlatformBase, PlatformPlacementMixin, PlatformStateBase
 
 
@@ -37,6 +37,44 @@ class KafkaPlatform(PlatformBase, PlatformPlacementMixin, table=True):
         sa_type=JSONType(),
         description="Additional properties for Kafka",
     )
+
+    # Disaster Recovery (DR) replica configuration (Strimzi MirrorMaker 2)
+    is_replica: bool = Field(default=False)
+    replica_source_id: Optional[int] = Field(
+        default=None, foreign_key="dxc_kafka_platform.id"
+    )
+    replication_policy: str = Field(default="identity")
+    replica_source_bootstrap: Optional[str] = Field(default=None)
+    topics_pattern: str = Field(default=".*")
+    topics_exclude_pattern: str = Field(
+        default=r".*[\-\.]internal,.*\.replica,__.*,mm2-.*"
+    )
+    groups_pattern: str = Field(default=".*")
+    groups_exclude_pattern: str = Field(
+        default=r"console-consumer-.*,connect-.*,__.*"
+    )
+    sync_group_offsets: bool = Field(default=True)
+    mm2_replicas: int = Field(default=1)
+    promoted_from_id: Optional[int] = Field(default=None)
+
+    @field_validator("replication_policy")
+    @classmethod
+    def validate_replication_policy(cls, v: str) -> str:
+        """Validates that replication_policy is either 'identity' or 'default'."""
+        allowed = {"identity", "default"}
+        if v not in allowed:
+            raise ValueError(
+                f"replication_policy must be one of: {', '.join(sorted(allowed))}"
+            )
+        return v
+
+    @field_validator("mm2_replicas")
+    @classmethod
+    def validate_mm2_replicas(cls, v: int) -> int:
+        """Validates that mm2_replicas is between 1 and 5."""
+        if v < 1 or v > 5:
+            raise ValueError("mm2_replicas must be between 1 and 5")
+        return v
 
     @staticmethod
     def _compute_memory_defaults(data: dict[str, Any]) -> dict[str, Any]:
@@ -85,6 +123,13 @@ class KafkaPlatform(PlatformBase, PlatformPlacementMixin, table=True):
             )
         if self.replica_count < 1 or self.replica_count > 9:
             raise ValueError("Replica count must be between 1 and 9")
+        if self.is_replica:
+            if not self.replica_source_id:
+                raise ValueError(
+                    "replica_source_id is required when is_replica is enabled"
+                )
+            if self.id is not None and self.replica_source_id == self.id:
+                raise ValueError("A Kafka cluster cannot replicate from itself")
         return self
 
 

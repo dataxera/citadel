@@ -46,22 +46,47 @@ spec:
           persistence:
             size: "{{ storage_size }}"
         enableLoadBalancer: {{ "true" if enable_loadbalancer else "false" }}
+        replicationListener:
+          enabled: true
+        {% if is_replica %}
+        replica:
+          enabled: true
+          sourceCluster: "{{ replica_source_cluster }}"
+          sourceBootstrap: "{{ replica_source_bootstrap }}"
+          {% if replica_source_ca_crt %}
+          sourceCaSecretName: "{{ name }}-replica-source-ca"
+          {% endif %}
+          replicationPolicy: "{{ replication_policy or 'identity' }}"
+          topicsPattern: {{ (topics_pattern or '.*') | tojson }}
+          topicsExcludePattern: {{ (topics_exclude_pattern or '.*[\\-\\.]internal,.*\\.replica,__.*,mm2-.*') | tojson }}
+          groupsPattern: {{ (groups_pattern or '.*') | tojson }}
+          groupsExcludePattern: {{ (groups_exclude_pattern or 'console-consumer-.*,connect-.*,__.*') | tojson }}
+          syncGroupOffsets: {{ "true" if sync_group_offsets else "false" }}
+          mm2Replicas: {{ mm2_replicas or 1 }}
+        {% endif %}
         {% if override_image %}
         image:
           repository: "{{ image }}"
           tag: "{{ image_tag }}"
         {% endif %}
+        {% if strimzi_jvm_options %}
+        jvmOptions:
+          "-Xms": "{{ strimzi_jvm_options['-Xms'] }}"
+          "-Xmx": "{{ strimzi_jvm_options['-Xmx'] }}"
+          {% if strimzi_jvm_options['-XX'] %}
+          "-XX":
+            {% for key, val in strimzi_jvm_options['-XX'].items() %}
+            "{{ key }}": "{{ val }}"
+            {% endfor %}
+          {% endif %}
+        {% endif %}
+        {% if additional_properties %}
         extraEnvVars:
-          - name: "KAFKA_HEAP_OPTS"
-            value: "-Xms{{ (jvm_xms_gb * 1024) | int }}m -Xmx{{ (jvm_xmx_gb * 1024) | int }}m"
-          - name: "KAFKA_JVM_PERFORMANCE_OPTS"
-            value: "-XX:MaxDirectMemorySize={{ (jvm_max_direct_memory_gb * 1024) | int }}m {{ jvm_extra_opts }}"
-          {% if additional_properties %}
           {% for key, val in additional_properties.items() %}
           - name: "{{ key }}"
             value: "{{ val }}"
           {% endfor %}
-          {% endif %}
+        {% endif %}
   destination:
     server: https://kubernetes.default.svc
     namespace: {{ namespace }}

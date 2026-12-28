@@ -1,0 +1,62 @@
+# SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
+# SPDX-License-Identifier: AGPLv3+
+
+{% if is_replica and is_cross_cluster_cilium and replica_source_cluster and replica_source_namespace %}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ replica_source_cluster }}-kafka-repl-bootstrap
+  namespace: {{ replica_source_namespace }}
+  annotations:
+    service.cilium.io/global: "true"
+    service.cilium.io/shared: "false"
+    service.cilium.io/affinity: "remote"
+  labels:
+    {% if project_title %}
+    project: "{{ project_title }}"
+    {% endif %}
+    {% if service_title %}
+    service: "{{ service_title }}"
+    {% endif %}
+    manager: citadel
+    citadel.dataxera.com/service-role: cilium-replication-shadow
+spec:
+  type: ClusterIP
+  ports:
+  - port: 9095
+    targetPort: 9095
+    protocol: TCP
+    name: repl
+  selector:
+    citadel.dataxera.com/cilium-shadow: "true"
+{% for i in range(replica_source_broker_count | default(0) | int) %}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ replica_source_cluster }}-kafka-repl-{{ i }}
+  namespace: {{ replica_source_namespace }}
+  annotations:
+    service.cilium.io/global: "true"
+    service.cilium.io/shared: "false"
+    service.cilium.io/affinity: "remote"
+  labels:
+    {% if project_title %}
+    project: "{{ project_title }}"
+    {% endif %}
+    {% if service_title %}
+    service: "{{ service_title }}"
+    {% endif %}
+    manager: citadel
+    citadel.dataxera.com/service-role: cilium-replication-shadow
+spec:
+  type: ClusterIP
+  ports:
+  - port: 9095
+    targetPort: 9095
+    protocol: TCP
+    name: repl
+  selector:
+    citadel.dataxera.com/cilium-shadow: "true"
+{% endfor %}
+{% endif %}

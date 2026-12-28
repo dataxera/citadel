@@ -19,6 +19,13 @@ _PGSQL_PLATFORM_TABLE = table(
     column("title"),
     column("project_id"),
 )
+_KAFKA_PLATFORM_TABLE = table(
+    "dxc_kafka_platform",
+    column("id"),
+    column("name"),
+    column("title"),
+    column("project_id"),
+)
 _PROJECT_TABLE = table(
     "dxc_project",
     column("id"),
@@ -240,7 +247,106 @@ async def list_task_runs(
     runs = (await session.exec(stmt)).all()
     items = [serialize_task_run(r) for r in runs]
     await _enrich_pgsql_failover_names(session, items)
+    await _enrich_kafka_failover_names(session, items)
     return items
+
+
+async def _enrich_kafka_failover_names(
+    session: AsyncSession, items: list[dict[str, Any]]
+) -> None:
+    """Backfill source/target cluster, project, and k8s metadata on kafka_failover runs."""
+    missing_kafka_ids: set[int] = set()
+    for item in items:
+        if item.get("task_type") != "kafka_failover":
+            continue
+        ctx = item.get("context") or {}
+        source_id = ctx.get("source_id") or item.get("related_resource_id")
+        if source_id and not ctx.get("source_cluster"):
+            missing_kafka_ids.add(int(source_id))
+        if item.get("resource_id") and not ctx.get("target_cluster"):
+            missing_kafka_ids.add(int(item["resource_id"]))
+
+    kafka_map: dict[int, tuple[str, str | None, int | None]] = {}
+    project_map: dict[int, tuple[str, str | None, int | None]] = {}
+    k8s_map: dict[int, tuple[str, str | None]] = {}
+
+    if missing_kafka_ids:
+        kafka_rows = (
+            await session.exec(
+                select(
+                    _KAFKA_PLATFORM_TABLE.c.id,
+                    _KAFKA_PLATFORM_TABLE.c.name,
+                    _KAFKA_PLATFORM_TABLE.c.title,
+                    _KAFKA_PLATFORM_TABLE.c.project_id,
+                ).where(_KAFKA_PLATFORM_TABLE.c.id.in_(missing_kafka_ids))
+            )
+        ).all()
+        kafka_map = {row[0]: (row[1], row[2], row[3]) for row in kafka_rows}
+
+        project_ids = {row[3] for row in kafka_rows if row[3] is not None}
+        if project_ids:
+            project_rows = (
+                await session.exec(
+                    select(
+                        _PROJECT_TABLE.c.id,
+                        _PROJECT_TABLE.c.name,
+                        _PROJECT_TABLE.c.title,
+                        _PROJECT_TABLE.c.k8s_cluster_id,
+                    ).where(_PROJECT_TABLE.c.id.in_(project_ids))
+                )
+            ).all()
+            project_map = {row[0]: (row[1], row[2], row[3]) for row in project_rows}
+
+            k8s_ids = {row[3] for row in project_rows if row[3] is not None}
+            if k8s_ids:
+                k8s_rows = (
+                    await session.exec(
+                        select(
+                            _K8S_CLUSTER_TABLE.c.id,
+                            _K8S_CLUSTER_TABLE.c.name,
+                            _K8S_CLUSTER_TABLE.c.title,
+                        ).where(_K8S_CLUSTER_TABLE.c.id.in_(k8s_ids))
+                    )
+                ).all()
+                k8s_map = {row[0]: (row[1], row[2]) for row in k8s_rows}
+
+    def _build_meta(cluster_id: int | None) -> dict[str, Any] | None:
+        if cluster_id is None or cluster_id not in kafka_map:
+            return None
+        name, title, project_id = kafka_map[cluster_id]
+        proj = project_map.get(project_id) if project_id is not None else None
+        k8s_id = proj[2] if proj else None
+        k8s = k8s_map.get(k8s_id) if k8s_id is not None else None
+        return {
+            "id": cluster_id,
+            "name": name,
+            "title": title,
+            "project_id": project_id,
+            "project_name": proj[0] if proj else None,
+            "project_title": proj[1] if proj else None,
+            "k8s_cluster_id": k8s_id,
+            "k8s_cluster_name": k8s[0] if k8s else None,
+            "k8s_cluster_title": k8s[1] if k8s else None,
+        }
+
+    for item in items:
+        if item.get("task_type") != "kafka_failover":
+            continue
+        ctx = dict(item.get("context") or {})
+        source_id = ctx.get("source_id") or item.get("related_resource_id")
+        if source_id and not ctx.get("source_cluster"):
+            meta = _build_meta(int(source_id))
+            if meta:
+                ctx["source_cluster"] = meta
+                ctx.setdefault("source_name", meta["name"])
+        if item.get("resource_id") and not ctx.get("target_cluster"):
+            meta = _build_meta(int(item["resource_id"]))
+            if meta:
+                ctx["target_cluster"] = meta
+                ctx.setdefault("target_name", meta["name"])
+        if not ctx.get("target_name") and item.get("resource_name"):
+            ctx["target_name"] = item["resource_name"]
+        item["context"] = ctx
 
 
 async def _enrich_pgsql_failover_names(

@@ -1007,6 +1007,28 @@ export const useKafka = () => {
         return response.data;
     }, []);
 
+    const createReplica = useCallback(async (id, payload) => {
+        const response = await apiClient.post(`/platform/kafka/${id}/_create-replica`, payload);
+        await fetchPlatforms();
+        return response.data?.data;
+    }, [fetchPlatforms]);
+
+    const promoteCluster = useCallback(async (id, payload = {}) => {
+        const response = await apiClient.post(`/platform/kafka/${id}/_promote`, payload);
+        await fetchPlatforms();
+        return response.data;
+    }, [fetchPlatforms]);
+
+    const resumeDrWorkflow = useCallback(async (id) => {
+        const response = await apiClient.post(`/platform/kafka/${id}/_dr-resume`);
+        return response.data;
+    }, []);
+
+    const getReplicationStatus = useCallback(async (id) => {
+        const response = await apiClient.get(`/platform/kafka/${id}/_replication-status`);
+        return response.data?.data;
+    }, []);
+
     useEffect(() => {
         fetchPlatforms();
     }, [fetchPlatforms]);
@@ -1022,7 +1044,11 @@ export const useKafka = () => {
         getPlatformState,
         refreshPlatformState,
         fetchActions,
-        executeAction
+        executeAction,
+        createReplica,
+        promoteCluster,
+        resumeDrWorkflow,
+        getReplicationStatus,
     };
 };
 
