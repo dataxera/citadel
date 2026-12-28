@@ -63,9 +63,6 @@ spec:
           sync.group.offsets.enabled: "{{ if .Values.replica.syncGroupOffsets }}true{{ else }}false{{ end }}"
           sync.group.offsets.interval.seconds: 30
           emit.checkpoints.interval.seconds: 30
-      heartbeatConnector:
-        config:
-          heartbeats.topic.replication.factor: {{ $rf }}
       topicsPattern: {{ .Values.replica.topicsPattern | default ".*" | quote }}
       topicsExcludePattern: {{ .Values.replica.topicsExcludePattern | default ".*[\\-\\.]internal,.*\\.replica,__.*,mm2-.*" | quote }}
       groupsPattern: {{ .Values.replica.groupsPattern | default ".*" | quote }}
