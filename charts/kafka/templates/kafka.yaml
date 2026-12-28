@@ -45,6 +45,30 @@ spec:
             certificate: tls.crt
             key: tls.key
       {{- end }}
+      {{- if and .Values.replicationListener .Values.replicationListener.enabled }}
+      - name: repl
+        port: 9095
+        type: cluster-ip
+        tls: true
+        configuration:
+          brokerCertChainAndKey:
+            secretName: {{ .Values.fullnameOverride }}-tls
+            certificate: tls.crt
+            key: tls.key
+          bootstrap:
+            annotations:
+              service.cilium.io/global: "true"
+              service.cilium.io/shared: "true"
+          brokers:
+            {{- range $i := until (int .Values.controller.replicaCount) }}
+            - broker: {{ $i }}
+              advertisedHost: "{{ $.Values.fullnameOverride }}-kafka-repl-{{ $i }}.{{ $.Release.Namespace }}.svc.cluster.local"
+              advertisedPort: 9095
+              annotations:
+                service.cilium.io/global: "true"
+                service.cilium.io/shared: "true"
+            {{- end }}
+      {{- end }}
     config:
       offsets.topic.replication.factor: {{ .Values.controller.replicaCount }}
       transaction.state.log.replication.factor: {{ .Values.controller.replicaCount }}
@@ -59,9 +83,13 @@ spec:
       limits:
         cpu: "{{ .Values.controller.resources.limits.cpu }}"
         memory: "{{ .Values.controller.resources.limits.memory }}"
+    {{- if .Values.jvmOptions }}
+    jvmOptions:
+      {{- toYaml .Values.jvmOptions | nindent 6 }}
+    {{- end }}
     {{- if .Values.extraEnvVars }}
     template:
-      pod:
+      kafkaContainer:
         env:
           {{- toYaml .Values.extraEnvVars | nindent 10 }}
     {{- end }}

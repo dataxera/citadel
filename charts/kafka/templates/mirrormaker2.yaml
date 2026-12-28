@@ -1,0 +1,80 @@
+# SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
+# SPDX-License-Identifier: AGPLv3+
+
+{{- if and .Values.replica .Values.replica.enabled }}
+{{- $rf := min 3 (int .Values.controller.replicaCount) }}
+{{- $policyClass := "org.apache.kafka.connect.mirror.IdentityReplicationPolicy" }}
+{{- if eq (.Values.replica.replicationPolicy | default "identity") "default" }}
+{{- $policyClass = "org.apache.kafka.connect.mirror.DefaultReplicationPolicy" }}
+{{- end }}
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaMirrorMaker2
+metadata:
+  name: {{ .Values.fullnameOverride }}-mm2
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: kafka-mm2
+    app.kubernetes.io/instance: {{ .Values.fullnameOverride }}
+    strimzi.io/cluster: {{ .Values.fullnameOverride }}-mm2
+    manager: citadel
+spec:
+  version: 4.0.0
+  replicas: {{ .Values.replica.mm2Replicas | default 1 }}
+  {{- if .Values.image }}
+  image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+  {{- end }}
+  target:
+    alias: "{{ .Values.fullnameOverride }}"
+    bootstrapServers: "{{ .Values.fullnameOverride }}-kafka-bootstrap:9092"
+    groupId: "{{ .Values.fullnameOverride }}-mm2-group"
+    configStorageTopic: "{{ .Values.fullnameOverride }}-mm2-configs"
+    offsetStorageTopic: "{{ .Values.fullnameOverride }}-mm2-offsets"
+    statusStorageTopic: "{{ .Values.fullnameOverride }}-mm2-status"
+    config:
+      config.storage.replication.factor: {{ $rf }}
+      offset.storage.replication.factor: {{ $rf }}
+      status.storage.replication.factor: {{ $rf }}
+  mirrors:
+    - source:
+        alias: "{{ .Values.replica.sourceCluster }}"
+        bootstrapServers: "{{ .Values.replica.sourceBootstrap }}"
+        {{- if .Values.replica.sourceCaSecretName }}
+        tls:
+          trustedCertificates:
+            - secretName: {{ .Values.replica.sourceCaSecretName }}
+              certificate: ca.crt
+        {{- end }}
+      sourceConnector:
+        tasksMax: {{ .Values.replica.tasksMax | default 2 }}
+        config:
+          replication.policy.class: "{{ $policyClass }}"
+          replication.factor: {{ $rf }}
+          offset-syncs.topic.replication.factor: {{ $rf }}
+          offset-syncs.topic.location: "target"
+          sync.topic.configs.enabled: "true"
+          sync.topic.acls.enabled: "false"
+          refresh.topics.enabled: "true"
+          refresh.topics.interval.seconds: 30
+      checkpointConnector:
+        tasksMax: 1
+        config:
+          replication.policy.class: "{{ $policyClass }}"
+          checkpoints.topic.replication.factor: {{ $rf }}
+          sync.group.offsets.enabled: "{{ if .Values.replica.syncGroupOffsets }}true{{ else }}false{{ end }}"
+          sync.group.offsets.interval.seconds: 30
+          emit.checkpoints.interval.seconds: 30
+      heartbeatConnector:
+        config:
+          heartbeats.topic.replication.factor: {{ $rf }}
+      topicsPattern: {{ .Values.replica.topicsPattern | default ".*" | quote }}
+      topicsExcludePattern: {{ .Values.replica.topicsExcludePattern | default ".*[\\-\\.]internal,.*\\.replica,__.*,mm2-.*" | quote }}
+      groupsPattern: {{ .Values.replica.groupsPattern | default ".*" | quote }}
+      groupsExcludePattern: {{ .Values.replica.groupsExcludePattern | default "console-consumer-.*,connect-.*,__.*" | quote }}
+  resources:
+    requests:
+      cpu: {{ (.Values.replica.resources).requests.cpu | default "250m" | quote }}
+      memory: {{ (.Values.replica.resources).requests.memory | default "512Mi" | quote }}
+    limits:
+      cpu: {{ (.Values.replica.resources).limits.cpu | default "1000m" | quote }}
+      memory: {{ (.Values.replica.resources).limits.memory | default "1Gi" | quote }}
+{{- end }}

@@ -22,6 +22,8 @@ controller:
 
 enableLoadBalancer: false
 
+jvmOptions: {}
+
 replicationListener:
   enabled: true
 
