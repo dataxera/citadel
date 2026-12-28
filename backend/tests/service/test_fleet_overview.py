@@ -822,3 +822,114 @@ def test_fleet_overview_system_update_hidden_for_non_superadmin(client: TestClie
             )
     finally:
         settings.enable_auth = old_auth
+
+
+def test_fleet_overview_excludes_decommissioned_services_from_errors(
+    client: TestClient, test_cluster: dict, test_project: dict
+):
+    """Decommissioned platform services (active=False) are not treated as offline errors."""
+    engine = _get_sync_engine()
+    with Session(engine) as session:
+        session.add(
+            K8sClusterStatus(
+                k8s_cluster_id=test_cluster["id"],
+                status="online",
+                k8s_version="v1.31.2",
+                node_count=1,
+                nodes_details=[{"name": "node-1", "status": "Ready", "conditions": []}],
+                argocd_installed=True,
+                cert_manager_installed=True,
+                cnpg_installed=True,
+                envoy_gateway_installed=True,
+                kafka_operator_installed=True,
+                nifikop_installed=True,
+                doris_operator_installed=True,
+                fdb_operator_installed=True,
+                kube_prometheus_stack_installed=True,
+                integrations_status={
+                    "argocd": {"status": "online"},
+                    "cert_manager": {"status": "online"},
+                    "cnpg": {"status": "online"},
+                    "envoy_gateway": {"status": "online"},
+                    "kafka_operator": {"status": "online"},
+                    "nifikop": {"status": "online"},
+                    "doris_operator": {"status": "online"},
+                    "fdb_operator": {"status": "online"},
+                    "kube_prometheus_stack": {"status": "online"},
+                },
+                sync_state={"status": "completed"},
+            )
+        )
+
+        proj = session.exec(
+            select(Project).where(Project.id == test_project["id"])
+        ).one()
+        proj.sync_state = {"status": "completed"}
+        session.add(proj)
+
+        # Decommissioned PgSql service (human-triggered)
+        pg_decomm = PgSqlPlatform(
+            name="pg-decommissioned",
+            title="Decommissioned PG",
+            project_id=test_project["id"],
+        )
+        session.add(pg_decomm)
+        session.flush()
+        pg_decomm_id = pg_decomm.id
+        session.add(
+            PgSqlPlatformState(
+                platform_id=pg_decomm_id,
+                status="offline",
+                active=False,
+                message="Decommissioned",
+            )
+        )
+
+        # Active Trino service that is unexpectedly offline (should still alert)
+        trino_down = TrinoPlatform(
+            name="trino-down",
+            title="Down Trino",
+            project_id=test_project["id"],
+        )
+        session.add(trino_down)
+        session.flush()
+        trino_down_id = trino_down.id
+        session.add(
+            TrinoPlatformState(
+                platform_id=trino_down_id,
+                status="offline",
+                active=True,
+                message="Coordinator unreachable",
+            )
+        )
+        session.commit()
+
+    with patch(
+        "citadel.service.fleet.service.fetch_cluster_alerts",
+        return_value=([], False),
+    ):
+        resp = client.get("/api/v1/fleet/_overview")
+    assert resp.status_code == 200, resp.text
+    data = resp.json()["data"]
+
+    pg_summary = next(p for p in data["platforms"] if p["key"] == "pgsql")
+    assert pg_summary["offline"] == 0
+    assert pg_summary["error"] == 0
+    assert pg_summary["pending"] == 0
+    assert pg_summary["decommissioned"] == 1
+    assert pg_summary["unhealthy_instances"] == []
+
+    trino_summary = next(p for p in data["platforms"] if p["key"] == "trino")
+    assert trino_summary["offline"] == 1
+    assert trino_summary["decommissioned"] == 0
+    assert len(trino_summary["unhealthy_instances"]) == 1
+
+    action_ids = {a["id"] for a in data["actions_required"]}
+    assert f"svc-pgsql-{pg_decomm_id}" not in action_ids
+    assert f"svc-trino-{trino_down_id}" in action_ids
+
+    assert data["summary"]["services_total"] == 1
+    assert data["summary"]["services_offline"] == 1
+    assert data["summary"]["services_decommissioned"] == 1
+    assert data["clusters"][0]["services_total"] == 1
+    assert data["clusters"][0]["services_degraded"] == 1

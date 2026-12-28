@@ -860,6 +860,7 @@ async def collect_fleet_overview(
     services_pending = 0
     services_error = 0
     services_offline = 0
+    services_decommissioned = 0
 
     for entry in PLATFORM_REGISTRY:
         if (
@@ -893,10 +894,14 @@ async def collect_fleet_overview(
             states_by_pid = {s.platform_id: s for s in state_rows}
 
         counts = {"online": 0, "pending": 0, "error": 0, "offline": 0}
+        decommissioned_count = 0
         unhealthy_list: list[dict[str, Any]] = []
 
         for inst in instances:
             st_obj = states_by_pid.get(inst.id)
+            if st_obj is not None and st_obj.active is False:
+                decommissioned_count += 1
+                continue
             st_val = st_obj.status if st_obj else "pending"
             if st_val not in counts:
                 st_val = "pending"
@@ -939,12 +944,13 @@ async def collect_fleet_overview(
                     }
                 )
 
-        type_total = len(instances)
+        type_total = sum(counts.values())
         services_total += type_total
         services_online += counts["online"]
         services_pending += counts["pending"]
         services_error += counts["error"]
         services_offline += counts["offline"]
+        services_decommissioned += decommissioned_count
 
         platform_summaries.append(
             {
@@ -956,6 +962,7 @@ async def collect_fleet_overview(
                 "pending": counts["pending"],
                 "error": counts["error"],
                 "offline": counts["offline"],
+                "decommissioned": decommissioned_count,
                 "unhealthy_instances": unhealthy_list,
             }
         )
@@ -1128,6 +1135,7 @@ async def collect_fleet_overview(
             "services_pending": services_pending,
             "services_error": services_error,
             "services_offline": services_offline,
+            "services_decommissioned": services_decommissioned,
             "projects_total": len(scoped_projects),
             "projects_needing_sync": projects_needing_sync,
             "actions_required_count": len(actions_required),
