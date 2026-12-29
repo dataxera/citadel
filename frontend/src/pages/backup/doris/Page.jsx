@@ -12,6 +12,7 @@ import { Archive, ArrowLeft } from 'lucide-react';
 import api from '../../../services/api';
 import GenericListingView from '../../../components/GenericListingView';
 import ResourceCreatePage from '../../../components/ResourceCreatePage';
+import TechPreviewBanner from '../../../components/TechPreviewBanner';
 import DorisBackupRepositoryView from './RepositoryView';
 
 const BASE_PATH = '/backup/doris';
@@ -87,42 +88,45 @@ const DorisBackupPage = () => {
     }
 
     return (
-        <GenericListingView
-            title="Doris Backups"
-            description="Manage global S3 repositories storing Apache Doris native SQL snapshots, schedules, and restores."
-            items={repos}
-            loading={loading}
-            fetchItems={fetchRepos}
-            deleteItem={deleteRepo}
-            onSelectItem={(repo) => navigate(`/backup/doris/${repo.id}`)}
-            onEditItem={(repo) => navigate(`/backup/doris/${repo.id}`)}
-            icon={Archive}
-            entityPath={BASE_PATH}
-            createConfig={{
-                title: 'New Doris Backup Repository',
-                buttonText: 'New Repository',
-                to: '/backup/doris/new',
-            }}
-            searchPlaceholder="Search repositories..."
-            emptyState={{
-                title: 'No backup repositories found',
-                description: 'Create your first Doris backup repository to manage schedules, manual backups, and restores.',
-                icon: <Archive size={48} className="text-slate-700" />,
-            }}
-            renderSubtitle={(repo) => (
-                <span className="font-mono">{repo.backup_destination}</span>
-            )}
-            renderBadges={(repo) => [
-                { text: `Keep ${repo.default_retention_count || 7}`, variant: 'dxc-badge-neutral' },
-            ]}
-            deleteModalConfig={{
-                title: 'Delete Doris Backup Repository',
-                message: 'Are you sure you want to delete this backup repository? Existing S3 backup snapshots will not be deleted, but Citadel schedule and record metadata will be removed.',
-            }}
-            darkMode={darkMode}
-            selectedProject={selectedProject}
-            searchFields={['name', 'title', 'backup_destination']}
-        />
+        <>
+            <TechPreviewBanner serviceLabel="Doris Backups" />
+            <GenericListingView
+                title="Doris Backups"
+                description="Manage global S3 repositories storing Apache Doris native SQL snapshots, schedules, and restores."
+                items={repos}
+                loading={loading}
+                fetchItems={fetchRepos}
+                deleteItem={deleteRepo}
+                onSelectItem={(repo) => navigate(`/backup/doris/${repo.id}`)}
+                onEditItem={(repo) => navigate(`/backup/doris/${repo.id}`)}
+                icon={Archive}
+                entityPath={BASE_PATH}
+                createConfig={{
+                    title: 'New Doris Backup Repository',
+                    buttonText: 'New Repository',
+                    to: '/backup/doris/new',
+                }}
+                searchPlaceholder="Search repositories..."
+                emptyState={{
+                    title: 'No backup repositories found',
+                    description: 'Create your first Doris backup repository to manage schedules, manual backups, and restores.',
+                    icon: <Archive size={48} className="text-slate-700" />,
+                }}
+                renderSubtitle={(repo) => (
+                    <span className="font-mono">{repo.backup_destination}</span>
+                )}
+                renderBadges={(repo) => [
+                    { text: `Keep ${repo.default_retention_count || 7}`, variant: 'dxc-badge-neutral' },
+                ]}
+                deleteModalConfig={{
+                    title: 'Delete Doris Backup Repository',
+                    message: 'Are you sure you want to delete this backup repository? Existing S3 backup snapshots will not be deleted, but Citadel schedule and record metadata will be removed.',
+                }}
+                darkMode={darkMode}
+                selectedProject={selectedProject}
+                searchFields={['name', 'title', 'backup_destination']}
+            />
+        </>
     );
 };
 

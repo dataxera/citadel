@@ -9,17 +9,21 @@ import { render, screen } from '@testing-library/react';
 import TechPreviewBanner from '../TechPreviewBanner';
 
 describe('TechPreviewBanner', () => {
-    it('renders banner with service label', () => {
+    it('renders compact pill badge with tooltip for service label', () => {
         render(<TechPreviewBanner serviceLabel="Apache Doris (Disaggregated)" />);
 
-        expect(screen.getByRole('status')).toHaveAttribute('id', 'platform-tech-preview-banner');
+        const badge = screen.getByRole('status');
+        expect(badge).toHaveAttribute('id', 'platform-tech-preview-banner');
+        expect(badge).toHaveAttribute('title', 'Apache Doris (Disaggregated) is in Tech Preview');
         expect(screen.getByText('Tech Preview')).toBeInTheDocument();
-        expect(screen.getByText('Apache Doris (Disaggregated) is in Tech Preview')).toBeInTheDocument();
+        expect(screen.queryByText(/not yet recommended for production workloads/i)).not.toBeInTheDocument();
     });
 
-    it('uses fallback label when serviceLabel is omitted', () => {
+    it('uses fallback tooltip when serviceLabel is omitted', () => {
         render(<TechPreviewBanner />);
 
-        expect(screen.getByText('This service is in Tech Preview')).toBeInTheDocument();
+        const badge = screen.getByRole('status');
+        expect(badge).toHaveAttribute('title', 'Tech Preview');
+        expect(screen.getByText('Tech Preview')).toBeInTheDocument();
     });
 });

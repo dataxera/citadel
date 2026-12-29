@@ -12,6 +12,7 @@ import { Archive, ArrowLeft } from 'lucide-react';
 import api from '../../../services/api';
 import GenericListingView from '../../../components/GenericListingView';
 import ResourceCreatePage from '../../../components/ResourceCreatePage';
+import TechPreviewBanner from '../../../components/TechPreviewBanner';
 import PgSqlBackupRepositoryView from './RepositoryView';
 
 const BASE_PATH = '/backup/pgsql';
@@ -88,43 +89,46 @@ const PgSqlBackupPage = () => {
     }
 
     return (
-        <GenericListingView
-            title="PostgreSQL Backups"
-            description="Manage global S3 repositories storing CNPG Barman backups, schedules, and cross-project restores."
-            items={repos}
-            loading={loading}
-            fetchItems={fetchRepos}
-            deleteItem={deleteRepo}
-            onSelectItem={(repo) => navigate(`/backup/pgsql/${repo.id}`)}
-            onEditItem={(repo) => navigate(`/backup/pgsql/${repo.id}`)}
-            icon={Archive}
-            entityPath={BASE_PATH}
-            createConfig={{
-                title: 'New PostgreSQL Backup Repository',
-                buttonText: 'New Repository',
-                to: '/backup/pgsql/new',
-            }}
-            searchPlaceholder="Search repositories..."
-            emptyState={{
-                title: 'No backup repositories found',
-                description: 'Create your first PostgreSQL backup repository to manage schedules, manual backups, and restores.',
-                icon: <Archive size={48} className="text-slate-700" />,
-            }}
-            renderSubtitle={(repo) => (
-                <span className="font-mono">{repo.backup_destination}</span>
-            )}
-            renderBadges={(repo) => [
-                { text: repo.retention_policy || '30d', variant: 'dxc-badge-neutral' },
-                ...(repo.encryption ? [{ text: repo.encryption, variant: 'dxc-badge-neutral' }] : []),
-            ]}
-            deleteModalConfig={{
-                title: 'Delete PostgreSQL Backup Repository',
-                message: 'Are you sure you want to delete this backup repository? Existing S3 backup objects will not be deleted, but Citadel schedule and record metadata will be removed.',
-            }}
-            darkMode={darkMode}
-            selectedProject={selectedProject}
-            searchFields={['name', 'title', 'backup_destination']}
-        />
+        <>
+            <TechPreviewBanner serviceLabel="PostgreSQL Backups" />
+            <GenericListingView
+                title="PostgreSQL Backups"
+                description="Manage global S3 repositories storing CNPG Barman backups, schedules, and cross-project restores."
+                items={repos}
+                loading={loading}
+                fetchItems={fetchRepos}
+                deleteItem={deleteRepo}
+                onSelectItem={(repo) => navigate(`/backup/pgsql/${repo.id}`)}
+                onEditItem={(repo) => navigate(`/backup/pgsql/${repo.id}`)}
+                icon={Archive}
+                entityPath={BASE_PATH}
+                createConfig={{
+                    title: 'New PostgreSQL Backup Repository',
+                    buttonText: 'New Repository',
+                    to: '/backup/pgsql/new',
+                }}
+                searchPlaceholder="Search repositories..."
+                emptyState={{
+                    title: 'No backup repositories found',
+                    description: 'Create your first PostgreSQL backup repository to manage schedules, manual backups, and restores.',
+                    icon: <Archive size={48} className="text-slate-700" />,
+                }}
+                renderSubtitle={(repo) => (
+                    <span className="font-mono">{repo.backup_destination}</span>
+                )}
+                renderBadges={(repo) => [
+                    { text: repo.retention_policy || '30d', variant: 'dxc-badge-neutral' },
+                    ...(repo.encryption ? [{ text: repo.encryption, variant: 'dxc-badge-neutral' }] : []),
+                ]}
+                deleteModalConfig={{
+                    title: 'Delete PostgreSQL Backup Repository',
+                    message: 'Are you sure you want to delete this backup repository? Existing S3 backup objects will not be deleted, but Citadel schedule and record metadata will be removed.',
+                }}
+                darkMode={darkMode}
+                selectedProject={selectedProject}
+                searchFields={['name', 'title', 'backup_destination']}
+            />
+        </>
     );
 };
 

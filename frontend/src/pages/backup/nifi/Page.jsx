@@ -12,6 +12,7 @@ import { Archive, ArrowLeft } from 'lucide-react';
 import api from '../../../services/api';
 import GenericListingView from '../../../components/GenericListingView';
 import ResourceCreatePage from '../../../components/ResourceCreatePage';
+import TechPreviewBanner from '../../../components/TechPreviewBanner';
 import NifiBackupRepositoryView from './RepositoryView';
 
 const BASE_PATH = '/backup/nifi';
@@ -91,43 +92,46 @@ const NifiBackupPage = () => {
     }
 
     return (
-        <GenericListingView
-            title="NiFi Backups"
-            description="Manage global S3 repositories storing Apache NiFi flow snapshot backups, schedules, and restores."
-            items={repos}
-            loading={loading}
-            fetchItems={fetchRepos}
-            deleteItem={deleteRepo}
-            onSelectItem={(repo) => navigate(`/backup/nifi/${repo.id}`)}
-            onEditItem={(repo) => navigate(`/backup/nifi/${repo.id}`)}
-            icon={Archive}
-            entityPath={BASE_PATH}
-            createConfig={{
-                title: 'New NiFi Backup Repository',
-                buttonText: 'New Repository',
-                to: '/backup/nifi/new',
-            }}
-            searchPlaceholder="Search repositories..."
-            emptyState={{
-                title: 'No backup repositories found',
-                description: 'Create your first NiFi backup repository to manage flow snapshots, schedules, and restores.',
-                icon: <Archive size={48} className="text-slate-700" />,
-            }}
-            renderSubtitle={(repo) => (
-                <span className="font-mono">{repo.backup_destination}</span>
-            )}
-            renderBadges={(repo) => [
-                { text: repo.retention_policy || '30d', variant: 'dxc-badge-neutral' },
-                { text: 'flow.json.gz', variant: 'dxc-badge-neutral' },
-            ]}
-            deleteModalConfig={{
-                title: 'Delete NiFi Backup Repository',
-                message: 'Are you sure you want to delete this backup repository? Existing S3 flow snapshots will not be deleted, but Citadel schedule and record metadata will be removed.',
-            }}
-            darkMode={darkMode}
-            selectedProject={selectedProject}
-            searchFields={['name', 'title', 'backup_destination']}
-        />
+        <>
+            <TechPreviewBanner serviceLabel="NiFi Backups" />
+            <GenericListingView
+                title="NiFi Backups"
+                description="Manage global S3 repositories storing Apache NiFi flow snapshot backups, schedules, and restores."
+                items={repos}
+                loading={loading}
+                fetchItems={fetchRepos}
+                deleteItem={deleteRepo}
+                onSelectItem={(repo) => navigate(`/backup/nifi/${repo.id}`)}
+                onEditItem={(repo) => navigate(`/backup/nifi/${repo.id}`)}
+                icon={Archive}
+                entityPath={BASE_PATH}
+                createConfig={{
+                    title: 'New NiFi Backup Repository',
+                    buttonText: 'New Repository',
+                    to: '/backup/nifi/new',
+                }}
+                searchPlaceholder="Search repositories..."
+                emptyState={{
+                    title: 'No backup repositories found',
+                    description: 'Create your first NiFi backup repository to manage flow snapshots, schedules, and restores.',
+                    icon: <Archive size={48} className="text-slate-700" />,
+                }}
+                renderSubtitle={(repo) => (
+                    <span className="font-mono">{repo.backup_destination}</span>
+                )}
+                renderBadges={(repo) => [
+                    { text: repo.retention_policy || '30d', variant: 'dxc-badge-neutral' },
+                    { text: 'flow.json.gz', variant: 'dxc-badge-neutral' },
+                ]}
+                deleteModalConfig={{
+                    title: 'Delete NiFi Backup Repository',
+                    message: 'Are you sure you want to delete this backup repository? Existing S3 flow snapshots will not be deleted, but Citadel schedule and record metadata will be removed.',
+                }}
+                darkMode={darkMode}
+                selectedProject={selectedProject}
+                searchFields={['name', 'title', 'backup_destination']}
+            />
+        </>
     );
 };
 
