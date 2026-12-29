@@ -46,6 +46,9 @@ class NifiPlatform(PlatformBase, PlatformPlacementMixin, table=True):
     content_repo_max_usage_pct: int = Field(default=50)
     provenance_max_storage_size: str = Field(default="10 GB")
 
+    # Internal-only encrypted NiFi sensitive properties key (hidden from UI forms, preserved on backup/restore)
+    sensitive_props_key: Optional[str] = Field(default=None)
+
     auth_role_mapping: list[dict] = Field(default_factory=list, sa_type=JSONType())
 
     additional_properties: dict[str, Any] = Field(default_factory=dict, sa_type=JSONType())

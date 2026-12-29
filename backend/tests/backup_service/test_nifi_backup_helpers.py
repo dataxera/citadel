@@ -170,3 +170,28 @@ def test_find_pods_and_exec_read_files():
     ):
         with pytest.raises(RuntimeError, match="flow.json.gz not found"):
             exec_read_nifi_files_in_pod(MagicMock(), "ns1", "nifi-1")
+
+
+def test_extract_sensitive_props_key_from_archive():
+    """extract_sensitive_props_key_from_archive returns the key when present and None otherwise."""
+    import io
+    import tarfile
+    from citadel.backup_service.nifi.backup_helpers import (
+        extract_sensitive_props_key_from_archive,
+    )
+
+    buf_with = io.BytesIO()
+    with tarfile.open(fileobj=buf_with, mode="w:gz") as tf:
+        data = b"my-internal-sensitive-key-12345"
+        info = tarfile.TarInfo(name="sensitive_props_key")
+        info.size = len(data)
+        tf.addfile(info, io.BytesIO(data))
+    assert extract_sensitive_props_key_from_archive(buf_with.getvalue()) == "my-internal-sensitive-key-12345"
+
+    buf_without = io.BytesIO()
+    with tarfile.open(fileobj=buf_without, mode="w:gz") as tf:
+        data = b"flow"
+        info = tarfile.TarInfo(name="flow.json.gz")
+        info.size = len(data)
+        tf.addfile(info, io.BytesIO(data))
+    assert extract_sensitive_props_key_from_archive(buf_without.getvalue()) is None

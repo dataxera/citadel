@@ -5,9 +5,11 @@
 
 import base64
 from datetime import datetime, timezone
+import io
 import json
 import logging
 import re
+import tarfile
 from typing import Any
 
 from kubernetes import client
@@ -26,15 +28,20 @@ logger = logging.getLogger(__name__)
 
 BACKUP_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
 NIFI_DATA_DIR = "/opt/nifi/nifi-current/data"
+NIFI_PROPS_PATH = "/opt/nifi/nifi-current/conf/nifi.properties"
+SENSITIVE_PROPS_ARCHIVE_MEMBER = "sensitive_props_key"
 
 __all__ = [
     "NIFI_DATA_DIR",
+    "NIFI_PROPS_PATH",
+    "SENSITIVE_PROPS_ARCHIVE_MEMBER",
     "archive_key",
     "build_s3_client",
     "delete_s3_nifi_backup_and_manifest",
     "delete_s3_prefix_safely",
     "exec_read_nifi_files_in_pod",
     "exec_restore_nifi_files_in_pod",
+    "extract_sensitive_props_key_from_archive",
     "find_all_nifi_pods",
     "find_ready_nifi_pod",
     "flow_backup_prefix",
@@ -213,6 +220,7 @@ _READ_FILES_SCRIPT = r"""
 import base64, io, os, sys, tarfile
 
 data_dir = os.environ["NIFI_DATA_DIR"]
+props_path = os.environ.get("NIFI_PROPS_PATH", "/opt/nifi/nifi-current/conf/nifi.properties")
 include_state = os.environ.get("INCLUDE_STATE", "false").lower() == "true"
 
 flow_path = os.path.join(data_dir, "flow.json.gz")
@@ -225,6 +233,20 @@ files = []
 with tarfile.open(fileobj=buf, mode="w:gz") as tf:
     tf.add(flow_path, arcname="flow.json.gz")
     files.append("flow.json.gz")
+    if os.path.exists(props_path):
+        with open(props_path, "r", encoding="utf-8", errors="ignore") as pf:
+            for line in pf:
+                stripped = line.strip()
+                if stripped.startswith("nifi.sensitive.props.key="):
+                    key_val = stripped.split("=", 1)[1]
+                    if key_val:
+                        key_bytes = key_val.encode("utf-8")
+                        info = tarfile.TarInfo(name="sensitive_props_key")
+                        info.size = len(key_bytes)
+                        info.mode = 0o600
+                        tf.addfile(info, io.BytesIO(key_bytes))
+                        files.append("sensitive_props_key")
+                    break
     state_dir = os.path.join(data_dir, "state")
     if include_state and os.path.isdir(state_dir):
         tf.add(state_dir, arcname="state")
@@ -238,6 +260,19 @@ print("__CITADEL_B64_END__")
 """
 
 
+def extract_sensitive_props_key_from_archive(archive_bytes: bytes) -> str | None:
+    """Read nifi.sensitive.props.key from a backup tar.gz archive if present."""
+    with tarfile.open(fileobj=io.BytesIO(archive_bytes), mode="r:gz") as tf:
+        for member in tf.getmembers():
+            if member.name.lstrip("./") == SENSITIVE_PROPS_ARCHIVE_MEMBER:
+                extracted = tf.extractfile(member)
+                if extracted is None:
+                    return None
+                val = extracted.read().decode("utf-8").strip()
+                return val or None
+    return None
+
+
 def exec_read_nifi_files_in_pod(
     k8s_client: client.ApiClient,
     namespace: str,
@@ -245,11 +280,12 @@ def exec_read_nifi_files_in_pod(
     *,
     include_state: bool = False,
 ) -> tuple[bytes, list[str]]:
-    """Archive flow.json.gz (and optional state/) from a NiFi pod via K8s exec."""
+    """Archive flow.json.gz, nifi.sensitive.props.key, and optional state/ from a NiFi pod."""
     core_v1 = client.CoreV1Api(k8s_client)
     script_escaped = _READ_FILES_SCRIPT.replace("'", "'\"'\"'")
     shell_cmd = (
         f"NIFI_DATA_DIR='{NIFI_DATA_DIR}' "
+        f"NIFI_PROPS_PATH='{NIFI_PROPS_PATH}' "
         f"INCLUDE_STATE='{'true' if include_state else 'false'}' "
         f"python3 -c '{script_escaped}'"
     )

@@ -27,7 +27,7 @@ from citadel.platform_service.nifi.service import NifiPlatformService
 from citadel.service.project.model import Project
 from citadel.service.s3_storage.service import S3StorageService
 from citadel.tasks.tracker import BackgroundTaskRun, create_task_run
-from citadel.crypto import decrypt_password
+from citadel.crypto import decrypt_password, encrypt_password
 
 from . import permission
 from .backup_helpers import (
@@ -36,6 +36,7 @@ from .backup_helpers import (
     delete_s3_nifi_backup_and_manifest,
     exec_read_nifi_files_in_pod,
     exec_restore_nifi_files_in_pod,
+    extract_sensitive_props_key_from_archive,
     find_all_nifi_pods,
     find_ready_nifi_pod,
     flow_backup_prefix,
@@ -492,6 +493,7 @@ class NifiBackupService(Service[NifiBackupRepository], BackupServiceBase):
 
             record.status = "completed"
             record.completed_at = ts_now()
+            record.sensitive_props_warning = "sensitive_props_key" not in files
             record.metadata_json = {
                 "namespace": namespace,
                 "method": "file_copy",
@@ -499,6 +501,7 @@ class NifiBackupService(Service[NifiBackupRepository], BackupServiceBase):
                 "files": files,
                 "size_bytes": size_bytes,
                 "archive_key": a_key,
+                "has_sensitive_props_key": "sensitive_props_key" in files,
                 "logs": "\n".join(logs),
             }
             flag_modified(record, "metadata_json")
@@ -709,9 +712,10 @@ class NifiBackupService(Service[NifiBackupRepository], BackupServiceBase):
             f"Restoring '{rec.backup_identifier}' onto NiFi cluster '{target.name}'"
         ]
         try:
-            def _download_and_restore() -> tuple[list[str], list[str]]:
+            def _download_and_restore() -> tuple[list[str], list[str], str | None]:
                 obj = s3_client.get_object(Bucket=s3_info["bucket"], Key=a_key)
                 archive_bytes = obj["Body"].read()
+                backed_up_key = extract_sensitive_props_key_from_archive(archive_bytes)
                 k8s_client = _build_k8s_client(kubeconfig)
                 core_v1 = client.CoreV1Api(k8s_client)
                 pods = find_all_nifi_pods(core_v1, namespace, target.name)
@@ -724,14 +728,32 @@ class NifiBackupService(Service[NifiBackupRepository], BackupServiceBase):
                         archive_bytes,
                         restore_state=restore_state,
                     )
-                if restart_pods:
+                return pods, restored_files, backed_up_key
+
+            pods, restored_files, backed_up_key = await asyncio.to_thread(
+                _download_and_restore
+            )
+            logs.append(f"Restored {', '.join(restored_files)} into pod(s): {', '.join(pods)}")
+
+            if backed_up_key:
+                target.sensitive_props_key = encrypt_password(backed_up_key)
+                self.session.add(target)
+                await self.session.flush()
+                logs.append("Restored nifi.sensitive.props.key onto target NiFi cluster config (encrypted)")
+                nifi_svc = self._nifi_svc()
+                target_state = await nifi_svc.platform_state(target)
+                if target_state and target_state.active:
+                    await nifi_svc.deploy(target)
+                    logs.append("Re-applied target NiFi ArgoCD manifest so nifi.sensitive.props.key persists")
+
+            if restart_pods:
+                def _restart() -> None:
+                    k8s_client = _build_k8s_client(kubeconfig)
+                    core_v1 = client.CoreV1Api(k8s_client)
                     for pod_name in pods:
                         core_v1.delete_namespaced_pod(name=pod_name, namespace=namespace)
-                return pods, restored_files
 
-            pods, restored_files = await asyncio.to_thread(_download_and_restore)
-            logs.append(f"Restored {', '.join(restored_files)} into pod(s): {', '.join(pods)}")
-            if restart_pods:
+                await asyncio.to_thread(_restart)
                 logs.append("Triggered pod restart so NiFi reloads flow.json.gz")
             logs.append("Restore completed successfully")
 

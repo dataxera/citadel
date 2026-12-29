@@ -115,7 +115,7 @@ spec:
                     port: 8443
           nifiProperties:
             overrideConfigs: |
-              nifi.sensitive.props.key=thisIsABadSensitiveKeyPassword
+              nifi.sensitive.props.key={{ sensitive_props_key }}
               nifi.security.identity.mapping.pattern.dn1=^CN=([^,]*)(?:,.*)?$
               nifi.security.identity.mapping.value.dn1=$1
               nifi.security.identity.mapping.transform.dn1=NONE

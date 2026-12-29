@@ -99,3 +99,36 @@ def test_trigger_restore_rejects_non_completed_record():
 
     with pytest.raises(ValueError, match="Only completed backup snapshots"):
         asyncio.run(svc.trigger_restore(repo, record_id=10, target_nifi_id=5))
+
+
+def test_nifi_platform_hides_and_redacts_sensitive_props_key():
+    """sensitive_props_key is internal-only: hidden from forms and redacted in API responses."""
+    from citadel.platform_service.nifi.service import NifiPlatformService
+
+    assert "sensitive_props_key" in NifiPlatformService.hidden_fields()
+    assert "sensitive_props_key" in NifiPlatformService.redacted_fields()
+
+
+def test_nifi_platform_create_generates_encrypted_sensitive_props_key():
+    """New NiFi clusters auto-generate a unique Fernet-encrypted sensitive_props_key."""
+    from unittest.mock import patch
+    from citadel.platform_service.nifi.model import NifiPlatform
+    from citadel.platform_service.nifi.service import NifiPlatformService
+
+    svc = NifiPlatformService(MagicMock(), MagicMock())
+    m1 = NifiPlatform(name="nifi-a", title="NiFi A", project_id=1)
+    m2 = NifiPlatform(name="nifi-b", title="NiFi B", project_id=1)
+
+    with patch(
+        "citadel.platform_service.nifi.service.PlatformService.create",
+        new=AsyncMock(side_effect=lambda x: x),
+    ), patch(
+        "citadel.platform_service.nifi.service.encrypt_password",
+        side_effect=lambda raw: f"enc:{raw}",
+    ):
+        c1 = asyncio.run(svc.create(m1))
+        c2 = asyncio.run(svc.create(m2))
+
+    assert c1.sensitive_props_key and c1.sensitive_props_key.startswith("enc:")
+    assert c2.sensitive_props_key and c2.sensitive_props_key.startswith("enc:")
+    assert c1.sensitive_props_key != c2.sensitive_props_key

@@ -4,13 +4,14 @@
 import os
 import logging
 import asyncio
+import secrets
 import tempfile
 from typing import Any, Optional
 from kubernetes import client, config
 from citadel.platform_service.base import PlatformService
 from citadel.platform_service.overview import ServiceOverviewSpec
 from citadel.fw.model import ts_now
-from citadel.crypto import decrypt_password
+from citadel.crypto import decrypt_password, encrypt_password
 from citadel.service.ldap_config.service import LdapConfigService
 from .model import NifiPlatform, NifiPlatformState
 
@@ -36,6 +37,24 @@ class NifiPlatformService(PlatformService[NifiPlatform]):
     def storage_size_fields(cls) -> list[str]:
         """Return storage size fields subject to non-shrinking validation."""
         return ["storage_size"]
+
+    @classmethod
+    def hidden_fields(cls) -> list[str]:
+        """Keep sensitive_props_key hidden from user-editable create/edit forms."""
+        base = super().hidden_fields() if hasattr(super(), "hidden_fields") else []
+        return list(dict.fromkeys([*base, "sensitive_props_key"]))
+
+    @classmethod
+    def redacted_fields(cls) -> list[str]:
+        """Ensure sensitive_props_key is always redacted in API responses."""
+        base = super().redacted_fields() if hasattr(super(), "redacted_fields") else []
+        return list(dict.fromkeys([*base, "sensitive_props_key"]))
+
+    async def create(self, data: NifiPlatform) -> NifiPlatform:
+        """Auto-generate a unique encrypted sensitive_props_key for new NiFi clusters."""
+        if not data.sensitive_props_key:
+            data.sensitive_props_key = encrypt_password(secrets.token_urlsafe(32))
+        return await super().create(data)
 
 
     @classmethod
@@ -205,6 +224,16 @@ class NifiPlatformService(PlatformService[NifiPlatform]):
         vars["namespace"] = await self._resolve_namespace(model)
         project = await self.project(model)
         vars["ingress_domain"] = project.ingress_domain
+
+        # Resolve internal sensitive_props_key (encrypted at rest; legacy default if unset)
+        raw_sensitive_key = model.sensitive_props_key
+        if raw_sensitive_key:
+            try:
+                vars["sensitive_props_key"] = decrypt_password(raw_sensitive_key)
+            except Exception:
+                vars["sensitive_props_key"] = raw_sensitive_key
+        else:
+            vars["sensitive_props_key"] = "thisIsABadSensitiveKeyPassword"
 
         
         # Resolve LDAP Configuration from Project

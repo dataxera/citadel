@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.5.1-alpha] - Unreleased
 
+### Breaking Changes
+- **Apache NiFi `nifi.sensitive.props.key` Auto-Generation**: Newly created Apache NiFi clusters now auto-generate a unique, Fernet-encrypted internal `sensitive_props_key` (`dxc_nifi_platform.sensitive_props_key`, hidden from UI forms and redacted in API responses) instead of using the legacy hardcoded `thisIsABadSensitiveKeyPassword` value.
+  - Existing clusters with `sensitive_props_key = NULL` continue using the legacy fallback for backwards compatibility.
+  - Flow backups capture the active `nifi.sensitive.props.key` from the pod's `nifi.properties`, and restores persist it encrypted onto the target cluster through ArgoCD. Manual flow exports/imports between two new NiFi clusters will no longer share the same encryption key unless restored through Citadel's NiFi backup service.
+
 ## [0.5.0] - 2026-12-23
 
 ### Breaking Changes

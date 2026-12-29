@@ -309,10 +309,10 @@ const NifiBackupRepositoryView = ({ repoId, darkMode = true }) => {
 
             {activeTab === 'backups' && (
                 <div className="space-y-4">
-                    <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-300">
+                    <div className="flex items-start gap-2.5 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-4 py-3 text-xs text-indigo-800 dark:text-indigo-200">
                         <AlertTriangle size={15} className="shrink-0 mt-0.5" />
                         <span>
-                            Backups copy <code className="font-mono">flow.json.gz</code> (and optional <code className="font-mono">state/</code>) directly from the NiFi pod via Kubernetes exec — preserving encrypted sensitive properties as long as source and target share the same <code className="font-mono">nifi.sensitive.props.key</code>.
+                            Backups copy <code className="font-mono">flow.json.gz</code>, <code className="font-mono">nifi.sensitive.props.key</code>, and optional <code className="font-mono">state/</code> directly from the NiFi pod via Kubernetes exec so encrypted sensitive properties are preserved on restore.
                         </span>
                     </div>
 
@@ -697,7 +697,7 @@ const NifiBackupRepositoryView = ({ repoId, darkMode = true }) => {
             >
                 <form onSubmit={handleRestore} className="space-y-4 text-sm">
                     <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
-                        This replaces <code className="font-mono">flow.json.gz</code> on the target cluster&apos;s NiFi pod(s) and restarts them to reload the flow. Ensure source and target share the same <code className="font-mono">nifi.sensitive.props.key</code>.
+                        This replaces <code className="font-mono">flow.json.gz</code> on the target cluster&apos;s NiFi pod(s), restores the backed-up <code className="font-mono">nifi.sensitive.props.key</code> onto the target cluster config (if captured in the archive), and restarts the pods to reload the flow.
                     </div>
                     <div>
                         <label className="dxc-label block mb-1">Target NiFi Cluster</label>
