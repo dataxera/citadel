@@ -69,6 +69,11 @@ def build_beat_schedule(app_settings) -> dict:
             "schedule": 300.0,
             "options": {"expires": 240, "retry": False},
         },
+        "check-nifi-backup-schedules": {
+            "task": "citadel.tasks.backup_tasks.check_nifi_backup_schedules_task",
+            "schedule": 60.0,
+            "options": {"expires": 55, "retry": False},
+        },
         "sync-all-active-db-metadata-hourly": {
             "task": "citadel.tasks.db_metadata_tasks.sync_all_active_db_metadata_task",
             "schedule": 3600.0,

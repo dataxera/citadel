@@ -33,6 +33,7 @@ const DorisPage = lazy(() => import('./pages/doris/Page'))
 const DorisDisaggregatedPage = lazy(() => import('./pages/doris_disaggregated/Page'))
 const PgSqlBackupPage = lazy(() => import('./pages/backup/pgsql/Page'))
 const DorisBackupPage = lazy(() => import('./pages/backup/doris/Page'))
+const NifiBackupPage = lazy(() => import('./pages/backup/nifi/Page'))
 const FoundationDBPage = lazy(() => import('./pages/foundationdb/Page'))
 const CustomAppPage = lazy(() => import('./pages/custom_app/Page'))
 const StacksPage = lazy(() => import('./pages/stacks/Page'))
@@ -373,6 +374,18 @@ const router = createBrowserRouter([
       {
         path: 'backup/doris/:id',
         element: <DorisBackupPage />,
+      },
+      {
+        path: 'backup/nifi',
+        element: <NifiBackupPage />,
+      },
+      {
+        path: 'backup/nifi/new',
+        element: <NifiBackupPage />,
+      },
+      {
+        path: 'backup/nifi/:id',
+        element: <NifiBackupPage />,
       },
       {
         path: 'platform/:service',

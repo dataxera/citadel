@@ -69,6 +69,7 @@ const ENVIRONMENT_ITEMS = [
 const BACKUP_ITEMS = [
     { name: 'PostgreSQL Backups', to: '/backup/pgsql', icon: Archive },
     { name: 'Doris Backups', to: '/backup/doris', icon: Archive },
+    { name: 'NiFi Backups', to: '/backup/nifi', icon: Archive },
 ];
 
 const DATA_SOURCE_ITEMS = [

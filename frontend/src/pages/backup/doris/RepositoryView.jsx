@@ -356,12 +356,13 @@ const DorisBackupRepositoryView = ({ repoId, darkMode = true }) => {
                 />
             )}
 
-            {activeTab === 'settings' && (
+            {activeTab === 'settings' && repo && (
                 <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11141a] p-5">
                     <DynamicForm
                         entityPath="/backup/doris"
-                        entityId={repoId}
+                        initialData={repo}
                         mode="edit"
+                        darkMode={darkMode}
                         onSuccess={() => {
                             showSuccess('Repository updated');
                             loadAll();

@@ -1373,13 +1373,15 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
             old_val = getattr(model, field)
             new_gib = parse_k8s_bytes_to_gib(new_val)
             if new_gib <= 0:
-                raise ModelValidationError(
-                    message=f"Invalid storage size '{new_val}' for field '{field}': must be a positive Kubernetes quantity"
+                raise FieldValidationError(
+                    field_location=[field],
+                    message=f"Invalid storage size '{new_val}' for field '{field}': must be a positive Kubernetes quantity",
                 )
             old_gib = parse_k8s_bytes_to_gib(old_val)
             if old_gib > 0 and new_gib < old_gib:
-                raise ModelValidationError(
-                    message=f"Field '{field}' cannot be decreased from '{old_val}' to '{new_val}'"
+                raise FieldValidationError(
+                    field_location=[field],
+                    message=f"Field '{field}' cannot be decreased from '{old_val}' to '{new_val}'",
                 )
 
     @after_update()

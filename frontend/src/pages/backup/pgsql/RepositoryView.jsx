@@ -730,17 +730,20 @@ const PgSqlBackupRepositoryView = ({ repoId, darkMode = true }) => {
 
             {activeTab === 'settings' && (
                 <div className="space-y-6">
-                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11141a] p-5">
-                        <DynamicForm
-                            entityPath="/backup/pgsql"
-                            entityId={repoId}
-                            mode="edit"
-                            onSuccess={() => {
-                                showSuccess('Repository updated');
-                                loadAll();
-                            }}
-                        />
-                    </div>
+                    {repo && (
+                        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11141a] p-5">
+                            <DynamicForm
+                                entityPath="/backup/pgsql"
+                                initialData={repo}
+                                mode="edit"
+                                darkMode={darkMode}
+                                onSuccess={() => {
+                                    showSuccess('Repository updated');
+                                    loadAll();
+                                }}
+                            />
+                        </div>
+                    )}
                     <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11141a] p-5">
                         <h3 className="text-sm font-semibold text-slate-900 dark:text-white mb-2">
                             Linked PostgreSQL Clusters ({clusters.length})

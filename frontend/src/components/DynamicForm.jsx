@@ -251,23 +251,39 @@ const DynamicForm = ({
             const detail = err.response?.data?.detail;
             if (detail) {
                 const errors = {};
+                const formLevelMessages = [];
                 const details = Array.isArray(detail) ? detail : [detail];
+                const knownProps = schema?.jsonschema?.properties || {};
 
-                details.forEach(err => {
-                    if (err.loc && Array.isArray(err.loc)) {
-                        let pathParts = err.loc;
+                details.forEach(item => {
+                    if (typeof item === 'string') {
+                        formLevelMessages.push(item);
+                        return;
+                    }
+                    if (item?.loc && Array.isArray(item.loc)) {
+                        let pathParts = item.loc;
                         // Skip request parts
                         if (['body', 'query', 'header'].includes(pathParts[0])) {
                             pathParts = pathParts.slice(1);
                         }
                         const fieldName = pathParts[pathParts.length - 1];
-                        errors[fieldName] = err.msg;
+                        if (fieldName && fieldName !== '__root__' && Object.prototype.hasOwnProperty.call(knownProps, fieldName)) {
+                            errors[fieldName] = item.msg;
+                        } else if (item.msg) {
+                            formLevelMessages.push(item.msg);
+                        }
+                    } else if (item?.msg) {
+                        formLevelMessages.push(item.msg);
                     }
                 });
 
                 if (Object.keys(errors).length > 0) {
                     setFieldErrors(errors);
-                    setError('Please fix the errors below.');
+                    setError(
+                        formLevelMessages.length > 0
+                            ? formLevelMessages.join(' ')
+                            : 'Please fix the errors below.'
+                    );
                     if (groupedFieldsets.length > 0) {
                         const firstErrorFs = groupedFieldsets.find(fs =>
                             fs.properties.some(([fieldName]) => errors[fieldName])
@@ -276,6 +292,8 @@ const DynamicForm = ({
                             setActiveFieldset(firstErrorFs.id);
                         }
                     }
+                } else if (formLevelMessages.length > 0) {
+                    setError(formLevelMessages.join(' '));
                 } else {
                     setError(err.response?.data?.detail?.msg || err.message || 'Submission failed');
                 }
