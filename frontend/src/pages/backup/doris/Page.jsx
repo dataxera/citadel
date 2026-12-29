@@ -60,7 +60,7 @@ const DorisBackupPage = () => {
                 icon={Archive}
                 entityPath={BASE_PATH}
                 initialData={{
-                    default_retention_count: 7,
+                    retention_policy: '30d',
                 }}
                 darkMode={darkMode}
                 onBack={handleBack}
@@ -116,7 +116,7 @@ const DorisBackupPage = () => {
                     <span className="font-mono">{repo.backup_destination}</span>
                 )}
                 renderBadges={(repo) => [
-                    { text: `Keep ${repo.default_retention_count || 7}`, variant: 'dxc-badge-neutral' },
+                    { text: repo.retention_policy || '30d', variant: 'dxc-badge-neutral' },
                 ]}
                 deleteModalConfig={{
                     title: 'Delete Doris Backup Repository',

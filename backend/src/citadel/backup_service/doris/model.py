@@ -164,14 +164,19 @@ def validate_ddl_objects(
     return {k: bool(raw.get(k, False)) for k in DDL_OBJECT_KEYS}
 
 
-def _validate_retention_count(v: Any, default: int = 7) -> int:
-    """Validate that retention count is an integer between 1 and 365."""
-    if v is None:
+RETENTION_DURATION_RE = re.compile(r"^([1-9][0-9]*)([hdw])$")
+
+
+def validate_retention_policy(raw: Any, *, default: str = "30d") -> str:
+    """Validate a duration-based retention policy such as '24h', '7d', '30d', or '4w'."""
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
         return default
-    val = int(v)
-    if val < 1 or val > 365:
-        raise ValueError("retention_count must be between 1 and 365")
-    return val
+    cleaned = str(raw).strip().lower()
+    if not RETENTION_DURATION_RE.match(cleaned):
+        raise ValueError(
+            f"Invalid retention_policy '{raw}': must be a positive duration using h, d, or w (e.g. '24h', '7d', '30d', '4w')"
+        )
+    return cleaned
 
 
 class DorisBackupRepository(BackupRepositoryBase, table=True):
@@ -179,13 +184,13 @@ class DorisBackupRepository(BackupRepositoryBase, table=True):
 
     __tablename__ = "dxc_doris_backup_repo"
 
-    default_retention_count: int = Field(default=7)
+    retention_policy: str = Field(default="30d")
 
-    @field_validator("default_retention_count", mode="before")
+    @field_validator("retention_policy", mode="before")
     @classmethod
-    def validate_retention_count(cls, v: Any) -> int:
-        """Validate that default_retention_count is between 1 and 365."""
-        return _validate_retention_count(v, default=7)
+    def validate_retention(cls, v: Any) -> str:
+        """Validate that retention_policy is a valid duration string (e.g. '7d', '30d')."""
+        return validate_retention_policy(v, default="30d")
 
 
 class DorisBackupSchedule(BackupScheduleBase, table=True):
@@ -212,7 +217,7 @@ class DorisBackupSchedule(BackupScheduleBase, table=True):
     )
     databases: Optional[str] = Field(default=None)
     table_scope: dict[str, Any] = Field(default_factory=dict, sa_type=JSONType())
-    retention_count: int = Field(default=7)
+    retention_policy: str = Field(default="30d")
 
     @field_validator("databases", mode="before")
     @classmethod
@@ -226,11 +231,11 @@ class DorisBackupSchedule(BackupScheduleBase, table=True):
         """Validate optional table/partition include or exclude scope."""
         return validate_table_scope(v)
 
-    @field_validator("retention_count", mode="before")
+    @field_validator("retention_policy", mode="before")
     @classmethod
-    def validate_retention_count(cls, v: Any) -> int:
-        """Validate that retention_count is between 1 and 365."""
-        return _validate_retention_count(v, default=7)
+    def validate_retention(cls, v: Any) -> str:
+        """Validate that retention_policy is a valid duration string (e.g. '7d', '30d')."""
+        return validate_retention_policy(v, default="30d")
 
 
 class DorisBackupRecord(BackupRecordBase, table=True):
@@ -279,7 +284,7 @@ class DorisDdlBackupSchedule(BackupScheduleBase, table=True):
     )
     databases: Optional[str] = Field(default=None)
     include_objects: dict[str, Any] = Field(default_factory=dict, sa_type=JSONType())
-    retention_count: int = Field(default=7)
+    retention_policy: str = Field(default="30d")
 
     @field_validator("databases", mode="before")
     @classmethod
@@ -287,11 +292,11 @@ class DorisDdlBackupSchedule(BackupScheduleBase, table=True):
         """Validate optional comma-separated Doris database allowlist."""
         return validate_database_list(v)
 
-    @field_validator("retention_count", mode="before")
+    @field_validator("retention_policy", mode="before")
     @classmethod
-    def validate_retention_count(cls, v: Any) -> int:
-        """Validate that retention_count is between 1 and 365."""
-        return _validate_retention_count(v, default=7)
+    def validate_retention(cls, v: Any) -> str:
+        """Validate that retention_policy is a valid duration string (e.g. '7d', '30d')."""
+        return validate_retention_policy(v, default="30d")
 
 
 class DorisDdlBackupRecord(BackupRecordBase, table=True):
@@ -340,7 +345,7 @@ class DorisExportSchedule(BackupScheduleBase, table=True):
     table_scope: dict[str, Any] = Field(default_factory=dict, sa_type=JSONType())
     file_format: Literal["parquet"] = Field(default="parquet", sa_type=String())
     parallelism: int = Field(default=1)
-    retention_count: int = Field(default=7)
+    retention_policy: str = Field(default="30d")
 
     @field_validator("table_scope", mode="before")
     @classmethod
@@ -357,11 +362,11 @@ class DorisExportSchedule(BackupScheduleBase, table=True):
             raise ValueError("parallelism must be between 1 and 32")
         return val
 
-    @field_validator("retention_count", mode="before")
+    @field_validator("retention_policy", mode="before")
     @classmethod
-    def validate_retention_count(cls, v: Any) -> int:
-        """Validate that retention_count is between 1 and 365."""
-        return _validate_retention_count(v, default=7)
+    def validate_retention(cls, v: Any) -> str:
+        """Validate that retention_policy is a valid duration string (e.g. '7d', '30d')."""
+        return validate_retention_policy(v, default="30d")
 
 
 class DorisExportRecord(BackupRecordBase, table=True):

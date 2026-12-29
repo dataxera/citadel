@@ -318,9 +318,10 @@ def test_new_schedule_and_record_models():
         name="nightly-ddl",
         schedule="0 3 * * *",
         preset="schema_only",
-        retention_count=10,
+        retention_policy="10d",
     )
     assert ddl_sched.preset == "schema_only"
+    assert ddl_sched.retention_policy == "10d"
 
     ddl_rec = DorisDdlBackupRecord(
         repository_id=1,
@@ -337,9 +338,10 @@ def test_new_schedule_and_record_models():
         schedule="0 4 * * 0",
         file_format="parquet",
         parallelism=4,
-        retention_count=4,
+        retention_policy="4w",
     )
     assert exp_sched.parallelism == 4
+    assert exp_sched.retention_policy == "4w"
 
     with pytest.raises(ValueError, match="parallelism"):
         DorisExportSchedule.model_validate(

@@ -39,7 +39,7 @@ const ExportsTab = ({ repoId, dorisClusters, darkMode = true }) => {
         platform_id: '',
         schedule: '0 4 * * *',
         parallelism: 1,
-        retention_count: 7,
+        retention_policy: '30d',
         table_scope: { mode: 'include', entries: [] },
     });
 
@@ -107,7 +107,7 @@ const ExportsTab = ({ repoId, dorisClusters, darkMode = true }) => {
                 platform_id: Number(scheduleForm.platform_id),
                 schedule: scheduleForm.schedule,
                 parallelism: Number(scheduleForm.parallelism) || 1,
-                retention_count: Number(scheduleForm.retention_count) || 7,
+                retention_policy: scheduleForm.retention_policy || '30d',
                 table_scope: scheduleForm.table_scope.entries.length ? scheduleForm.table_scope : null,
             });
             showSuccess('Export schedule created');
@@ -245,7 +245,7 @@ const ExportsTab = ({ repoId, dorisClusters, darkMode = true }) => {
                         { key: 'cluster_name', label: 'Cluster', nowrap: true, render: (s) => s.cluster_name || '—' },
                         { key: 'schedule', label: 'Cron', mono: true, nowrap: true },
                         { key: 'parallelism', label: 'Parallelism', nowrap: true },
-                        { key: 'retention_count', label: 'Keep', nowrap: true },
+                        { key: 'retention_policy', label: 'Retention', mono: true, nowrap: true },
                         {
                             key: 'actions',
                             label: 'Actions',
@@ -323,8 +323,8 @@ const ExportsTab = ({ repoId, dorisClusters, darkMode = true }) => {
                             <input type="number" min={1} max={32} value={scheduleForm.parallelism} onChange={(e) => setScheduleForm((f) => ({ ...f, parallelism: e.target.value }))} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2" />
                         </div>
                         <div>
-                            <label className="block font-medium mb-1">Retention Count</label>
-                            <input type="number" min={1} max={365} value={scheduleForm.retention_count} onChange={(e) => setScheduleForm((f) => ({ ...f, retention_count: e.target.value }))} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2" />
+                            <label className="block font-medium mb-1">Retention Policy</label>
+                            <input type="text" value={scheduleForm.retention_policy} onChange={(e) => setScheduleForm((f) => ({ ...f, retention_policy: e.target.value }))} placeholder="30d" className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 font-mono" />
                         </div>
                     </div>
                     <div className="flex justify-end gap-2">

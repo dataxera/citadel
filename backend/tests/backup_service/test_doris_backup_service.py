@@ -10,6 +10,7 @@ from citadel.backup_service.doris.model import (
     DorisBackupRepository,
     DorisBackupSchedule,
     validate_database_list,
+    validate_retention_policy,
 )
 from citadel.backup_service.doris.service import (
     DorisBackupService,
@@ -31,17 +32,26 @@ def test_validate_database_list():
 
 
 def test_doris_backup_repo_and_schedule_validation():
-    """Doris backup repository and schedule enforce retention bounds and cron format."""
+    """Doris backup repository and schedule enforce duration-based retention and cron format."""
     repo = DorisBackupRepository.model_validate(
         {
             "name": "doris-repo-1",
             "title": "Doris Repo 1",
             "s3_storage_id": 1,
             "backup_destination": "s3://doris-backups/prod/",
-            "default_retention_count": 14,
+            "retention_policy": "14d",
         }
     )
     assert repo.backup_destination == "s3://doris-backups/prod"
+    assert repo.retention_policy == "14d"
+
+    assert validate_retention_policy("7D") == "7d"
+    assert validate_retention_policy("24h") == "24h"
+    assert validate_retention_policy("4w") == "4w"
+    with pytest.raises(ValueError):
+        validate_retention_policy("0d")
+    with pytest.raises(ValueError):
+        validate_retention_policy("30m")
 
     with pytest.raises(ValidationError):
         DorisBackupRepository.model_validate(
@@ -50,7 +60,7 @@ def test_doris_backup_repo_and_schedule_validation():
                 "title": "Doris Bad Ret",
                 "s3_storage_id": 1,
                 "backup_destination": "s3://doris-backups/prod",
-                "default_retention_count": 0,
+                "retention_policy": "0d",
             }
         )
 
@@ -59,9 +69,10 @@ def test_doris_backup_repo_and_schedule_validation():
         platform_id=5,
         name="nightly",
         schedule="0 2 * * *",
-        retention_count=7,
+        retention_policy="7d",
     )
     assert sched.enabled is True
+    assert sched.retention_policy == "7d"
     assert _schedule_resource_names(9) == (
         "doris-bkp-sched-9",
         "doris-bkp-sched-9-secret",

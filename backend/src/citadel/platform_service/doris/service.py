@@ -419,15 +419,6 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
                 "placeholder": "0 2 * * *",
                 "fieldset": "backup",
             },
-            "backup_retention_count": {
-                "order": 34,
-                "type": "range",
-                "min": 1,
-                "max": 365,
-                "step": 1,
-                "label": "Retention (Snapshots)",
-                "fieldset": "backup",
-            },
             "backup_databases": {
                 "order": 35,
                 "label": "Database Allowlist (Optional)",
@@ -528,7 +519,6 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
                 "repo_name": repo_name,
                 "backup_destination": model.backup_destination,
                 "backup_schedule": model.backup_schedule or "0 2 * * *",
-                "backup_retention_count": model.backup_retention_count or 7,
                 "backup_databases": model.backup_databases,
                 "snapshots": [],
                 "jobs": [],
@@ -608,7 +598,6 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
             "repo_name": repo_name,
             "backup_destination": model.backup_destination,
             "backup_schedule": model.backup_schedule or "0 2 * * *",
-            "backup_retention_count": model.backup_retention_count or 7,
             "backup_databases": model.backup_databases,
             "snapshots": snapshots,
             "jobs": jobs,
@@ -682,7 +671,7 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
         safe_job_suffix = re.sub(r"[^a-z0-9-]+", "-", resolved_backup_id.lower()).strip("-")
         job_name = f"{model.name}-bkp-{safe_job_suffix}"[:63].rstrip("-")
         db_allowlist = ",".join(validated_dbs)
-        retention_count = str(model.backup_retention_count or 7)
+        retention_policy = "30d"
         secret_name = f"{model.name}-backup-secret"
         cm_name = f"{model.name}-backup-scripts"
         admin_pass = _decrypt_or_raw(model.admin_password)
@@ -790,7 +779,7 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
                                             "name": "S3_USE_PATH_STYLE",
                                             "value": "true" if s3_info["use_path_style"] else "false",
                                         },
-                                        {"name": "RETENTION_COUNT", "value": retention_count},
+                                        {"name": "RETENTION_POLICY", "value": retention_policy},
                                         {"name": "BACKUP_DATABASES", "value": db_allowlist},
                                         {"name": "BACKUP_ID", "value": resolved_backup_id},
                                         {"name": "TRIGGER_TYPE", "value": "manual"},

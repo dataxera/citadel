@@ -67,6 +67,7 @@ from .model import (
     DorisExportSchedule,
     validate_database_list,
     validate_ddl_objects,
+    validate_retention_policy,
     validate_table_scope,
 )
 
@@ -145,10 +146,10 @@ class DorisBackupService(Service[DorisBackupRepository], BackupServiceBase):
             },
             {
                 "id": "policy",
-                "label": "Policy",
-                "description": "Default snapshot retention settings for this repository.",
+                "label": "Retention Policy",
+                "description": "Time-based retention duration for pruning expired backups (e.g. 24h, 7d, 30d, 4w).",
                 "order": 2,
-                "fields": ["default_retention_count"],
+                "fields": ["retention_policy"],
             },
         ]
 
@@ -158,10 +159,10 @@ class DorisBackupService(Service[DorisBackupRepository], BackupServiceBase):
         base = cls.base_widgets()
         base.update(
             {
-                "default_retention_count": {
+                "retention_policy": {
                     "order": 20,
-                    "label": "Default Retention Count",
-                    "type": "number",
+                    "label": "Retention Policy",
+                    "placeholder": "e.g. 24h, 7d, 30d, 4w",
                     "fieldset": "policy",
                 },
             }
@@ -233,7 +234,7 @@ class DorisBackupService(Service[DorisBackupRepository], BackupServiceBase):
         repo_name: str,
         s3_info: dict[str, Any],
         secret_name: str,
-        retention_count: int,
+        retention_policy: str,
         db_allowlist: str,
         trigger_type: str,
         backup_id: str | None = None,
@@ -257,7 +258,7 @@ class DorisBackupService(Service[DorisBackupRepository], BackupServiceBase):
                 "name": "S3_USE_PATH_STYLE",
                 "value": "true" if s3_info["use_path_style"] else "false",
             },
-            {"name": "RETENTION_COUNT", "value": str(retention_count)},
+            {"name": "RETENTION_POLICY", "value": str(retention_policy)},
             {"name": "BACKUP_DATABASES", "value": db_allowlist},
             {"name": "TRIGGER_TYPE", "value": trigger_type},
             {
@@ -317,7 +318,7 @@ class DorisBackupService(Service[DorisBackupRepository], BackupServiceBase):
             repo_name,
             s3_info,
             secret_name,
-            sched.retention_count,
+            sched.retention_policy,
             sched.databases or "",
             "scheduled",
             extra_env=(
@@ -518,7 +519,7 @@ class DorisBackupService(Service[DorisBackupRepository], BackupServiceBase):
                     "project_name": project_name,
                     "databases": sched.databases,
                     "table_scope": sched.table_scope or {},
-                    "retention_count": sched.retention_count,
+                    "retention_policy": sched.retention_policy,
                     "last_run_at": sched.last_run_at.isoformat()
                     if sched.last_run_at
                     else None,
@@ -537,12 +538,15 @@ class DorisBackupService(Service[DorisBackupRepository], BackupServiceBase):
         enabled: bool = True,
         databases: str | None = None,
         table_scope: dict[str, Any] | None = None,
-        retention_count: int | None = None,
+        retention_policy: str | None = None,
     ) -> DorisBackupSchedule:
         """Create a Doris backup schedule and deploy its Kubernetes CronJob."""
         validate_cron_expression(schedule)
         validated_dbs = validate_database_list(databases)
         validated_scope = validate_table_scope(table_scope)
+        validated_retention = validate_retention_policy(
+            retention_policy, default=repo.retention_policy
+        )
         doris_svc = self._doris_svc()
         cluster = await doris_svc.get(platform_id)
 
@@ -554,7 +558,7 @@ class DorisBackupService(Service[DorisBackupRepository], BackupServiceBase):
             enabled=enabled,
             databases=validated_dbs,
             table_scope=validated_scope,
-            retention_count=retention_count or repo.default_retention_count,
+            retention_policy=validated_retention,
         )
         self.session.add(sched)
         await self.session.flush()
@@ -573,7 +577,7 @@ class DorisBackupService(Service[DorisBackupRepository], BackupServiceBase):
         enabled: bool | None = None,
         databases: str | None = None,
         table_scope: dict[str, Any] | None = None,
-        retention_count: int | None = None,
+        retention_policy: str | None = None,
     ) -> DorisBackupSchedule:
         """Update a Doris backup schedule and reconcile its Kubernetes CronJob."""
         sched = await self.session.get(DorisBackupSchedule, schedule_id)
@@ -590,10 +594,10 @@ class DorisBackupService(Service[DorisBackupRepository], BackupServiceBase):
             sched.databases = validate_database_list(databases)
         if table_scope is not None:
             sched.table_scope = validate_table_scope(table_scope)
-        if retention_count is not None:
-            if retention_count < 1 or retention_count > 365:
-                raise ValueError("retention_count must be between 1 and 365")
-            sched.retention_count = retention_count
+        if retention_policy is not None:
+            sched.retention_policy = validate_retention_policy(
+                retention_policy, default=repo.retention_policy
+            )
 
         self.session.add(sched)
         await self.session.flush()
@@ -714,7 +718,7 @@ class DorisBackupService(Service[DorisBackupRepository], BackupServiceBase):
             repo_name,
             s3_info,
             secret_name,
-            repo.default_retention_count,
+            repo.retention_policy,
             ",".join(validated_dbs),
             "manual",
             backup_id=resolved_backup_id,
@@ -1582,7 +1586,7 @@ class DorisBackupService(Service[DorisBackupRepository], BackupServiceBase):
                     "preset": s.preset,
                     "databases": s.databases,
                     "include_objects": s.include_objects or {},
-                    "retention_count": s.retention_count,
+                    "retention_policy": s.retention_policy,
                     "last_run_at": s.last_run_at.isoformat() if s.last_run_at else None,
                     "last_status": s.last_status,
                 }
@@ -1600,12 +1604,15 @@ class DorisBackupService(Service[DorisBackupRepository], BackupServiceBase):
         enabled: bool = True,
         databases: str | None = None,
         include_objects: dict[str, Any] | None = None,
-        retention_count: int | None = None,
+        retention_policy: str | None = None,
     ) -> DorisDdlBackupSchedule:
         """Create a DDL & Metadata backup schedule and deploy its CronJob."""
         validate_cron_expression(schedule)
         validated_dbs = validate_database_list(databases)
         normalized_objs = validate_ddl_objects(include_objects, preset=preset)
+        validated_retention = validate_retention_policy(
+            retention_policy, default=repo.retention_policy
+        )
         cluster = await self._doris_svc().get(platform_id)
         sched = DorisDdlBackupSchedule(
             repository_id=repo.id,
@@ -1616,7 +1623,7 @@ class DorisBackupService(Service[DorisBackupRepository], BackupServiceBase):
             preset=preset,
             databases=validated_dbs,
             include_objects=normalized_objs,
-            retention_count=retention_count or repo.default_retention_count,
+            retention_policy=validated_retention,
         )
         self.session.add(sched)
         await self.session.flush()
@@ -1635,7 +1642,7 @@ class DorisBackupService(Service[DorisBackupRepository], BackupServiceBase):
         )
         env_list = self._build_env_list(
             cluster, namespace, fe_svc, repository_name_for(cluster.name), s3_info,
-            f"{base}-secret", sched.retention_count, sched.databases or "", "scheduled",
+            f"{base}-secret", sched.retention_policy, sched.databases or "", "scheduled",
             extra_env={
                 "DDL_PRESET": sched.preset,
                 "DDL_OBJECTS_JSON": json.dumps(sched.include_objects),
@@ -1729,7 +1736,7 @@ class DorisBackupService(Service[DorisBackupRepository], BackupServiceBase):
         )
         env_list = self._build_env_list(
             cluster, namespace, fe_svc, repository_name_for(cluster.name), s3_info,
-            secret_name, repo.default_retention_count, ",".join(validated_dbs), "manual",
+            secret_name, repo.retention_policy, ",".join(validated_dbs), "manual",
             backup_id=resolved_id,
             extra_env={
                 "DDL_PRESET": preset,
@@ -1978,7 +1985,7 @@ class DorisBackupService(Service[DorisBackupRepository], BackupServiceBase):
                     "table_scope": s.table_scope or {},
                     "file_format": s.file_format,
                     "parallelism": s.parallelism,
-                    "retention_count": s.retention_count,
+                    "retention_policy": s.retention_policy,
                     "last_run_at": s.last_run_at.isoformat() if s.last_run_at else None,
                     "last_status": s.last_status,
                 }
@@ -1995,13 +2002,16 @@ class DorisBackupService(Service[DorisBackupRepository], BackupServiceBase):
         enabled: bool = True,
         table_scope: dict[str, Any] | None = None,
         parallelism: int = 1,
-        retention_count: int | None = None,
+        retention_policy: str | None = None,
     ) -> DorisExportSchedule:
         """Create a Parquet export schedule and deploy its CronJob."""
         validate_cron_expression(schedule)
         validated_scope = validate_table_scope(table_scope)
         if parallelism < 1 or parallelism > 32:
             raise ValueError("parallelism must be between 1 and 32")
+        validated_retention = validate_retention_policy(
+            retention_policy, default=repo.retention_policy
+        )
         cluster = await self._doris_svc().get(platform_id)
         sched = DorisExportSchedule(
             repository_id=repo.id,
@@ -2012,7 +2022,7 @@ class DorisBackupService(Service[DorisBackupRepository], BackupServiceBase):
             table_scope=validated_scope,
             file_format="parquet",
             parallelism=parallelism,
-            retention_count=retention_count or repo.default_retention_count,
+            retention_policy=validated_retention,
         )
         self.session.add(sched)
         await self.session.flush()
@@ -2031,7 +2041,7 @@ class DorisBackupService(Service[DorisBackupRepository], BackupServiceBase):
         )
         env_list = self._build_env_list(
             cluster, namespace, fe_svc, repository_name_for(cluster.name), s3_info,
-            f"{base}-secret", sched.retention_count, "", "scheduled",
+            f"{base}-secret", sched.retention_policy, "", "scheduled",
             extra_env={
                 "EXPORT_FORMAT": "parquet",
                 "EXPORT_PARALLELISM": str(sched.parallelism),
@@ -2124,7 +2134,7 @@ class DorisBackupService(Service[DorisBackupRepository], BackupServiceBase):
         )
         env_list = self._build_env_list(
             cluster, namespace, fe_svc, repository_name_for(cluster.name), s3_info,
-            secret_name, repo.default_retention_count, "", "manual",
+            secret_name, repo.retention_policy, "", "manual",
             backup_id=resolved_id,
             extra_env={
                 "EXPORT_FORMAT": "parquet",

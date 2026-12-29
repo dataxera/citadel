@@ -28,6 +28,38 @@ SYSTEM_DATABASES = {"information_schema", "__internal_schema", "mysql"}
 VALID_IDENTIFIER_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]{0,63}$")
 VALID_SNAPSHOT_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9_]{0,63}$")
 VALID_BACKUP_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
+RETENTION_DURATION_RE = re.compile(r"^([1-9][0-9]*)([hdw])$")
+
+
+def parse_retention_timedelta(policy: str) -> datetime.timedelta | None:
+    """Parse a duration retention policy string (e.g. '24h', '7d', '30d', '4w') into a timedelta."""
+    cleaned = str(policy or "").strip().lower()
+    match = RETENTION_DURATION_RE.match(cleaned)
+    if not match:
+        return None
+    amount = int(match.group(1))
+    unit = match.group(2)
+    if unit == "h":
+        return datetime.timedelta(hours=amount)
+    if unit == "d":
+        return datetime.timedelta(days=amount)
+    if unit == "w":
+        return datetime.timedelta(weeks=amount)
+    return None
+
+
+def _parse_iso_dt(value: str) -> datetime.datetime | None:
+    """Parse an ISO-8601 timestamp string into a timezone-aware UTC datetime."""
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    try:
+        dt = datetime.datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=datetime.timezone.utc)
+        return dt
+    except ValueError:
+        return None
 
 _MAX_LOG_CHARS = 200_000
 _LOG_BUFFER: list[str] = []
@@ -306,22 +338,22 @@ class SigV4S3Client:
 def prune_prefix_manifests(
     s3: SigV4S3Client,
     cluster_root: str,
-    retention_count: int,
+    retention_policy: str,
     manifest_suffix: str = "/manifest.json",
 ) -> None:
-    """Prune expired backup directories under cluster_root beyond retention_count."""
-    if retention_count <= 0:
+    """Prune expired backup directories under cluster_root older than retention_policy."""
+    delta = parse_retention_timedelta(retention_policy)
+    if delta is None:
         return
+    cutoff = datetime.datetime.now(datetime.timezone.utc) - delta
     keys = [k for k in s3.list_keys(cluster_root) if k.endswith(manifest_suffix)]
-    manifests = []
     for mk in keys:
         data = s3.get_json(mk)
-        if isinstance(data, dict):
-            data["_manifest_key"] = mk
-            manifests.append(data)
-    manifests.sort(key=lambda item: str(item.get("created_at") or ""), reverse=True)
-    for old in manifests[retention_count:]:
-        mk = str(old.get("_manifest_key") or "")
+        if not isinstance(data, dict):
+            continue
+        ts = _parse_iso_dt(str(data.get("completed_at") or data.get("created_at") or ""))
+        if ts is None or ts >= cutoff:
+            continue
         if not mk.startswith(cluster_root) or not mk.endswith(manifest_suffix):
             continue
         dir_prefix = mk[: -len("manifest.json")]
@@ -353,10 +385,12 @@ from doris_backup_common import (
     VALID_IDENTIFIER_RE,
     VALID_SNAPSHOT_RE,
     SigV4S3Client,
+    _parse_iso_dt,
     escape_sql,
     get_logs,
     load_table_scope,
     log,
+    parse_retention_timedelta,
     parse_tsv,
     reset_logs,
     run_sql,
@@ -411,10 +445,12 @@ def _prune_old_backups(
     base_prefix: str,
     cluster_name: str,
     repo_name: str,
-    retention_count: int,
+    retention_policy: str,
 ) -> None:
-    if retention_count <= 0:
+    delta = parse_retention_timedelta(retention_policy)
+    if delta is None:
         return
+    cutoff = datetime.datetime.now(datetime.timezone.utc) - delta
     clean_base = base_prefix.strip("/")
     m_prefix = (
         f"{clean_base}/_citadel_doris_backups/{cluster_name}/"
@@ -427,14 +463,17 @@ def _prune_old_backups(
         else f"__palo_repository_{repo_name}/"
     )
     manifest_keys = [k for k in s3.list_keys(m_prefix) if k.endswith(".json")]
-    manifests = []
+    expired = []
     for mk in manifest_keys:
         data = s3.get_json(mk)
-        if isinstance(data, dict):
-            data["_manifest_key"] = mk
-            manifests.append(data)
-    manifests.sort(key=lambda item: str(item.get("created_at") or ""), reverse=True)
-    for old in manifests[retention_count:]:
+        if not isinstance(data, dict):
+            continue
+        ts = _parse_iso_dt(str(data.get("completed_at") or data.get("created_at") or ""))
+        if ts is None or ts >= cutoff:
+            continue
+        data["_manifest_key"] = mk
+        expired.append(data)
+    for old in expired:
         old_id = str(old.get("backup_id") or "")
         log(f"Pruning expired backup '{old_id}'...")
         for db_entry in old.get("databases") or []:
@@ -488,7 +527,7 @@ def main() -> int:
     s3_secret_key = os.environ["S3_SECRET_KEY"]
     s3_verify_ssl = os.environ.get("S3_VERIFY_SSL", "true").lower() in ("true", "1", "yes")
     s3_use_path_style = os.environ.get("S3_USE_PATH_STYLE", "true").lower() in ("true", "1", "yes")
-    retention_count = int(os.environ.get("RETENTION_COUNT", "7") or "0")
+    retention_policy = os.environ.get("RETENTION_POLICY", "30d").strip() or "30d"
     trigger_type = os.environ.get("TRIGGER_TYPE", "scheduled").strip() or "scheduled"
     requested_dbs_raw = os.environ.get("BACKUP_DATABASES", "").strip()
     requested_backup_id = os.environ.get("BACKUP_ID", "").strip()
@@ -695,8 +734,8 @@ def main() -> int:
     except Exception as exc:
         log(f"Failed to upload manifest '{m_key}': {exc}")
 
-    if overall_status == "completed" and retention_count > 0:
-        _prune_old_backups(s3, s3_prefix, cluster_name, repo_name, retention_count)
+    if overall_status == "completed" and retention_policy:
+        _prune_old_backups(s3, s3_prefix, cluster_name, repo_name, retention_policy)
 
     return 1 if any_failed else 0
 
@@ -761,7 +800,7 @@ def main() -> int:
     s3_secret_key = os.environ["S3_SECRET_KEY"]
     s3_verify_ssl = os.environ.get("S3_VERIFY_SSL", "true").lower() in ("true", "1", "yes")
     s3_use_path_style = os.environ.get("S3_USE_PATH_STYLE", "true").lower() in ("true", "1", "yes")
-    retention_count = int(os.environ.get("RETENTION_COUNT", "7") or "0")
+    retention_policy = os.environ.get("RETENTION_POLICY", "30d").strip() or "30d"
     trigger_type = os.environ.get("TRIGGER_TYPE", "scheduled").strip() or "scheduled"
     preset = os.environ.get("DDL_PRESET", "full_metadata").strip() or "full_metadata"
     requested_dbs_raw = os.environ.get("BACKUP_DATABASES", "").strip()
@@ -1031,8 +1070,8 @@ def main() -> int:
     except Exception as exc:
         log(f"Failed to upload DDL manifest: {exc}")
 
-    if overall_status == "completed" and retention_count > 0:
-        prune_prefix_manifests(s3, cluster_root, retention_count)
+    if overall_status == "completed" and retention_policy:
+        prune_prefix_manifests(s3, cluster_root, retention_policy)
 
     return 0 if overall_status == "completed" else 1
 
@@ -1062,10 +1101,12 @@ from doris_backup_common import (
     VALID_BACKUP_ID_RE,
     VALID_IDENTIFIER_RE,
     SigV4S3Client,
+    _parse_iso_dt,
     escape_sql,
     get_logs,
     load_table_scope,
     log,
+    parse_retention_timedelta,
     parse_tsv,
     prune_prefix_manifests,
     reset_logs,
@@ -1087,7 +1128,7 @@ def main() -> int:
     s3_secret_key = os.environ["S3_SECRET_KEY"]
     s3_verify_ssl = os.environ.get("S3_VERIFY_SSL", "true").lower() in ("true", "1", "yes")
     s3_use_path_style = os.environ.get("S3_USE_PATH_STYLE", "true").lower() in ("true", "1", "yes")
-    retention_count = int(os.environ.get("RETENTION_COUNT", "7") or "0")
+    retention_policy = os.environ.get("RETENTION_POLICY", "30d").strip() or "30d"
     trigger_type = os.environ.get("TRIGGER_TYPE", "scheduled").strip() or "scheduled"
     parallelism = max(1, min(32, int(os.environ.get("EXPORT_PARALLELISM", "1") or "1")))
     requested_backup_id = os.environ.get("BACKUP_ID", "").strip()
@@ -1268,8 +1309,8 @@ def main() -> int:
     except Exception as exc:
         log(f"Failed to upload export manifest: {exc}")
 
-    if overall_status == "completed" and retention_count > 0:
-        prune_prefix_manifests(s3, cluster_root, retention_count)
+    if overall_status == "completed" and retention_policy:
+        prune_prefix_manifests(s3, cluster_root, retention_policy)
 
     return 0 if overall_status == "completed" else 1
 

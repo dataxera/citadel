@@ -25,7 +25,7 @@ class CreateDorisSchedulePayload(BaseModel):
     enabled: bool = True
     databases: Optional[str] = None
     table_scope: Optional[dict[str, Any]] = None
-    retention_count: Optional[int] = None
+    retention_policy: Optional[str] = None
 
 
 class UpdateDorisSchedulePayload(BaseModel):
@@ -36,7 +36,7 @@ class UpdateDorisSchedulePayload(BaseModel):
     enabled: Optional[bool] = None
     databases: Optional[str] = None
     table_scope: Optional[dict[str, Any]] = None
-    retention_count: Optional[int] = None
+    retention_policy: Optional[str] = None
 
 
 class TriggerDorisManualBackupPayload(BaseModel):
@@ -70,7 +70,7 @@ class CreateDorisDdlSchedulePayload(BaseModel):
     enabled: bool = True
     databases: Optional[str] = None
     include_objects: Optional[dict[str, bool]] = None
-    retention_count: Optional[int] = None
+    retention_policy: Optional[str] = None
 
 
 class TriggerDorisDdlBackupPayload(BaseModel):
@@ -102,7 +102,7 @@ class CreateDorisExportSchedulePayload(BaseModel):
     enabled: bool = True
     table_scope: Optional[dict[str, Any]] = None
     parallelism: int = 1
-    retention_count: Optional[int] = None
+    retention_policy: Optional[str] = None
 
 
 class TriggerDorisExportBackupPayload(BaseModel):
@@ -315,12 +315,10 @@ async def get_doris_schedule_form(
                         "title": "Cron Expression",
                         "default": "0 2 * * *",
                     },
-                    "retention_count": {
-                        "type": "integer",
-                        "title": "Retention Count",
-                        "default": 7,
-                        "minimum": 1,
-                        "maximum": 365,
+                    "retention_policy": {
+                        "type": "string",
+                        "title": "Retention Policy",
+                        "default": "30d",
                     },
                     "table_scope": {
                         "type": ["object", "null"],
@@ -348,9 +346,10 @@ async def get_doris_schedule_form(
                     "placeholder": "0 2 * * *",
                     "order": 3,
                 },
-                "retention_count": {
-                    "type": "integer",
-                    "label": "Retention Count",
+                "retention_policy": {
+                    "type": "string",
+                    "label": "Retention Policy",
+                    "placeholder": "e.g. 24h, 7d, 30d, 4w",
                     "order": 4,
                 },
                 "table_scope": {
@@ -528,7 +527,7 @@ async def create_doris_schedule(
             enabled=payload.enabled,
             databases=payload.databases,
             table_scope=payload.table_scope,
-            retention_count=payload.retention_count,
+            retention_policy=payload.retention_policy,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -559,7 +558,7 @@ async def update_doris_schedule(
             enabled=payload.enabled,
             databases=payload.databases,
             table_scope=payload.table_scope,
-            retention_count=payload.retention_count,
+            retention_policy=payload.retention_policy,
         )
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -768,7 +767,7 @@ async def create_doris_ddl_schedule(
             enabled=payload.enabled,
             databases=payload.databases,
             include_objects=payload.include_objects,
-            retention_count=payload.retention_count,
+            retention_policy=payload.retention_policy,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -986,7 +985,7 @@ async def create_doris_export_schedule(
             enabled=payload.enabled,
             table_scope=payload.table_scope,
             parallelism=payload.parallelism,
-            retention_count=payload.retention_count,
+            retention_policy=payload.retention_policy,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

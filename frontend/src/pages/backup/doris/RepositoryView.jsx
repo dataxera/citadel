@@ -320,7 +320,7 @@ const DorisBackupRepositoryView = ({ repoId, darkMode = true }) => {
                             { key: 'cluster_name', label: 'Cluster', nowrap: true, render: (s) => s.cluster_name || '—' },
                             { key: 'schedule', label: 'Cron', mono: true, nowrap: true },
                             { key: 'databases', label: 'Databases', render: (s) => s.databases || 'All' },
-                            { key: 'retention_count', label: 'Keep', nowrap: true },
+                            { key: 'retention_policy', label: 'Retention', mono: true, nowrap: true },
                             {
                                 key: 'actions',
                                 label: 'Actions',
@@ -410,14 +410,14 @@ const DorisBackupRepositoryView = ({ repoId, darkMode = true }) => {
                         name: '',
                         platform_id: null,
                         schedule: '0 2 * * *',
-                        retention_count: 7,
+                        retention_policy: '30d',
                         table_scope: { mode: 'all', entries: [] },
                     }}
                     transformPayload={(d) => ({
                         name: d.name,
                         platform_id: d.platform_id ? Number(d.platform_id) : null,
                         schedule: d.schedule,
-                        retention_count: Number(d.retention_count) || 7,
+                        retention_policy: d.retention_policy || '30d',
                         table_scope: d.table_scope?.mode !== 'all' ? d.table_scope : null,
                         enabled: true,
                     })}

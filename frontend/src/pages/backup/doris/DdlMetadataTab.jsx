@@ -56,7 +56,7 @@ const DdlMetadataTab = ({ repoId, dorisClusters, darkMode = true }) => {
         schedule: '0 3 * * *',
         preset: 'schema_only',
         databases: '',
-        retention_count: 7,
+        retention_policy: '30d',
         include_objects: { ...PRESETS.schema_only },
     });
 
@@ -128,7 +128,7 @@ const DdlMetadataTab = ({ repoId, dorisClusters, darkMode = true }) => {
                 schedule: scheduleForm.schedule,
                 preset: scheduleForm.preset,
                 databases: scheduleForm.databases || null,
-                retention_count: Number(scheduleForm.retention_count) || 7,
+                retention_policy: scheduleForm.retention_policy || '30d',
                 include_objects: scheduleForm.include_objects,
             });
             showSuccess('DDL & Metadata schedule created');
@@ -293,7 +293,7 @@ const DdlMetadataTab = ({ repoId, dorisClusters, darkMode = true }) => {
                         { key: 'cluster_name', label: 'Cluster', nowrap: true, render: (s) => s.cluster_name || '—' },
                         { key: 'preset', label: 'Preset', nowrap: true, className: 'capitalize', render: (s) => String(s.preset || '').replace('_', ' ') },
                         { key: 'schedule', label: 'Cron', mono: true, nowrap: true },
-                        { key: 'retention_count', label: 'Keep', nowrap: true },
+                        { key: 'retention_policy', label: 'Retention', mono: true, nowrap: true },
                         {
                             key: 'actions',
                             label: 'Actions',
@@ -374,8 +374,8 @@ const DdlMetadataTab = ({ repoId, dorisClusters, darkMode = true }) => {
                             <input required type="text" value={scheduleForm.schedule} onChange={(e) => setScheduleForm((f) => ({ ...f, schedule: e.target.value }))} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 font-mono" />
                         </div>
                         <div>
-                            <label className="block font-medium mb-1">Retention Count</label>
-                            <input type="number" min={1} max={365} value={scheduleForm.retention_count} onChange={(e) => setScheduleForm((f) => ({ ...f, retention_count: e.target.value }))} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2" />
+                            <label className="block font-medium mb-1">Retention Policy</label>
+                            <input type="text" value={scheduleForm.retention_policy} onChange={(e) => setScheduleForm((f) => ({ ...f, retention_policy: e.target.value }))} placeholder="30d" className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 font-mono" />
                         </div>
                     </div>
                     <div className="flex justify-end gap-2">
