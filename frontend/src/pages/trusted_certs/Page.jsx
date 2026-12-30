@@ -8,6 +8,7 @@ import { ShieldCheck } from 'lucide-react';
 import { useTrustedCerts } from '../../hooks/useResources';
 import { ResourceLoading, ResourceNotFound } from '../../components/ResourceRouteState';
 import ResourceCreatePage from '../../components/ResourceCreatePage';
+import TechPreviewBanner from '../../components/TechPreviewBanner';
 import { DEFAULT_SERVICE_TAB } from '../../components/service_tabs';
 import ListingView from './ListingView';
 import ServiceView from './ServiceView';
@@ -77,12 +78,15 @@ const TrustedCertsPage = () => {
     }
 
     return (
-        <ListingView
-            darkMode={darkMode}
-            selectedProject={selectedProject}
-            certsHook={certsHook}
-            onSelectCert={handleSelectCert}
-        />
+        <>
+            <TechPreviewBanner serviceLabel="Trusted Certificates" />
+            <ListingView
+                darkMode={darkMode}
+                selectedProject={selectedProject}
+                certsHook={certsHook}
+                onSelectCert={handleSelectCert}
+            />
+        </>
     );
 };
 
