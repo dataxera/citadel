@@ -10,6 +10,8 @@ os.environ["CITADEL_EXPERIMENTAL_INGESTION"] = "true"
 os.environ["CITADEL_EXPERIMENTAL_CHAT"] = "true"
 os.environ["CITADEL_ENABLE_TEST_VIEWS"] = "true"
 os.environ["CITADEL_ENABLE_AUTH"] = "false"
+os.environ.setdefault("CITADEL_FERNET_KEY", "EFw4cCjDgHhGuZAGlwXmQhXg134ZdHjb9SeqcszWeSU=")
+os.environ.setdefault("CITADEL_JWT_SECRET", "test-jwt-secret-key-that-is-at-least-32-bytes-long")
 
 import pytest
 import pytest_postgresql
@@ -91,6 +93,7 @@ def client(postgresql_proc: PostgreSQLExecutor, postgresql: Connection):
     settings.db_pass = postgresql_proc.password
     # Set a test encryption key for password encryption
     settings.fernet_key = "EFw4cCjDgHhGuZAGlwXmQhXg134ZdHjb9SeqcszWeSU="
+    settings.jwt_secret = "test-jwt-secret-key-that-is-at-least-32-bytes-long"
     engine = create_engine(settings.db_uri)
     SQLModel.metadata.create_all(engine)
     _seed_test_stack(engine)
@@ -162,6 +165,7 @@ def project_scoped_crud_client(
     settings.db_pass = postgresql_proc.password
     # Set a test encryption key for password encryption
     settings.fernet_key = "EFw4cCjDgHhGuZAGlwXmQhXg134ZdHjb9SeqcszWeSU="
+    settings.jwt_secret = "test-jwt-secret-key-that-is-at-least-32-bytes-long"
 
     engine = create_engine(settings.db_uri)
     SQLModel.metadata.create_all(engine)

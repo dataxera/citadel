@@ -11,6 +11,8 @@ from kubernetes import client, config
 from citadel.platform_service.base import PlatformService
 from citadel.platform_service.overview import ServiceOverviewSpec
 from citadel.fw.model import ts_now
+from citadel.fw.service import before_create
+from citadel.fw.util import generate_alphanumeric_secret
 from citadel.crypto import decrypt_password, encrypt_password
 from citadel.service.ldap_config.service import LdapConfigService
 from .model import NifiPlatform, NifiPlatformState
@@ -39,22 +41,45 @@ class NifiPlatformService(PlatformService[NifiPlatform]):
         return ["storage_size"]
 
     @classmethod
+    def internal_fields(cls) -> list[str]:
+        """Keep internal secret fields excluded from standard create/edit schemas."""
+        return list(dict.fromkeys([*super().internal_fields(), "sensitive_props_key", "admin_password"]))
+
+    @classmethod
     def hidden_fields(cls) -> list[str]:
-        """Keep sensitive_props_key hidden from user-editable create/edit forms."""
+        """Keep sensitive_props_key and admin_password hidden from user-editable create/edit forms."""
         base = super().hidden_fields() if hasattr(super(), "hidden_fields") else []
-        return list(dict.fromkeys([*base, "sensitive_props_key"]))
+        return list(dict.fromkeys([*base, "sensitive_props_key", "admin_password"]))
 
     @classmethod
     def redacted_fields(cls) -> list[str]:
-        """Ensure sensitive_props_key is always redacted in API responses."""
+        """Ensure sensitive_props_key and admin_password are always redacted in API responses."""
         base = super().redacted_fields() if hasattr(super(), "redacted_fields") else []
-        return list(dict.fromkeys([*base, "sensitive_props_key"]))
+        return list(dict.fromkeys([*base, "sensitive_props_key", "admin_password"]))
 
-    async def create(self, data: NifiPlatform) -> NifiPlatform:
-        """Auto-generate a unique encrypted sensitive_props_key for new NiFi clusters."""
-        if not data.sensitive_props_key:
-            data.sensitive_props_key = encrypt_password(secrets.token_urlsafe(32))
-        return await super().create(data)
+    @before_create(before="_handle_redacted_create")
+    async def generate_secrets(self, model: NifiPlatform) -> None:
+        """Auto-generate unique secrets for new NiFi clusters before encryption."""
+        if not model.sensitive_props_key:
+            model.sensitive_props_key = generate_alphanumeric_secret(32)
+        if not model.admin_password:
+            model.admin_password = generate_alphanumeric_secret(24)
+
+    async def deploy(self, model: NifiPlatform):
+        """Ensure NiFi internal secrets are generated, encrypted, and persisted before deploy."""
+        updated = False
+        if not model.sensitive_props_key:
+            model.sensitive_props_key = encrypt_password(generate_alphanumeric_secret(32))
+            updated = True
+        if not model.admin_password:
+            model.admin_password = encrypt_password(generate_alphanumeric_secret(24))
+            updated = True
+        if updated:
+            self.session.add(model)
+            coro = self.session.flush()
+            if asyncio.iscoroutine(coro):
+                await coro
+        await super().deploy(model)
 
 
     @classmethod
@@ -225,7 +250,7 @@ class NifiPlatformService(PlatformService[NifiPlatform]):
         project = await self.project(model)
         vars["ingress_domain"] = project.ingress_domain
 
-        # Resolve internal sensitive_props_key (encrypted at rest; legacy default if unset)
+        # Resolve internal sensitive_props_key (encrypted at rest)
         raw_sensitive_key = model.sensitive_props_key
         if raw_sensitive_key:
             try:
@@ -233,7 +258,17 @@ class NifiPlatformService(PlatformService[NifiPlatform]):
             except Exception:
                 vars["sensitive_props_key"] = raw_sensitive_key
         else:
-            vars["sensitive_props_key"] = "thisIsABadSensitiveKeyPassword"
+            vars["sensitive_props_key"] = ""
+
+        # Resolve internal single-user admin_password (encrypted at rest)
+        raw_admin_password = model.admin_password
+        if raw_admin_password:
+            try:
+                vars["admin_password"] = decrypt_password(raw_admin_password)
+            except Exception:
+                vars["admin_password"] = raw_admin_password
+        else:
+            vars["admin_password"] = ""
 
         
         # Resolve LDAP Configuration from Project

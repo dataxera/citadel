@@ -791,8 +791,8 @@ async def test_trino_https_rendering(mock_service_dependencies):
     assert "http-server.https.port=8443" in props
     assert "http-server.https.keystore.path=/etc/trino/tls/keystore.jks" in props
     assert "http-server.https.truststore.path=/etc/trino/tls/truststore.jks" in props
-    assert "http-server.https.truststore.key=changeit" in props
-    assert "http-server.https.keystore.key=changeit" in props
+    assert any(p.startswith("http-server.https.truststore.key=") and not p.endswith("=changeit") for p in props)
+    assert any(p.startswith("http-server.https.keystore.key=") and not p.endswith("=changeit") for p in props)
 
     # Verify additionalExposedPorts
     assert "https" in values["coordinator"]["additionalExposedPorts"]
@@ -1078,7 +1078,7 @@ async def test_trino_state_credentials_no_admin(mock_service_dependencies):
         res = await t_state.get()
         
     assert res["db_user"] == "trino"
-    assert res["db_pass"] == "admin"
+    assert res["db_pass"] is None
 @pytest.mark.asyncio
 async def test_trino_jwt_rendering(mock_service_dependencies):
     """Test that JWT authentication is correctly rendered in Trino config"""

@@ -117,6 +117,8 @@ class TrinoPlatform(PlatformBase, table=True):
     database_source_ids: list[int] = Field(default_factory=list, sa_type=JSONType())
 
     admin_password: Optional[str] = Field(default=None)
+    # Keystore / truststore password for JKS TLS certificates and Hadoop credential store
+    jks_password: Optional[str] = Field(default=None)
 
     # Internal communication secret (required when auth is enabled)
     internal_shared_secret: str = Field(default_factory=lambda: secrets.token_hex(32))

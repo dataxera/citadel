@@ -11,7 +11,7 @@ from citadel.platform_service.base import PlatformBase, PlatformPlacementMixin, 
 class KafkaPlatform(PlatformBase, PlatformPlacementMixin, table=True):
     __tablename__ = "dxc_kafka_platform"
 
-    replica_count: int = Field(default=3)
+    replica_count: int = Field(default=1)
 
     # Storage configuration
     storage_size: str = Field(default="50Gi")

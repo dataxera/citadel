@@ -16,7 +16,7 @@ class TrinoState(DefaultPlatformState):
             return {}
         
         state_dict["db_user"] = "trino"
-        admin_pass = "admin"
+        admin_pass = None
         if self.model.admin_password:
             try:
                 admin_pass = decrypt_password(self.model.admin_password)

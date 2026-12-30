@@ -49,8 +49,8 @@ def _make_mock_pod(name: str, phase: str = "Running", ready: bool = True) -> Mag
 def test_doris_resource_defaults():
     """Test default values for coupled Doris platform model."""
     model = DorisPlatform(name="test-doris", title="Test Doris", project_id=1)
-    assert model.fe_replicas == 3
-    assert model.be_replicas == 3
+    assert model.fe_replicas == 1
+    assert model.be_replicas == 1
     assert model.fe_storage_size == "10Gi"
     assert model.be_storage_size == "50Gi"
     assert model.fe_cpu_request == 1.0

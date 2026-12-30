@@ -37,8 +37,8 @@ from citadel.platform_service.hive_metastore.service import (
 from citadel.datasource_service import DatabaseSourceService
 from citadel.service.s3_storage.service import S3StorageService
 from citadel.service.ldap_config.service import LdapConfigService
-from citadel.crypto import decrypt_password
-from citadel.fw.util import generate_password
+from citadel.crypto import decrypt_password, encrypt_password
+from citadel.fw.util import generate_alphanumeric_secret, generate_password
 
 from .model import TrinoPlatform, TrinoPlatformState
 
@@ -81,11 +81,11 @@ class TrinoPlatformService(PlatformService[TrinoPlatform]):
 
     @classmethod
     def internal_fields(cls) -> list[str]:
-        return super().internal_fields() + ["internal_shared_secret", "admin_password"]
+        return super().internal_fields() + ["internal_shared_secret", "admin_password", "jks_password"]
 
     @classmethod
     def redacted_fields(cls) -> list[str]:
-        return ["internal_shared_secret", "admin_password"]
+        return ["internal_shared_secret", "admin_password", "jks_password"]
 
     @classmethod
     def fieldsets(cls) -> list[dict[str, Any]]:
@@ -322,6 +322,8 @@ class TrinoPlatformService(PlatformService[TrinoPlatform]):
     async def generate_passwords(self, model: TrinoPlatform):
         """Autogenerate random passwords for Trino components."""
         model.admin_password = generate_password()
+        if not model.jks_password:
+            model.jks_password = generate_alphanumeric_secret(24)
 
     async def get_preferred_catalog(self, model: TrinoPlatform) -> Optional[str]:
         """
@@ -403,6 +405,19 @@ class TrinoPlatformService(PlatformService[TrinoPlatform]):
                 )
             except Exception:
                 vars["internal_shared_secret"] = model.internal_shared_secret
+
+        jks_pass = ""
+        if model.jks_password:
+            try:
+                jks_pass = decrypt_password(model.jks_password)
+            except Exception:
+                jks_pass = model.jks_password
+        vars["jks_password"] = jks_pass
+        vars["jks_password_b64"] = (
+            base64.b64encode(jks_pass.encode("utf-8")).decode("utf-8")
+            if jks_pass
+            else ""
+        )
 
         # 1. Resolve HMS and Data Sources Catalogs
         catalogs = []
@@ -582,12 +597,10 @@ class TrinoPlatformService(PlatformService[TrinoPlatform]):
                 admin_pass = decrypt_password(model.admin_password)
             except Exception:
                 admin_pass = model.admin_password
-        if not admin_pass:
-            admin_pass = "admin"
-            
+
         vars["admin_trino_password_hash"] = _deterministic_bcrypt_hash(
             model.name or "trino", admin_pass
-        )
+        ) if admin_pass else ""
 
 
 
@@ -653,7 +666,10 @@ class TrinoPlatformService(PlatformService[TrinoPlatform]):
         """
         db_updated = False
         if not model.admin_password:
-            model.admin_password = generate_password()
+            model.admin_password = encrypt_password(generate_password())
+            db_updated = True
+        if not model.jks_password:
+            model.jks_password = encrypt_password(generate_alphanumeric_secret(24))
             db_updated = True
         if db_updated:
             self.session.add(model)

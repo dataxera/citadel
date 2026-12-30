@@ -14,7 +14,7 @@ from citadel.service.k8s_cluster.service import parse_k8s_bytes_to_gib
 class PgSqlPlatform(PlatformBase, PlatformPlacementMixin, table=True):
     __tablename__ = "dxc_pgsql_platform"
 
-    instances: int = Field(default=3)
+    instances: int = Field(default=1)
     storage_size: str = Field(default="5Gi")
 
 

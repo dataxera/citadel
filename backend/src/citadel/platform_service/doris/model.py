@@ -25,8 +25,8 @@ class DorisPlatform(PlatformBase, table=True):
 
     __tablename__ = "dxc_doris_platform"
 
-    fe_replicas: int = Field(default=3)
-    be_replicas: int = Field(default=3)
+    fe_replicas: int = Field(default=1)
+    be_replicas: int = Field(default=1)
     fe_storage_size: str = Field(default="10Gi")
     be_storage_size: str = Field(default="50Gi")
 
@@ -60,6 +60,9 @@ class DorisPlatform(PlatformBase, table=True):
     # Authentication credentials
     admin_password: str = Field(default_factory=lambda: secrets.token_urlsafe(16))
     operator_password: str = Field(default_factory=lambda: secrets.token_urlsafe(16))
+    # Keystore / truststore passwords for JKS and PKCS12 TLS certificates
+    jks_password: Optional[str] = Field(default=None)
+    pkcs12_password: Optional[str] = Field(default=None)
 
     # Restore lineage tracking
     restored_from_id: Optional[int] = Field(default=None)

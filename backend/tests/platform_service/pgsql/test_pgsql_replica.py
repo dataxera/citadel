@@ -296,6 +296,7 @@ async def test_poller_inherits_credentials_for_replica():
         name="pg-dr",
         title="DR",
         project_id=20,
+        instances=3,
         is_replica=True,
         replica_source_id=1,
         replication_mode="object_store",

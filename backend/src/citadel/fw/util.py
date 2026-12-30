@@ -170,6 +170,14 @@ def generate_password(length: int = 18, uri_safe: bool = True) -> str:
     return "".join(password_list)
 
 
+def generate_alphanumeric_secret(length: int = 32) -> str:
+    """Generate a cryptographically random alphanumeric secret safe for keystores and properties files."""
+    if length < 8:
+        raise ValueError("Secret length must be at least 8 characters")
+    alphabet = string.ascii_letters + string.digits
+    return "".join(secrets.choice(alphabet) for _ in range(length))
+
+
 def sanitize_label_value(val: Any) -> str:
     """
     Sanitize a string to be a valid Kubernetes label value.

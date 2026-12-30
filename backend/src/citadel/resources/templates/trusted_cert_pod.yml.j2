@@ -3,6 +3,13 @@
 
 - name: prepare-tls
   image: "{{ prepare_tls_image | default('eclipse-temurin:17-jre-alpine') }}"
+  env:
+    - name: JKS_PASSWORD
+      valueFrom:
+        secretKeyRef:
+          name: {{ name }}-passwords
+          key: jks-password
+          optional: true
   command:
     - sh
     - -c
@@ -13,6 +20,7 @@
       ls -la /tls || true
       ls -la /tls-secret || true
       echo "=== END DEBUG INFO ==="
+      STORE_PASS="${JKS_PASSWORD:-changeit}"
       cat /tls-secret/tls.key /tls-secret/tls.crt > /tls/tls.pem
       cp /tls-secret/keystore.jks /tls/keystore.jks
       
@@ -35,6 +43,9 @@
 
       if [ -n "$default_cacerts" ]; then
         cp "$default_cacerts" /tls/truststore.jks
+        if [ "$STORE_PASS" != "changeit" ]; then
+          keytool -storepasswd -new "$STORE_PASS" -keystore /tls/truststore.jks -storepass changeit -noprompt
+        fi
       else
         cp /tls-secret/truststore.jks /tls/truststore.jks 2>/dev/null || touch /tls/truststore.jks
       fi
@@ -46,24 +57,24 @@
         touch /tls/ca-certificates.crt
       fi
       if [ -f /tls-secret/ca.crt ]; then
-        keytool -delete -alias citadel-ca -keystore /tls/truststore.jks -storepass changeit -noprompt || true
-        keytool -importcert -alias citadel-ca -file /tls-secret/ca.crt -keystore /tls/truststore.jks -storepass changeit -noprompt
+        keytool -delete -alias citadel-ca -keystore /tls/truststore.jks -storepass "$STORE_PASS" -noprompt || true
+        keytool -importcert -alias citadel-ca -file /tls-secret/ca.crt -keystore /tls/truststore.jks -storepass "$STORE_PASS" -noprompt
         cat /tls-secret/ca.crt >> /tls/ca-certificates.crt
       fi
       if [ -d /trusted-certs ]; then
         for cert_file in /trusted-certs/*.crt; do
           if [ -f "$cert_file" ]; then
             alias_name=$(basename "$cert_file" .crt)
-            keytool -delete -alias "$alias_name" -keystore /tls/truststore.jks -storepass changeit -noprompt || true
-            keytool -importcert -alias "$alias_name" -file "$cert_file" -keystore /tls/truststore.jks -storepass changeit -noprompt
+            keytool -delete -alias "$alias_name" -keystore /tls/truststore.jks -storepass "$STORE_PASS" -noprompt || true
+            keytool -importcert -alias "$alias_name" -file "$cert_file" -keystore /tls/truststore.jks -storepass "$STORE_PASS" -noprompt
             cat "$cert_file" >> /tls/ca-certificates.crt
           fi
         done
       fi
       {% if ranger_enabled %}
       rm -f /tls/ranger-link.jceks
-      echo "changeit" | keytool -importpass -alias sslKeyStore -keypass changeit -storepass changeit -keystore /tls/ranger-link.jceks -storetype JCEKS -noprompt
-      echo "changeit" | keytool -importpass -alias sslTrustStore -keypass changeit -storepass changeit -keystore /tls/ranger-link.jceks -storetype JCEKS -noprompt
+      echo "$STORE_PASS" | keytool -importpass -alias sslKeyStore -keypass "$STORE_PASS" -storepass "$STORE_PASS" -keystore /tls/ranger-link.jceks -storetype JCEKS -noprompt
+      echo "$STORE_PASS" | keytool -importpass -alias sslTrustStore -keypass "$STORE_PASS" -storepass "$STORE_PASS" -keystore /tls/ranger-link.jceks -storetype JCEKS -noprompt
       {% endif %}
   volumeMounts:
     - name: tls-secret

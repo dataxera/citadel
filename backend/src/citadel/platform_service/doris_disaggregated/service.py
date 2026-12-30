@@ -12,7 +12,7 @@ from typing import Any
 from kubernetes import client
 from sqlmodel import select
 
-from citadel.crypto import decrypt_password
+from citadel.crypto import decrypt_password, encrypt_password
 from citadel.fw.exc import FieldValidationError
 from citadel.fw.service import before_create, before_update
 from citadel.platform_service.base import PlatformService
@@ -381,14 +381,12 @@ class DorisDisaggregatedPlatformService(PlatformService[DorisDisaggregatedPlatfo
                 vars["admin_password"] = model.admin_password
 
         vars["operator_username"] = "doris_operator"
-        operator_pass = model.operator_password
+        operator_pass = model.operator_password or ""
         if operator_pass:
             try:
                 operator_pass = decrypt_password(operator_pass)
             except Exception:
                 operator_pass = model.operator_password
-        else:
-            operator_pass = secrets.token_urlsafe(16)
         vars["operator_password"] = operator_pass
 
         # Share images & disaggregated chart from the "doris" stack component.
@@ -575,6 +573,22 @@ class DorisDisaggregatedPlatformService(PlatformService[DorisDisaggregatedPlatfo
         candidate = self._build_update_candidate(model, data)
         await self._validate_stack_version(candidate)
         await self._validate_s3_location_uniqueness(candidate)
+
+    async def deploy(self, model: DorisDisaggregatedPlatform):
+        """Ensure Doris (Disaggregated) credentials are generated, encrypted, and persisted before deploy."""
+        updated = False
+        if not model.admin_password:
+            model.admin_password = encrypt_password(secrets.token_urlsafe(16))
+            updated = True
+        if not model.operator_password:
+            model.operator_password = encrypt_password(secrets.token_urlsafe(16))
+            updated = True
+        if updated:
+            self.session.add(model)
+            coro = self.session.flush()
+            if asyncio.iscoroutine(coro):
+                await coro
+        await super().deploy(model)
 
     async def _wait_ms_rollout_ready(
         self,

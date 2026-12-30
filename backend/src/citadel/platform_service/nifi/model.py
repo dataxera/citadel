@@ -48,6 +48,8 @@ class NifiPlatform(PlatformBase, PlatformPlacementMixin, table=True):
 
     # Internal-only encrypted NiFi sensitive properties key (hidden from UI forms, preserved on backup/restore)
     sensitive_props_key: Optional[str] = Field(default=None)
+    # Internal-only encrypted single-user admin password (used when LDAP is disabled)
+    admin_password: Optional[str] = Field(default=None)
 
     auth_role_mapping: list[dict] = Field(default_factory=list, sa_type=JSONType())
 

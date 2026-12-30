@@ -27,7 +27,10 @@ spec:
         fullnameOverride: {{ name }}
         env:
           - name: HADOOP_CREDSTORE_PASSWORD
-            value: changeit
+            valueFrom:
+              secretKeyRef:
+                name: {{ name }}-passwords
+                key: jks-password
           - name: SSL_CERT_FILE
             value: /etc/trino/tls/ca-certificates.crt
         {% if override_image %}
@@ -52,9 +55,9 @@ spec:
           - http-server.https.enabled=true
           - http-server.https.port=8443
           - http-server.https.keystore.path=/etc/trino/tls/keystore.jks
-          - http-server.https.keystore.key=changeit
+          - http-server.https.keystore.key={{ jks_password }}
           - http-server.https.truststore.path=/etc/trino/tls/truststore.jks
-          - http-server.https.truststore.key=changeit
+          - http-server.https.truststore.key={{ jks_password }}
           - query.max-memory={{ query_max_memory }}
           - query.max-memory-per-node={{ query_max_memory_per_node }}
           - memory.heap-headroom-per-node={{ memory_heap_headroom_per_node }}
@@ -105,9 +108,9 @@ spec:
             {% endfor %}
             - "-Dlog.enable-console=true"
             - "-Djavax.net.ssl.trustStore=/etc/trino/tls/truststore.jks"
-            - "-Djavax.net.ssl.trustStorePassword=changeit"
+            - "-Djavax.net.ssl.trustStorePassword={{ jks_password }}"
             - "-Djavax.net.ssl.keyStore=/etc/trino/tls/keystore.jks"
-            - "-Djavax.net.ssl.keyStorePassword=changeit"
+            - "-Djavax.net.ssl.keyStorePassword={{ jks_password }}"
           additionalConfigFiles:
             {% if ldap %}
             ldap.properties: |
@@ -251,9 +254,9 @@ spec:
             {% endfor %}
             - "-Dlog.enable-console=true"
             - "-Djavax.net.ssl.trustStore=/etc/trino/tls/truststore.jks"
-            - "-Djavax.net.ssl.trustStorePassword=changeit"
+            - "-Djavax.net.ssl.trustStorePassword={{ jks_password }}"
             - "-Djavax.net.ssl.keyStore=/etc/trino/tls/keystore.jks"
-            - "-Djavax.net.ssl.keyStorePassword=changeit"
+            - "-Djavax.net.ssl.keyStorePassword={{ jks_password }}"
           additionalVolumes:
             - name: tls-secret
               secret:

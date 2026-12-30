@@ -190,7 +190,7 @@ spec:
             type: Opaque
             stringData:
               username: "admin"
-              password: "admin-password-123"
+              password: "{{ admin_password }}"
         {%- endif %}
   destination:
     server: https://kubernetes.default.svc

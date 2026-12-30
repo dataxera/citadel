@@ -16,7 +16,7 @@ from citadel.platform_service.pgsql.service import PgSqlPlatformService
 from citadel.service.ldap_config.service import LdapConfigService
 from citadel.service.s3_storage.service import S3StorageService
 from citadel.service.smtp_config.service import SmtpConfigService
-from citadel.crypto import decrypt_password, encrypt_password
+from citadel.crypto import decrypt_password, encrypt_password, generate_fernet_key
 
 from .model import AirflowPlatform, AirflowPlatformState
 
@@ -507,9 +507,9 @@ class AirflowPlatformService(PlatformService[AirflowPlatform]):
             ],
         )
 
-        # 8. Redis (Celery broker)
+        # 8. Redis (Celery broker) — value must be persisted via create/deploy
         if not vars.get("redis_password"):
-            vars["redis_password"] = secrets.token_urlsafe(16)
+            vars["redis_password"] = ""
 
         # 9. S3 Storage for remote logging
         s3_enabled = bool(model.s3_storage_id and model.logs_s3_bucket)
@@ -580,11 +580,25 @@ class AirflowPlatformService(PlatformService[AirflowPlatform]):
 
     async def deploy(self, model: AirflowPlatform):
         """used to deploy/upgrade the service"""
-        # Generate admin_password if not set (e.g. for existing records)
+        # Generate missing internal secrets for legacy records and persist them
+        updated = False
         if not model.admin_password:
             model.admin_password = encrypt_password(secrets.token_urlsafe(16))
+            updated = True
+        if not model.fernet_key:
+            model.fernet_key = encrypt_password(generate_fernet_key())
+            updated = True
+        if not model.webserver_secret_key:
+            model.webserver_secret_key = encrypt_password(secrets.token_urlsafe(32))
+            updated = True
+        if not model.redis_password:
+            model.redis_password = encrypt_password(secrets.token_urlsafe(16))
+            updated = True
+        if updated:
             self.session.add(model)
-            await self.session.flush()
+            coro = self.session.flush()
+            if asyncio.iscoroutine(coro):
+                await coro
         await super().deploy(model)
 
     async def overview_spec(self, model: AirflowPlatform) -> ServiceOverviewSpec:

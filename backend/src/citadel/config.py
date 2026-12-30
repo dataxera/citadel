@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: Copyright © 2025 Mohd Izhar Firdaus Bin Ismail
 # SPDX-License-Identifier: AGPLv3+
 
+from cryptography.fernet import Fernet
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from urllib.parse import quote as urlquote
@@ -28,7 +29,7 @@ class Settings(BaseSettings):
     enable_test_views: bool = False
     enable_auth: bool = True
     fernet_key: str | None = None
-    jwt_secret: str = "unsafe-jwt-secret-key-that-is-at-least-32-bytes-long"
+    jwt_secret: str | None = None
 
     enable_dex: bool = False
 
@@ -139,6 +140,44 @@ class Settings(BaseSettings):
 
 logger = logging.getLogger("citadel")
 settings = Settings()
+
+
+_INSECURE_JWT_PLACEHOLDERS: frozenset[str] = frozenset(
+    {
+        "unsafe-secret-key-change-me",
+        "unsafe-jwt-secret-key-that-is-at-least-32-bytes-long",
+    }
+)
+
+
+def validate_required_secrets(cfg: Settings | None = None) -> None:
+    """Validate that CITADEL_JWT_SECRET and CITADEL_FERNET_KEY are present, strong, and valid."""
+    target = cfg or settings
+    jwt_secret = (target.jwt_secret or "").strip()
+    if not jwt_secret:
+        raise RuntimeError(
+            "CITADEL_JWT_SECRET is required and cannot be empty."
+        )
+    if jwt_secret in _INSECURE_JWT_PLACEHOLDERS:
+        raise RuntimeError(
+            "CITADEL_JWT_SECRET is set to an insecure default placeholder. Set a random secret."
+        )
+    if len(jwt_secret) < 32:
+        raise RuntimeError(
+            "CITADEL_JWT_SECRET must be at least 32 characters long."
+        )
+
+    fernet_key = (target.fernet_key or "").strip()
+    if not fernet_key:
+        raise RuntimeError(
+            "CITADEL_FERNET_KEY is required and cannot be empty."
+        )
+    try:
+        Fernet(fernet_key.encode("utf-8"))
+    except Exception as exc:
+        raise RuntimeError(
+            f"CITADEL_FERNET_KEY is invalid: {exc}"
+        ) from exc
 
 
 def get_current_version() -> str:

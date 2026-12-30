@@ -24,7 +24,7 @@ def mock_service_dependencies():
 def test_kafka_resource_defaults():
     """Test default values for Kafka resource limits, replicas, and JVM tuning."""
     model = KafkaPlatform(name="test-kafka", title="Test Kafka", project_id=1)
-    assert model.replica_count == 3
+    assert model.replica_count == 1
     assert model.storage_size == "50Gi"
     assert model.cpu_request == 2.0
     assert model.cpu_limit == 4.0

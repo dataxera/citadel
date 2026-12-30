@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPLv3+
 
 import asyncio
+import base64
 from datetime import datetime, timezone
 import logging
 import os
@@ -14,10 +15,12 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from citadel.celery_app import app as celery_app
 from citadel.config import settings
-from citadel.crypto import decrypt_password
+from citadel.crypto import decrypt_password, encrypt_password
 from citadel.fw.auth.service import get_current_user
 from citadel.fw.model import ts_now
 from citadel.fw.permission import has_permission
+from citadel.fw.service import before_create
+from citadel.fw.util import generate_alphanumeric_secret
 from citadel.platform_service.base import PlatformService
 from citadel.platform_service.overview import ServiceOverviewSpec
 from citadel.service.project.model import Project
@@ -195,13 +198,45 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
         return super().internal_fields() + [
             "admin_password",
             "operator_password",
+            "jks_password",
+            "pkcs12_password",
             "restored_from_id",
         ]
 
     @classmethod
     def redacted_fields(cls) -> list[str]:
         """Return fields redacted in API responses."""
-        return ["admin_password", "operator_password"]
+        return ["admin_password", "operator_password", "jks_password", "pkcs12_password"]
+
+    @before_create(before="_handle_redacted_create")
+    async def generate_keystore_passwords(self, model: DorisPlatform) -> None:
+        """Auto-generate JKS and PKCS12 keystore passwords before encryption."""
+        if not model.jks_password:
+            model.jks_password = generate_alphanumeric_secret(24)
+        if not model.pkcs12_password:
+            model.pkcs12_password = generate_alphanumeric_secret(24)
+
+    async def deploy(self, model: DorisPlatform):
+        """Ensure Doris credentials and keystore passwords are generated, encrypted, and persisted."""
+        updated = False
+        if not model.admin_password:
+            model.admin_password = encrypt_password(secrets.token_urlsafe(16))
+            updated = True
+        if not model.operator_password:
+            model.operator_password = encrypt_password(secrets.token_urlsafe(16))
+            updated = True
+        if not model.jks_password:
+            model.jks_password = encrypt_password(generate_alphanumeric_secret(24))
+            updated = True
+        if not model.pkcs12_password:
+            model.pkcs12_password = encrypt_password(generate_alphanumeric_secret(24))
+            updated = True
+        if updated:
+            self.session.add(model)
+            coro = self.session.flush()
+            if asyncio.iscoroutine(coro):
+                await coro
+        await super().deploy(model)
 
     @classmethod
     def storage_size_fields(cls) -> list[str]:
@@ -473,8 +508,19 @@ class DorisPlatformService(PlatformService[DorisPlatform]):
         vars["admin_password"] = _decrypt_or_raw(model.admin_password)
 
         vars["operator_username"] = "doris_operator"
-        operator_pass = _decrypt_or_raw(model.operator_password)
-        vars["operator_password"] = operator_pass or secrets.token_urlsafe(16)
+        vars["operator_password"] = _decrypt_or_raw(model.operator_password)
+        jks_pass = _decrypt_or_raw(model.jks_password)
+        pkcs12_pass = _decrypt_or_raw(model.pkcs12_password)
+        vars["jks_password"] = jks_pass
+        vars["jks_password_b64"] = (
+            base64.b64encode(jks_pass.encode("utf-8")).decode("utf-8") if jks_pass else ""
+        )
+        vars["pkcs12_password"] = pkcs12_pass
+        vars["pkcs12_password_b64"] = (
+            base64.b64encode(pkcs12_pass.encode("utf-8")).decode("utf-8")
+            if pkcs12_pass
+            else ""
+        )
 
         vars["fe_image"], vars["fe_image_tag"] = await self.resolve_image(
             model, "doris", "apache/doris", "fe-4.1.5", image_key="fe"

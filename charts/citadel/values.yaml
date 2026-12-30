@@ -175,8 +175,10 @@ secret:
     host: ""
     port: 6379
     password: ""
-  jwtSecret: "unsafe-secret-key-change-me"
-  fernetKey: "" # Required unless secret.existingSecret is set
+  # Auto-generated if empty and persisted across upgrades (required explicitly for ArgoCD)
+  jwtSecret: ""
+  # Auto-generated valid Fernet key if empty and persisted across upgrades (required explicitly for ArgoCD)
+  fernetKey: ""
   admin:
     username: ""
     password: ""

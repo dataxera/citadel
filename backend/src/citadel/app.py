@@ -3,7 +3,7 @@
 
 import fastapi
 from pathlib import Path
-from .config import settings, logger
+from .config import settings, logger, validate_required_secrets
 
 from .service.s3_storage import router as s3_router
 from .service.ldap_config import router as ldap_config_router
@@ -83,6 +83,7 @@ from contextlib import asynccontextmanager
 @asynccontextmanager
 async def lifespan(app: fastapi.FastAPI):
     _get_fernet_instance()
+    validate_required_secrets()
 
     try:
         async with CitadelAsyncSession(get_engine()) as session:
