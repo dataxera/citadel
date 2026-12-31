@@ -45,3 +45,26 @@ class SystemUpdateRecord(Base, table=True):
         default=None,
         sa_type=DateTime(timezone=True),
     )
+
+
+class SystemUpdateChangelog(Base, table=True):
+    """Database cache for GitHub release changelog notes."""
+
+    __tablename__ = "dxc_system_update_changelog"
+
+    version: str = Field(
+        sa_type=String(length=128),
+        unique=True,
+        index=True,
+    )
+    repo: str = Field(sa_type=String(length=255))
+    source: str = Field(default="none", sa_type=String(length=32))
+    title: Optional[str] = Field(default=None, sa_type=String(length=255))
+    body: str = Field(default="", sa_type=Text())
+    release_date: Optional[str] = Field(default=None, sa_type=String(length=64))
+    html_url: Optional[str] = Field(default=None, sa_type=String(length=512))
+    status: str = Field(default="not_found", sa_type=String(length=32))
+    fetched_at: datetime = Field(
+        default_factory=ts_now,
+        sa_type=DateTime(timezone=True),
+    )

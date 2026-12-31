@@ -45,6 +45,7 @@ COPY backend/migration ./migration
 COPY backend/alembic.ini ./
 COPY backend/README.md ./
 COPY VERSION.txt ./VERSION.txt
+COPY CHANGELOG.md ./CHANGELOG.md
 
 # Install the local package without re-resolving workspace lock paths
 RUN uv pip install --no-deps -e .

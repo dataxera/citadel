@@ -25,6 +25,7 @@ import Modal from '../../components/Modal';
 import ResourceConfirmModal from '../../components/ResourceConfirmModal';
 import StatusBadge from '../../components/StatusBadge';
 import DataTable from '../../components/DataTable';
+import ChangelogContent from './ChangelogContent';
 import { cn } from '../../utils/cn';
 import { systemUpdateApi } from '../../services/systemUpdate';
 import { useAuth } from '../../providers/AuthProvider';
@@ -40,6 +41,8 @@ const SystemUpdatesPage = () => {
     const [logsModal, setLogsModal] = useState({ open: false, jobName: '', logs: '', loading: false });
     const [feedback, setFeedback] = useState(null);
     const [copiedKey, setCopiedKey] = useState('');
+    const [changelogCache, setChangelogCache] = useState({});
+    const [changelogLoading, setChangelogLoading] = useState(false);
 
     const loadStatus = useCallback(async (silent = false) => {
         if (!silent) setLoading(true);
@@ -134,6 +137,49 @@ const SystemUpdatesPage = () => {
     };
 
     const targetVersion = selectedVersion || status?.latest_release?.version || '<VERSION>';
+    const activeChangelogVersion = status?.update_available
+        ? selectedVersion || status?.latest_release?.version || ''
+        : status?.current_version || '';
+    const activeChangelog = activeChangelogVersion ? changelogCache[activeChangelogVersion] : null;
+
+    useEffect(() => {
+        if (!activeChangelogVersion) return undefined;
+        if (status?.config?.update_check_enabled === false) return undefined;
+        if (changelogCache[activeChangelogVersion]) return undefined;
+
+        let cancelled = false;
+        setChangelogLoading(true);
+        systemUpdateApi
+            .getChangelog(activeChangelogVersion)
+            .then((data) => {
+                if (cancelled || !data) return;
+                setChangelogCache((prev) => ({
+                    ...prev,
+                    [activeChangelogVersion]: data,
+                }));
+            })
+            .catch((err) => {
+                if (cancelled) return;
+                setChangelogCache((prev) => ({
+                    ...prev,
+                    [activeChangelogVersion]: {
+                        version: activeChangelogVersion,
+                        source: 'none',
+                        body: '',
+                        status: 'offline',
+                        error: err?.response?.data?.detail || err?.message || 'Unable to fetch changelog.',
+                    },
+                }));
+            })
+            .finally(() => {
+                if (!cancelled) setChangelogLoading(false);
+            });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [activeChangelogVersion, changelogCache, status?.config?.update_check_enabled]);
+
     const buildHelmCmd = (version) =>
         `helm upgrade ${status?.helm_release_name || 'citadel'} ${
             status?.chart_oci || 'oci://ghcr.io/dataxera/citadel/charts/citadel'
@@ -147,6 +193,56 @@ const SystemUpdatesPage = () => {
     };
 
     const cardBg = darkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200 shadow-sm';
+
+    const renderChangelogPanel = (headingLabel) => {
+        if (!activeChangelogVersion) return null;
+        return (
+            <div
+                id="selected-upgrade-changelog"
+                className={cn(
+                    'rounded-xl border p-4 space-y-3',
+                    darkMode ? 'bg-slate-950/50 border-slate-800' : 'bg-white border-slate-200'
+                )}
+            >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                        <FileText size={16} className="text-blue-400" />
+                        <span className="text-sm font-semibold">
+                            {headingLabel || `Changelog for v${activeChangelogVersion}`}
+                        </span>
+                        {activeChangelog?.release_date && (
+                            <span className="text-xs text-slate-400">{activeChangelog.release_date}</span>
+                        )}
+                    </div>
+                </div>
+
+                {changelogLoading && !activeChangelog ? (
+                    <div className="flex items-center gap-2 py-4 text-xs text-slate-400">
+                        <Loader2 size={14} className="animate-spin text-blue-400" />
+                        Loading changelog for v{activeChangelogVersion}...
+                    </div>
+                ) : activeChangelog?.status === 'ok' && activeChangelog?.body ? (
+                    <div className="max-h-[420px] overflow-y-auto pr-2">
+                        <ChangelogContent markdown={activeChangelog.body} darkMode={darkMode} />
+                    </div>
+                ) : activeChangelog?.status === 'offline' ? (
+                    <div className="flex items-center gap-2 text-xs text-amber-400">
+                        <WifiOff size={14} />
+                        Unable to fetch changelog from GitHub
+                        {activeChangelog.error ? `: ${activeChangelog.error}` : '.'}
+                    </div>
+                ) : activeChangelog?.status === 'disabled' ? (
+                    <div className="text-xs text-slate-400">
+                        Changelog fetching is disabled in airgapped mode.
+                    </div>
+                ) : (
+                    <div className="text-xs text-slate-400">
+                        No changelog found on GitHub for v{activeChangelogVersion}.
+                    </div>
+                )}
+            </div>
+        );
+    };
 
     return (
         <PageLayout
@@ -293,26 +389,28 @@ const SystemUpdatesPage = () => {
                                         )}
                                     </div>
 
-                                    {user?.is_superadmin && status?.deployment_mode === 'helm' && (
-                                        <div className="flex items-center gap-3">
-                                            {status.available_releases?.length > 1 && (
-                                                <select
-                                                    value={targetVersion}
-                                                    onChange={(e) => setSelectedVersion(e.target.value)}
-                                                    className={cn(
-                                                        'px-3 py-2 rounded-xl border text-sm font-mono',
-                                                        darkMode
-                                                            ? 'bg-slate-900 border-slate-700 text-slate-200'
-                                                            : 'bg-white border-slate-300 text-slate-800'
-                                                    )}
-                                                >
-                                                    {status.available_releases.map((rel) => (
-                                                        <option key={rel.version} value={rel.version}>
-                                                            v{rel.version}
-                                                        </option>
-                                                    ))}
-                                                </select>
-                                            )}
+                                    <div className="flex items-center gap-3">
+                                        {status.available_releases?.length > 1 && (
+                                            <select
+                                                id="select-upgrade-version"
+                                                aria-label="Select upgrade version"
+                                                value={targetVersion}
+                                                onChange={(e) => setSelectedVersion(e.target.value)}
+                                                className={cn(
+                                                    'px-3 py-2 rounded-xl border text-sm font-mono',
+                                                    darkMode
+                                                        ? 'bg-slate-900 border-slate-700 text-slate-200'
+                                                        : 'bg-white border-slate-300 text-slate-800'
+                                                )}
+                                            >
+                                                {status.available_releases.map((rel) => (
+                                                    <option key={rel.version} value={rel.version}>
+                                                        v{rel.version}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        )}
+                                        {user?.is_superadmin && status?.deployment_mode === 'helm' && (
                                             <button
                                                 type="button"
                                                 id="btn-upgrade-now"
@@ -323,9 +421,11 @@ const SystemUpdatesPage = () => {
                                                 <ArrowUpCircle size={16} />
                                                 Upgrade Now
                                             </button>
-                                        </div>
-                                    )}
+                                        )}
+                                    </div>
                                 </div>
+
+                                {renderChangelogPanel(`Changelog for v${activeChangelogVersion}`)}
 
                                 {status?.deployment_mode !== 'helm' && (
                                     <div className="space-y-1">
@@ -344,6 +444,13 @@ const SystemUpdatesPage = () => {
                                         </div>
                                     </div>
                                 )}
+                            </div>
+                        )}
+
+                        {/* Current Version Changelog (when already up to date) */}
+                        {!status?.update_available && activeChangelogVersion && (
+                            <div className={cn('p-5 rounded-2xl border', cardBg)}>
+                                {renderChangelogPanel(`Current Version Changelog (v${activeChangelogVersion})`)}
                             </div>
                         )}
 

@@ -3,7 +3,7 @@
 
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, field_validator
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -11,6 +11,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from citadel.config import get_current_version, settings
 from citadel.fw.auth.service import get_current_user
 from citadel.fw.model import get_session
+from .changelog import fetch_release_changelog
 from .checker import (
     check_latest_release,
     check_rate_limit,
@@ -175,6 +176,24 @@ async def trigger_manual_upgrade(
         triggered_by=f"manual:{username}",
     )
     return {"data": _serialize_record(record)}
+
+
+@router.get("/changelog")
+async def get_release_changelog(
+    version: str = Query(..., description="Target SemVer release version"),
+    session: AsyncSession = Depends(get_session),
+):
+    """Fetch changelog notes for the requested Citadel release version from GitHub."""
+    try:
+        sv = parse_semver(version)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid version format: {exc}",
+        ) from exc
+
+    result = await fetch_release_changelog(sv.raw, session=session)
+    return {"data": result}
 
 
 @router.get("/jobs/{job_name}/logs")

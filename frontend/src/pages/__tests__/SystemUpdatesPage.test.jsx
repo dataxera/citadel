@@ -28,6 +28,7 @@ vi.mock('../../services/systemUpdate', () => ({
         checkNow: vi.fn(),
         triggerUpgrade: vi.fn(),
         getJobLogs: vi.fn(),
+        getChangelog: vi.fn(),
     },
 }));
 
@@ -54,6 +55,16 @@ const BASE_STATUS = {
 describe('SystemUpdatesPage retry & manual command', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        systemUpdateApi.getChangelog.mockResolvedValue({
+            version: '0.4.0',
+            source: 'changelog_md',
+            title: 'v0.4.0',
+            body: '### Fixed\n- Stability improvements.',
+            release_date: '2026-12-18',
+            html_url: 'https://github.com/dataxera/citadel/blob/v0.4.0/CHANGELOG.md',
+            status: 'ok',
+            error: null,
+        });
     });
 
     it('shows Retry button and manual command only for the latest failed upgrade', async () => {
@@ -156,5 +167,68 @@ describe('SystemUpdatesPage retry & manual command', () => {
 
         expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
         expect(screen.queryByText(/Manual upgrade command for/)).not.toBeInTheDocument();
+        await waitFor(() => {
+            expect(screen.getByText('Current Version Changelog (v0.4.0)')).toBeInTheDocument();
+        });
+        expect(screen.getByText('Stability improvements.')).toBeInTheDocument();
+    });
+
+    it('fetches and displays changelog for the selected upgrade version', async () => {
+        systemUpdateApi.getStatus.mockResolvedValue({
+            ...BASE_STATUS,
+            update_available: true,
+            latest_release: { version: '0.5.0', tag_name: '0.5.0', channel: 'stable' },
+            available_releases: [
+                { version: '0.5.0', tag_name: '0.5.0', channel: 'stable' },
+                { version: '0.4.1', tag_name: '0.4.1', channel: 'stable' },
+            ],
+        });
+        systemUpdateApi.getChangelog.mockImplementation(async (version) => {
+            if (version === '0.5.0') {
+                return {
+                    version: '0.5.0',
+                    source: 'github_release',
+                    title: 'v0.5.0',
+                    body: '### Added\n- **Global Backup Service** for PostgreSQL and Doris.',
+                    release_date: '2026-12-23',
+                    html_url: 'https://github.com/dataxera/citadel/releases/tag/v0.5.0',
+                    status: 'ok',
+                    error: null,
+                };
+            }
+            return {
+                version: '0.4.1',
+                source: 'changelog_md',
+                title: 'v0.4.1',
+                body: '### Fixed\n- Minor bug fix in `scheduler`.',
+                release_date: '2026-12-19',
+                html_url: 'https://github.com/dataxera/citadel/blob/v0.4.1/CHANGELOG.md',
+                status: 'ok',
+                error: null,
+            };
+        });
+
+        render(
+            <MemoryRouter>
+                <SystemUpdatesPage />
+            </MemoryRouter>
+        );
+
+        await waitFor(() => {
+            expect(screen.getByText('Changelog for v0.5.0')).toBeInTheDocument();
+            expect(screen.getByText('Global Backup Service')).toBeInTheDocument();
+        });
+        expect(systemUpdateApi.getChangelog).toHaveBeenCalledWith('0.5.0');
+        expect(screen.getByText('2026-12-23')).toBeInTheDocument();
+
+        const selector = screen.getByLabelText('Select upgrade version');
+        fireEvent.change(selector, { target: { value: '0.4.1' } });
+
+        await waitFor(() => {
+            expect(screen.getByText('Changelog for v0.4.1')).toBeInTheDocument();
+            expect(screen.getByText(/Minor bug fix/)).toBeInTheDocument();
+        });
+        expect(systemUpdateApi.getChangelog).toHaveBeenCalledWith('0.4.1');
+        expect(screen.getByText('scheduler')).toBeInTheDocument();
     });
 });

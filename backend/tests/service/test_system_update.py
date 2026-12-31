@@ -337,3 +337,278 @@ async def test_celery_task_checks_only_never_auto_upgrades(client: TestClient):
 
     mock_check.assert_awaited_once()
     mock_reconcile.assert_awaited_once()
+
+
+def test_resolve_github_repo_from_oci():
+    """Derives GitHub owner/repo from GHCR OCI chart URL with fallback."""
+    from citadel.service.system_update.changelog import resolve_github_repo
+
+    assert resolve_github_repo("oci://ghcr.io/dataxera/citadel/charts/citadel") == "dataxera/citadel"
+    assert resolve_github_repo("oci://ghcr.io/acme/my-app/charts/app") == "acme/my-app"
+    assert resolve_github_repo("oci://harbor.internal/citadel/charts/citadel") == "dataxera/citadel"
+
+
+def test_extract_changelog_section_from_markdown():
+    """Extracts the matching version section and release date from Keep-a-Changelog markdown."""
+    from citadel.service.system_update.changelog import extract_changelog_section
+
+    md = (
+        "# Changelog\n\n"
+        "## [0.5.1-alpha] - Unreleased\n\n"
+        "### Added\n- New VPN feature.\n\n"
+        "## [0.5.0] - 2026-12-23\n\n"
+        "### Breaking Changes\n- Cluster-level FDB operator.\n\n"
+        "### Added\n- Global backup service.\n\n"
+        "## [0.4.0] - 2026-12-01\n\n"
+        "### Fixed\n- Older fix.\n"
+    )
+
+    body, release_date = extract_changelog_section(md, "0.5.0")
+    assert release_date == "2026-12-23"
+    assert "Cluster-level FDB operator." in body
+    assert "Global backup service." in body
+    assert "New VPN feature." not in body
+    assert "Older fix." not in body
+
+    body_alpha, date_alpha = extract_changelog_section(md, "0.5.1-alpha")
+    assert date_alpha == "Unreleased"
+    assert "New VPN feature." in body_alpha
+
+    missing_body, missing_date = extract_changelog_section(md, "9.9.9")
+    assert missing_body == ""
+    assert missing_date is None
+
+
+@pytest.mark.asyncio
+async def test_fetch_changelog_disabled_makes_no_network_calls():
+    """Airgapped mode with update_check_enabled=False performs zero HTTP calls."""
+    from citadel.service.system_update.changelog import fetch_release_changelog
+
+    with (
+        patch.object(settings, "update_check_enabled", False),
+        patch("citadel.service.system_update.changelog.get_current_version", return_value="0.4.0"),
+        patch("citadel.service.system_update.changelog.httpx.AsyncClient") as mock_client,
+    ):
+        result = await fetch_release_changelog("0.5.0")
+
+    mock_client.assert_not_called()
+    assert result["status"] == "disabled"
+    assert result["source"] == "none"
+    assert result["body"] == ""
+
+
+@pytest.mark.asyncio
+async def test_fetch_changelog_from_github_release():
+    """Fetches release notes from GitHub Releases API when available."""
+    from citadel.service.system_update.changelog import fetch_release_changelog
+
+    resp = MagicMock()
+    resp.status_code = 200
+    resp.json.return_value = {
+        "name": "Citadel v0.5.0",
+        "body": "### Added\n- Awesome feature",
+        "published_at": "2026-12-23T10:00:00Z",
+        "html_url": "https://github.com/dataxera/citadel/releases/tag/v0.5.0",
+    }
+
+    mock_http = AsyncMock()
+    mock_http.__aenter__.return_value = mock_http
+    mock_http.__aexit__.return_value = False
+    mock_http.get.return_value = resp
+
+    with (
+        patch.object(settings, "update_check_enabled", True),
+        patch("citadel.service.system_update.changelog.get_current_version", return_value="0.4.0"),
+        patch("citadel.service.system_update.changelog._get_cached_changelog", AsyncMock(return_value=None)),
+        patch("citadel.service.system_update.changelog._save_cached_changelog", AsyncMock()),
+        patch("citadel.service.system_update.changelog.httpx.AsyncClient", return_value=mock_http),
+    ):
+        result = await fetch_release_changelog("0.5.0")
+
+    assert result["status"] == "ok"
+    assert result["source"] == "github_release"
+    assert result["version"] == "0.5.0"
+    assert result["title"] == "Citadel v0.5.0"
+    assert result["release_date"] == "2026-12-23"
+    assert "Awesome feature" in result["body"]
+    assert result["html_url"] == "https://github.com/dataxera/citadel/releases/tag/v0.5.0"
+
+
+@pytest.mark.asyncio
+async def test_fetch_changelog_falls_back_to_changelog_md():
+    """Falls back to raw CHANGELOG.md on GitHub when no GitHub Release exists."""
+    from citadel.service.system_update.changelog import fetch_release_changelog
+
+    async def fake_get(url, **kwargs):
+        resp = MagicMock()
+        if "api.github.com" in url:
+            resp.status_code = 404
+        elif "/v0.5.0/CHANGELOG.md" in url:
+            resp.status_code = 200
+            resp.text = "## [0.5.0] - 2026-12-23\n\n### Added\n- From CHANGELOG.md\n"
+        else:
+            resp.status_code = 404
+        return resp
+
+    mock_http = AsyncMock()
+    mock_http.__aenter__.return_value = mock_http
+    mock_http.__aexit__.return_value = False
+    mock_http.get.side_effect = fake_get
+
+    with (
+        patch.object(settings, "update_check_enabled", True),
+        patch("citadel.service.system_update.changelog.get_current_version", return_value="0.4.0"),
+        patch("citadel.service.system_update.changelog._get_cached_changelog", AsyncMock(return_value=None)),
+        patch("citadel.service.system_update.changelog._save_cached_changelog", AsyncMock()),
+        patch("citadel.service.system_update.changelog.httpx.AsyncClient", return_value=mock_http),
+    ):
+        result = await fetch_release_changelog("v0.5.0")
+
+    assert result["status"] == "ok"
+    assert result["source"] == "changelog_md"
+    assert result["version"] == "0.5.0"
+    assert result["release_date"] == "2026-12-23"
+    assert "From CHANGELOG.md" in result["body"]
+
+
+@pytest.mark.asyncio
+async def test_fetch_changelog_offline_returns_gracefully():
+    """Network errors when contacting GitHub return status='offline' without raising."""
+    from citadel.service.system_update.changelog import fetch_release_changelog
+
+    mock_http = AsyncMock()
+    mock_http.__aenter__.return_value = mock_http
+    mock_http.__aexit__.return_value = False
+    mock_http.get.side_effect = httpx.ConnectError("GitHub unreachable")
+
+    with (
+        patch.object(settings, "update_check_enabled", True),
+        patch("citadel.service.system_update.changelog.get_current_version", return_value="0.4.0"),
+        patch("citadel.service.system_update.changelog._get_cached_changelog", AsyncMock(return_value=None)),
+        patch("citadel.service.system_update.changelog._save_cached_changelog", AsyncMock()),
+        patch("citadel.service.system_update.changelog.httpx.AsyncClient", return_value=mock_http),
+    ):
+        result = await fetch_release_changelog("0.5.0")
+
+    assert result["status"] == "offline"
+    assert result["source"] == "none"
+    assert "GitHub unreachable" in (result.get("error") or "")
+
+
+def test_api_changelog_endpoint_and_validation(client: TestClient):
+    """GET /changelog returns fetched changelog and rejects invalid semver versions."""
+    mock_fetch = AsyncMock(
+        return_value={
+            "version": "0.5.0",
+            "source": "github_release",
+            "title": "v0.5.0",
+            "body": "### Added\n- Feature X",
+            "release_date": "2026-12-23",
+            "html_url": "https://github.com/dataxera/citadel/releases/tag/v0.5.0",
+            "status": "ok",
+            "error": None,
+        }
+    )
+
+    with patch("citadel.service.system_update.router.fetch_release_changelog", mock_fetch):
+        resp = client.get("/api/v1/system/updates/changelog?version=0.5.0")
+        assert resp.status_code == 200, resp.text
+        data = resp.json()["data"]
+        assert data["version"] == "0.5.0"
+        assert data["source"] == "github_release"
+        assert "Feature X" in data["body"]
+        assert mock_fetch.await_args.args == ("0.5.0",)
+        assert "session" in mock_fetch.await_args.kwargs
+
+    bad_resp = client.get("/api/v1/system/updates/changelog?version=../../etc/passwd")
+    assert bad_resp.status_code == 400
+
+
+def test_api_changelog_caches_in_database(client: TestClient):
+    """GET /changelog persists fetched GitHub changelog in DB and serves subsequent requests from cache."""
+    resp = MagicMock()
+    resp.status_code = 200
+    resp.json.return_value = {
+        "name": "Citadel v0.5.0",
+        "body": "### Added\n- Cached in database",
+        "published_at": "2026-12-23T10:00:00Z",
+        "html_url": "https://github.com/dataxera/citadel/releases/tag/v0.5.0",
+    }
+
+    mock_http = AsyncMock()
+    mock_http.__aenter__.return_value = mock_http
+    mock_http.__aexit__.return_value = False
+    mock_http.get.return_value = resp
+
+    with (
+        patch.object(settings, "update_check_enabled", True),
+        patch("citadel.service.system_update.changelog.get_current_version", return_value="0.4.0"),
+        patch("citadel.service.system_update.changelog.httpx.AsyncClient", return_value=mock_http),
+    ):
+        first = client.get("/api/v1/system/updates/changelog?version=0.5.0")
+        assert first.status_code == 200, first.text
+        assert first.json()["data"]["status"] == "ok"
+        assert "Cached in database" in first.json()["data"]["body"]
+        assert mock_http.get.await_count == 1
+
+        # Second call should serve directly from DB without hitting GitHub again
+        second = client.get("/api/v1/system/updates/changelog?version=0.5.0")
+        assert second.status_code == 200, second.text
+        assert second.json()["data"]["status"] == "ok"
+        assert "Cached in database" in second.json()["data"]["body"]
+        assert mock_http.get.await_count == 1
+
+
+def test_api_changelog_serves_db_cache_when_airgapped(client: TestClient):
+    """When update_check_enabled=False, previously DB-cached changelog is still returned without HTTP calls."""
+    resp = MagicMock()
+    resp.status_code = 200
+    resp.json.return_value = {
+        "name": "Citadel v0.5.1",
+        "body": "### Fixed\n- Previously cached release note",
+        "published_at": "2026-12-28T10:00:00Z",
+        "html_url": "https://github.com/dataxera/citadel/releases/tag/v0.5.1",
+    }
+
+    mock_http = AsyncMock()
+    mock_http.__aenter__.return_value = mock_http
+    mock_http.__aexit__.return_value = False
+    mock_http.get.return_value = resp
+
+    with (
+        patch.object(settings, "update_check_enabled", True),
+        patch("citadel.service.system_update.changelog.get_current_version", return_value="0.4.0"),
+        patch("citadel.service.system_update.changelog.httpx.AsyncClient", return_value=mock_http),
+    ):
+        first = client.get("/api/v1/system/updates/changelog?version=0.5.1")
+        assert first.status_code == 200, first.text
+        assert mock_http.get.await_count == 1
+
+    with (
+        patch.object(settings, "update_check_enabled", False),
+        patch("citadel.service.system_update.changelog.get_current_version", return_value="0.4.0"),
+        patch("citadel.service.system_update.changelog.httpx.AsyncClient") as disabled_client,
+    ):
+        second = client.get("/api/v1/system/updates/changelog?version=0.5.1")
+        assert second.status_code == 200, second.text
+        assert second.json()["data"]["status"] == "ok"
+        assert "Previously cached release note" in second.json()["data"]["body"]
+        disabled_client.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_fetch_changelog_uses_local_file_for_current_version():
+    """Current and older versions read the bundled local CHANGELOG.md without calling GitHub."""
+    from citadel.service.system_update.changelog import fetch_release_changelog
+
+    with (
+        patch("citadel.service.system_update.changelog.get_current_version", return_value="0.5.0"),
+        patch("citadel.service.system_update.changelog.httpx.AsyncClient") as mock_client,
+    ):
+        result = await fetch_release_changelog("0.5.0")
+
+    mock_client.assert_not_called()
+    assert result["status"] == "ok"
+    assert result["source"] == "local_changelog"
+    assert result["version"] == "0.5.0"
+    assert result["body"]

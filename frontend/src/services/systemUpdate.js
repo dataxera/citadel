@@ -25,4 +25,11 @@ export const systemUpdateApi = {
         const resp = await apiClient.get(`/system/updates/jobs/${encodeURIComponent(jobName)}/logs`);
         return resp.data?.data;
     },
+
+    async getChangelog(version) {
+        const resp = await apiClient.get('/system/updates/changelog', {
+            params: { version },
+        });
+        return resp.data?.data;
+    },
 };

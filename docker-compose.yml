@@ -47,6 +47,7 @@ services:
       - ./backend/migration:/app/migration
       - ./backend/alembic.ini:/app/alembic.ini
       - ./VERSION.txt:/app/VERSION.txt:ro
+      - ./CHANGELOG.md:/app/CHANGELOG.md:ro
     depends_on:
       db:
         condition: service_healthy
@@ -76,6 +77,7 @@ services:
       - ./backend/migration:/app/migration
       - ./backend/alembic.ini:/app/alembic.ini
       - ./VERSION.txt:/app/VERSION.txt:ro
+      - ./CHANGELOG.md:/app/CHANGELOG.md:ro
     depends_on:
       db:
         condition: service_healthy
@@ -113,6 +115,7 @@ services:
       - ./backend/migration:/app/migration
       - ./backend/alembic.ini:/app/alembic.ini
       - ./VERSION.txt:/app/VERSION.txt:ro
+      - ./CHANGELOG.md:/app/CHANGELOG.md:ro
 
   worker:
     profiles: ["app"]
@@ -143,6 +146,7 @@ services:
       - ./backend/migration:/app/migration
       - ./backend/alembic.ini:/app/alembic.ini
       - ./VERSION.txt:/app/VERSION.txt:ro
+      - ./CHANGELOG.md:/app/CHANGELOG.md:ro
 
   frontend:
     profiles: ["app"]
