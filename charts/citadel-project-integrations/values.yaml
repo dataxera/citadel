@@ -47,6 +47,7 @@ probeAgent:
 
 wireguard:
   enabled: false
+  debug: false
   ingressHost: ""
   gatewayName: "project-gateway"
   secretName: "citadel-wireguard-config"
@@ -57,7 +58,7 @@ wireguard:
   image:
     repository: ghcr.io/dataxera/citadel/citadel-wireguard
     pullPolicy: IfNotPresent
-    tag: "0.1.6"
+    tag: "0.1.7"
   network:
     vpnSubnet: "10.250.1.0/24"
     isolateNamespace: true
