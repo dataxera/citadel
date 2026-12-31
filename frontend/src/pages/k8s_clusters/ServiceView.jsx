@@ -568,7 +568,13 @@ const ServiceView = ({
 
                             {/* Integration Cards Grid */}
                             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-                                {activeCoreIntegrations.map((item) => {
+                                {[
+                                    ...activeCoreIntegrations.filter((item) => item.key === 'envoy_gateway'),
+                                    ...activeCoreIntegrations.filter((item) => item.key === 'argocd'),
+                                    ...activeCoreIntegrations.filter(
+                                        (item) => item.key !== 'envoy_gateway' && item.key !== 'argocd'
+                                    ),
+                                ].map((item) => {
                                     const info = clusterState.integrations_status?.[item.key];
                                     const isInstalled = Boolean(clusterState[item.installedField]);
                                     const status = info?.status || (isInstalled ? 'online' : 'offline');
@@ -579,6 +585,7 @@ const ServiceView = ({
 
                                     const isArgoCard = item.key === 'argocd';
                                     const isEnvoyCard = item.key === 'envoy_gateway';
+                                    const isWideCard = isArgoCard || isEnvoyCard;
                                     const IntegrationIcon = INTEGRATION_ICONS[item.key] || Activity;
                                     const argoUrl = info?.url;
                                     const argoLogin = info?.username || (isInstalled ? 'admin' : null);
@@ -592,7 +599,7 @@ const ServiceView = ({
                                             id={`core-integration-${item.key}`}
                                             className={cn(
                                                 "flex flex-col justify-between gap-2.5 p-3.5 bg-slate-50/80 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700/80 min-w-0",
-                                                isArgoCard && "col-span-full"
+                                                isWideCard && "col-span-full"
                                             )}
                                         >
                                             <div className="flex items-start justify-between gap-2">
@@ -609,16 +616,16 @@ const ServiceView = ({
                                                     </div>
                                                     <div className="min-w-0">
                                                         <p className="text-sm font-semibold text-slate-700 dark:text-white truncate">{item.name}</p>
-                                                        {(version || (isArgoCard && message)) && (
+                                                        {(version || (isWideCard && message)) && (
                                                             <p className="text-xs font-mono text-slate-400 truncate">
-                                                                {[version, isArgoCard ? message : null].filter(Boolean).join(' • ')}
+                                                                {[version, isWideCard ? message : null].filter(Boolean).join(' • ')}
                                                             </p>
                                                         )}
                                                     </div>
                                                 </div>
                                                 <IntegrationStatusBadge status={status} />
                                             </div>
-                                            {!isArgoCard && (
+                                            {!isWideCard && (
                                                 <div className="flex items-center justify-between gap-2">
                                                     <p className="text-xs text-slate-500 dark:text-slate-400 truncate" title={message}>
                                                         {message}
@@ -640,13 +647,13 @@ const ServiceView = ({
                                                 </div>
                                             )}
 
-                                            {isArgoCard && isInstalled && Array.isArray(info?.drift_details) && info.drift_details.length > 0 && (
+                                            {isWideCard && isInstalled && Array.isArray(info?.drift_details) && info.drift_details.length > 0 && (
                                                 <div className="flex justify-end">
                                                     <button
-                                                        id="core-integration-argocd-drift-btn"
+                                                        id={`core-integration-${item.key}-drift-btn`}
                                                         type="button"
                                                         onClick={() => setDriftModalState({
-                                                            title: 'Configuration Drift Audit — ArgoCD',
+                                                            title: `Configuration Drift Audit — ${item.name}`,
                                                             driftDetails: info.drift_details,
                                                         })}
                                                         className="inline-flex items-center gap-1 text-xs font-semibold text-amber-600 dark:text-amber-400 hover:underline"
@@ -660,44 +667,79 @@ const ServiceView = ({
                                             {isEnvoyCard && isInstalled && (
                                                 <div
                                                     id="envoy-gateway-lb-details"
-                                                    className="pt-2 border-t border-slate-200/70 dark:border-slate-700/70 space-y-1.5"
+                                                    className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-2.5 border-t border-slate-200/70 dark:border-slate-700/70"
                                                 >
-                                                    <p className="text-xs font-semibold text-slate-400">
-                                                        Cluster LoadBalancer
-                                                    </p>
-                                                    {envoyLbIps.length > 0 ? (
-                                                        <div className="flex items-center justify-between gap-2 min-w-0">
-                                                            <code
-                                                                id="envoy-gateway-lb-ip"
-                                                                className="text-xs font-mono font-semibold text-indigo-600 dark:text-indigo-400 truncate"
-                                                                title={envoyLbIps.join(', ')}
-                                                            >
-                                                                {envoyLbIps[0]}
-                                                            </code>
-                                                            <button
-                                                                id="envoy-gateway-copy-lb-btn"
-                                                                type="button"
-                                                                onClick={() => handleCopyArgoValue('envoy-lb', envoyLbIps[0])}
-                                                                className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors shrink-0"
-                                                                title="Copy Cluster LoadBalancer IP"
-                                                            >
-                                                                {copiedArgoField === 'envoy-lb' ? (
-                                                                    <Check size={13} className="text-green-500" />
-                                                                ) : (
-                                                                    <Copy size={13} />
-                                                                )}
-                                                            </button>
-                                                        </div>
-                                                    ) : (
-                                                        <span id="envoy-gateway-lb-ip" className="text-xs font-mono text-slate-400">
-                                                            Pending LoadBalancer IP...
-                                                        </span>
-                                                    )}
-                                                    {effectiveDomain && (
-                                                        <p className="text-xs font-mono text-slate-500 dark:text-slate-400 truncate" title={effectiveDomain}>
-                                                            {selectedCluster.default_ingress_domain ? effectiveDomain : `${effectiveDomain} (sslip.io)`}
+                                                    <div className="px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-700/60 space-y-0.5">
+                                                        <p className="text-xs font-semibold text-slate-400">
+                                                            Cluster LoadBalancer
                                                         </p>
-                                                    )}
+                                                        <div className="flex items-center justify-between gap-2 min-w-0">
+                                                            {envoyLbIps.length > 0 ? (
+                                                                <code
+                                                                    id="envoy-gateway-lb-ip"
+                                                                    className="text-xs font-mono font-semibold text-indigo-600 dark:text-indigo-400 truncate"
+                                                                    title={envoyLbIps.join(', ')}
+                                                                >
+                                                                    {envoyLbIps[0]}
+                                                                </code>
+                                                            ) : (
+                                                                <span id="envoy-gateway-lb-ip" className="text-xs font-mono text-slate-400">
+                                                                    Pending LoadBalancer IP...
+                                                                </span>
+                                                            )}
+                                                            {envoyLbIps.length > 0 && (
+                                                                <button
+                                                                    id="envoy-gateway-copy-lb-btn"
+                                                                    type="button"
+                                                                    onClick={() => handleCopyArgoValue('envoy-lb', envoyLbIps[0])}
+                                                                    className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors shrink-0"
+                                                                    title="Copy Cluster LoadBalancer IP"
+                                                                >
+                                                                    {copiedArgoField === 'envoy-lb' ? (
+                                                                        <Check size={13} className="text-green-500" />
+                                                                    ) : (
+                                                                        <Copy size={13} />
+                                                                    )}
+                                                                </button>
+                                                            )}
+                                                        </div>
+                                                    </div>
+
+                                                    <div className="px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-700/60 space-y-0.5">
+                                                        <p className="text-xs font-semibold text-slate-400">
+                                                            Default Ingress Domain
+                                                        </p>
+                                                        <div className="flex items-center justify-between gap-2 min-w-0">
+                                                            {effectiveDomain ? (
+                                                                <span
+                                                                    id="envoy-gateway-default-domain"
+                                                                    className="text-xs font-mono font-semibold text-slate-700 dark:text-slate-200 truncate"
+                                                                    title={effectiveDomain}
+                                                                >
+                                                                    {selectedCluster.default_ingress_domain ? effectiveDomain : `${effectiveDomain} (sslip.io)`}
+                                                                </span>
+                                                            ) : (
+                                                                <span id="envoy-gateway-default-domain" className="text-xs font-mono text-slate-400">
+                                                                    Pending LoadBalancer IP...
+                                                                </span>
+                                                            )}
+                                                            {effectiveDomain && (
+                                                                <button
+                                                                    id="envoy-gateway-copy-domain-btn"
+                                                                    type="button"
+                                                                    onClick={() => handleCopyArgoValue('envoy-domain', effectiveDomain)}
+                                                                    className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors shrink-0"
+                                                                    title="Copy Default Ingress Domain"
+                                                                >
+                                                                    {copiedArgoField === 'envoy-domain' ? (
+                                                                        <Check size={13} className="text-green-500" />
+                                                                    ) : (
+                                                                        <Copy size={13} />
+                                                                    )}
+                                                                </button>
+                                                            )}
+                                                        </div>
+                                                    </div>
                                                 </div>
                                             )}
 
