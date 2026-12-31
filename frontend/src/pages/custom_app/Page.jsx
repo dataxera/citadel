@@ -22,6 +22,7 @@ const CustomAppPage = () => (
         createTitle="Deploy Custom App"
         serviceLabel="Custom App"
         notFoundTitle="Custom App Deployment Not Found"
+        techPreview
     />
 );
 
