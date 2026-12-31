@@ -1,0 +1,86 @@
+{{- if .Values.wireguard.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: citadel-wireguard
+  labels:
+    {{- include "citadel-project-integrations.wireguardLabels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "citadel-project-integrations.wireguardSelectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "citadel-project-integrations.wireguardLabels" . | nindent 8 }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        sysctls:
+          - name: net.ipv4.ip_forward
+            value: "1"
+      containers:
+        - name: citadel-wireguard
+          image: "{{ .Values.wireguard.image.repository }}:{{ .Values.wireguard.image.tag }}"
+          imagePullPolicy: {{ .Values.wireguard.image.pullPolicy }}
+          args:
+            - server
+            - --config
+            - /etc/citadel-wireguard/config.json
+            - --listen
+            - "0.0.0.0:{{ .Values.wireguard.service.port }}"
+            - --wg-target
+            - "127.0.0.1:{{ .Values.wireguard.wireguardPort }}"
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+              add:
+                - NET_ADMIN
+          ports:
+            - name: http-ws
+              containerPort: {{ .Values.wireguard.service.port }}
+              protocol: TCP
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http-ws
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http-ws
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          volumeMounts:
+            - name: wireguard-config
+              mountPath: /etc/citadel-wireguard
+              readOnly: true
+          resources:
+            {{- toYaml .Values.wireguard.resources | nindent 12 }}
+      volumes:
+        - name: wireguard-config
+          secret:
+            secretName: {{ .Values.wireguard.secretName }}
+            optional: false
+      {{- with .Values.wireguard.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.wireguard.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.wireguard.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

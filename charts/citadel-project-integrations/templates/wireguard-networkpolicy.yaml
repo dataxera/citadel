@@ -1,0 +1,31 @@
+{{- if and .Values.wireguard.enabled .Values.wireguard.network.isolateNamespace }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: citadel-wireguard-egress
+  labels:
+    {{- include "citadel-project-integrations.wireguardLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "citadel-project-integrations.wireguardSelectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Egress
+  egress:
+    # Allow traffic to pods inside the same project namespace
+    - to:
+        - podSelector: {}
+    # Allow DNS resolution via CoreDNS in kube-system
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+{{- end }}

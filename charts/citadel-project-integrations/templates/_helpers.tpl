@@ -53,6 +53,30 @@ app.kubernetes.io/component: probe-agent
 {{- end }}
 
 {{/*
+Common labels for WireGuard VPN resources
+*/}}
+{{- define "citadel-project-integrations.wireguardLabels" -}}
+helm.sh/chart: {{ include "citadel-project-integrations.chart" . }}
+{{ include "citadel-project-integrations.wireguardSelectorLabels" . }}
+{{- if .Chart.AppVersion }}
+app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
+{{- end }}
+app.kubernetes.io/managed-by: {{ .Release.Service }}
+{{- if .Values.global.projectName }}
+citadel.dataxera.io/project: {{ .Values.global.projectName | quote }}
+{{- end }}
+{{- end }}
+
+{{/*
+Selector labels for the WireGuard VPN pod
+*/}}
+{{- define "citadel-project-integrations.wireguardSelectorLabels" -}}
+app.kubernetes.io/name: {{ include "citadel-project-integrations.name" . }}
+app.kubernetes.io/instance: {{ .Release.Name }}
+app.kubernetes.io/component: citadel-wireguard
+{{- end }}
+
+{{/*
 Secret name for probe agent bearer token
 */}}
 {{- define "citadel-project-integrations.probeSecretName" -}}

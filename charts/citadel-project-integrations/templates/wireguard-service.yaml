@@ -1,0 +1,17 @@
+{{- if .Values.wireguard.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Values.wireguard.service.name }}
+  labels:
+    {{- include "citadel-project-integrations.wireguardLabels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  ports:
+    - name: http-ws
+      port: {{ .Values.wireguard.service.port }}
+      targetPort: http-ws
+      protocol: TCP
+  selector:
+    {{- include "citadel-project-integrations.wireguardSelectorLabels" . | nindent 4 }}
+{{- end }}

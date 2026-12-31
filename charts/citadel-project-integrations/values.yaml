@@ -44,3 +44,30 @@ probeAgent:
   nodeSelector: {}
   tolerations: []
   affinity: {}
+
+wireguard:
+  enabled: false
+  ingressHost: ""
+  gatewayName: "project-gateway"
+  secretName: "citadel-wireguard-config"
+  service:
+    name: citadel-wireguard-ws
+    port: 8080
+  wireguardPort: 51820
+  image:
+    repository: ghcr.io/dataxera/citadel/citadel-wireguard
+    pullPolicy: IfNotPresent
+    tag: "0.1.0"
+  network:
+    vpnSubnet: "10.250.1.0/24"
+    isolateNamespace: true
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      cpu: 250m
+      memory: 128Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
