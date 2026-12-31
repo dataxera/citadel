@@ -6,8 +6,8 @@ SPDX-License-Identifier: AGPLv3+
 export const PROJECT_INTEGRATIONS_CONFIG = [
     { key: 'namespace', name: 'Namespace', resource: 'Namespace' },
     { key: 'argocd_project', name: 'ArgoCD Project', resource: 'AppProject' },
-    { key: 'self_signed_issuer', name: 'Self-Signed Issuer', resource: 'Issuer' },
     { key: 'trusted_certs', name: 'Trusted Certs', resource: 'Secret' },
+    { key: 'self_signed_issuer', name: 'Self-Signed Issuer', resource: 'Issuer' },
     { key: 'container_registries', name: 'Container Registries', resource: 'Secret' },
     { key: 'envoy_gateway', name: 'Envoy Gateway', resource: 'Gateway', requiresIngressDomain: true },
     { key: 'wildcard_certificate', name: 'Wildcard Certificate', resource: 'Certificate', requiresIngressDomain: true },

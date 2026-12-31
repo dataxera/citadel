@@ -242,26 +242,7 @@ const ServiceView = ({
             });
         }
 
-        if (platformState?.kafka_external_url) {
-            endpoints.push({
-                title: 'External Kafka Bootstrap Servers (LoadBalancer)',
-                code: platformState.kafka_external_url,
-                description: 'External Kafka bootstrap connection string via LoadBalancer.'
-            });
-        }
-
         const externalPorts = [];
-        const lbIps = platformState?.extra_data?.load_balancer_ips || [];
-        const isLbEnabled = selectedPlatform?.enable_loadbalancer || lbIps.length > 0;
-
-        if (isLbEnabled) {
-            externalPorts.push({
-                label: 'Kafka SSL LoadBalancer',
-                port: 9094,
-                load_balancer_ips: lbIps
-            });
-        }
-
         const externalPort = platformState?.node_ports?.find(np => np.port === 9094 || np.name?.endsWith('-external-bootstrap'));
         if (externalPort) {
             externalPorts.push({
@@ -280,6 +261,18 @@ const ServiceView = ({
                     />
                 )}
 
+                <div
+                    id="kafka-vpn-access-notice"
+                    className="rounded-xl border border-blue-500/25 bg-blue-500/5 p-4 text-xs text-slate-600 dark:text-slate-300"
+                >
+                    <p className="text-sm font-semibold text-slate-900 dark:text-white mb-1">
+                        Private Network / WireGuard VPN Access Only
+                    </p>
+                    <p>
+                        Direct Kafka TCP access is restricted to cluster-internal traffic and WireGuard VPN clients.
+                    </p>
+                </div>
+
                 {externalPorts.length > 0 && (
                     <ExternalNetworkAccessBlock
                         darkMode={darkMode}
@@ -287,9 +280,7 @@ const ServiceView = ({
                         clusterNodes={platformState?.cluster_nodes}
                         cliInfo={{
                             command: (node) => {
-                                const target = lbIps.length > 0
-                                    ? `${lbIps[0]}:9094`
-                                    : (externalPort ? `${node?.hostname || platformState?.cluster_nodes?.[0]?.hostname || '[NODE_HOSTNAME]'}:${externalPort.node_port}` : (platformState?.kafka_external_url || '[LOADBALANCER_OR_NODE_HOSTNAME]:9094'));
+                                const target = `${node?.hostname || platformState?.cluster_nodes?.[0]?.hostname || '[NODE_HOSTNAME]'}:${externalPort.node_port}`;
                                 return `kcat -b ${target} -L -X security.protocol=SSL`;
                             },
                             languageButtons: []

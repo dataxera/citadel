@@ -29,6 +29,13 @@ class K8sClusterState(BaseState):
             status_data["last_update"] = status_model.last_update.isoformat()
             integrations = status_data.get("integrations_status")
             if isinstance(integrations, dict):
+                envoy_info = integrations.get("envoy_gateway")
+                if isinstance(envoy_info, dict):
+                    status_data["load_balancer_ips"] = list(
+                        envoy_info.get("load_balancer_ips") or []
+                    )
+                    if envoy_info.get("effective_domain"):
+                        status_data["effective_domain"] = envoy_info["effective_domain"]
                 argocd_info = integrations.get("argocd")
                 if isinstance(argocd_info, dict) and argocd_info.get("initial_admin_password"):
                     argocd_copy = dict(argocd_info)

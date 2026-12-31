@@ -287,12 +287,10 @@ async def test_doris_render_manifests(mock_service_dependencies):
     assert "kind: BackendTLSPolicy" in manifests
     assert "kind: Job" in manifests
     assert "doris-main" in manifests
-    assert "doris-main-mysql-lb" in manifests
+    assert "doris-main-mysql-lb" not in manifests
     assert "doris_operator" in manifests
     assert "type: ClusterIP" in manifests
-    assert "type: LoadBalancer" in manifests
-    assert "port: 3306" in manifests
-    assert "targetPort: 9030" in manifests
+    assert "type: LoadBalancer" not in manifests
     assert "type: NodePort" not in manifests
     assert not any(d.get("kind") == "ConfigMap" for d in docs)
     assert not any(d.get("kind") == "CronJob" for d in docs)
@@ -361,14 +359,10 @@ async def test_doris_render_manifests(mock_service_dependencies):
         {"group": "", "kind": "Secret", "name": "doris-main-tls"}
     ]
 
-    lb_svc = next(
-        d for d in docs if d.get("kind") == "Service" and d["metadata"]["name"] == "doris-main-mysql-lb"
+    assert not any(
+        d.get("kind") == "Service" and d["metadata"]["name"] == "doris-main-mysql-lb"
+        for d in docs
     )
-    assert lb_svc["spec"]["selector"] == {
-        "app.doris.ownerreference/name": "doris-main-fe",
-        "app.kubernetes.io/component": "fe",
-    }
-    assert "app.kubernetes.io/instance" not in lb_svc["spec"]["selector"]
 
     job = next(d for d in docs if d.get("kind") == "Job")
     job_script = job["spec"]["template"]["spec"]["containers"][0]["command"][2]
@@ -434,8 +428,7 @@ async def test_doris_poller(mock_service_dependencies):
 
         assert state.status == "online"
         assert state.node_ports == []
-        assert state.extra_data["load_balancer_ips"] == ["10.20.30.40"]
-        assert state.query_uri == "mysql://root:supersecret123@10.20.30.40:3306"
+        assert state.query_uri == "mysql://root:supersecret123@doris-test-fe-service.default.svc.cluster.local:9030"
         assert state.admin_password == "supersecret123"
         assert state.operator_user == "doris_operator"
         assert state.fe_http_uri == "https://doris-test.example.com"

@@ -78,9 +78,9 @@ class CustomAppPlatformService(PlatformService[CustomAppPlatform]):
             {
                 "id": "networking",
                 "label": "Networking",
-                "description": "HTTP ingress port and LoadBalancer port mappings.",
+                "description": "HTTP ingress port exposed through the cluster Envoy Gateway.",
                 "order": 3,
-                "fields": ["http_port", "enable_load_balancer", "load_balancer_ports"],
+                "fields": ["http_port"],
             },
         ]
 
@@ -126,17 +126,6 @@ class CustomAppPlatformService(PlatformService[CustomAppPlatform]):
                 "order": 21,
                 "label": "Environment Variables (Secrets)",
                 "type": "secret-key-value",
-                "column_span": 2,
-            },
-            "enable_load_balancer": {
-                "order": 30,
-                "label": "Enable LoadBalancer",
-                "type": "boolean",
-            },
-            "load_balancer_ports": {
-                "order": 31,
-                "label": "LoadBalancer Port Mappings",
-                "type": "port-mappings",
                 "column_span": 2,
             },
             "cpu_request": {
@@ -310,11 +299,10 @@ class CustomAppPlatformService(PlatformService[CustomAppPlatform]):
 
     async def overview_spec(self, model: CustomAppPlatform) -> ServiceOverviewSpec:
         """Return selectors for Custom App overview."""
-        service_names = [f"{model.name}-lb"] if getattr(model, "enable_loadbalancer", False) else []
         return ServiceOverviewSpec(
             pod_label_selectors=[f"app.kubernetes.io/instance={model.name}"],
             service_label_selectors=[f"app.kubernetes.io/instance={model.name}"],
-            service_names=service_names,
+            service_names=[],
             pvc_label_selectors=[f"app.kubernetes.io/instance={model.name}"],
             discover_from_argocd=True,
             alert_match_names=[model.name],

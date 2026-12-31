@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 SPDX-License-Identifier: AGPLv3+
 */
 
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import { useOutletContext, useNavigate } from 'react-router-dom';
 import {
     RefreshCw,
@@ -14,13 +14,17 @@ import {
 } from 'lucide-react';
 import apiClient from '../services/api';
 import { useVisibilityPolling } from '../hooks/useStatePolling';
+import {
+    FLEET_OVERVIEW_DATA_EVENT,
+    broadcastFleetOverviewData,
+} from '../utils/fleetEvents';
 import PageLayout from '../components/PageLayout';
 import FleetHealthStrip from '../components/fleet/FleetHealthStrip';
 import ActionRequiredPanel from '../components/fleet/ActionRequiredPanel';
 import ClusterHealthGrid from '../components/fleet/ClusterHealthGrid';
 import FleetAlertsPanel from '../components/fleet/FleetAlertsPanel';
 
-const FLEET_POLL_INTERVAL_MS = 30000;
+const FLEET_POLL_INTERVAL_MS = 10000;
 
 const HEALTH_BADGE_CONFIG = {
     healthy: {
@@ -64,7 +68,9 @@ const HomePage = () => {
                     params.refresh = true;
                 }
                 const res = await apiClient.get('/fleet/_overview', { params });
-                setOverview(res.data?.data || null);
+                const payload = res.data?.data || null;
+                setOverview(payload);
+                broadcastFleetOverviewData(payload, selectedProject?.id ?? null);
                 setError(null);
                 setLastUpdated(new Date());
             } catch (err) {
@@ -83,6 +89,20 @@ const HomePage = () => {
     }, [fetchOverview]);
 
     useVisibilityPolling(pollOverview, true, FLEET_POLL_INTERVAL_MS);
+
+    useEffect(() => {
+        const handleData = (event) => {
+            const detail = event?.detail;
+            if (!detail) return;
+            const currentScope = selectedProject?.id ?? null;
+            if (detail.projectId === currentScope) {
+                setOverview(detail.data);
+                setLastUpdated(new Date());
+            }
+        };
+        window.addEventListener(FLEET_OVERVIEW_DATA_EVENT, handleData);
+        return () => window.removeEventListener(FLEET_OVERVIEW_DATA_EVENT, handleData);
+    }, [selectedProject?.id]);
 
     const summary = overview?.summary || {};
     const actionsRequired = overview?.actions_required || [];

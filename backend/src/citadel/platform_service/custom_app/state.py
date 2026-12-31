@@ -8,9 +8,8 @@ class CustomAppState(DefaultPlatformState):
     """State handler for Custom App."""
 
     async def clear(self) -> None:
-        """Clear Custom App URI and LoadBalancer IPs."""
+        """Clear Custom App URI."""
         state = await self.svc.platform_state(self.model)
         if state:
             state.app_uri = None
-            state.load_balancer_ips = []
         await super().clear()

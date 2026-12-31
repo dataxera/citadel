@@ -112,28 +112,6 @@ class DorisDisaggregatedPoller:
                     status = "pending"
 
             node_ports = []
-            load_balancer_ips = []
-            try:
-                lb_svc = core_v1.read_namespaced_service(
-                    name=f"{self.model.name}-mysql-lb",
-                    namespace=namespace,
-                )
-                if (
-                    lb_svc.spec
-                    and lb_svc.spec.type == "LoadBalancer"
-                    and lb_svc.status
-                    and lb_svc.status.load_balancer
-                    and lb_svc.status.load_balancer.ingress
-                ):
-                    for ing in lb_svc.status.load_balancer.ingress:
-                        if ing.ip:
-                            load_balancer_ips.append(ing.ip)
-                        elif ing.hostname:
-                            load_balancer_ips.append(ing.hostname)
-            except Exception as e:
-                logger.debug(
-                    f"LoadBalancer service {self.model.name}-mysql-lb not ready or not found: {e}"
-                )
 
             cluster_nodes = []
             try:
@@ -153,7 +131,6 @@ class DorisDisaggregatedPoller:
                 logger.error(f"Failed to fetch nodes: {e}")
 
             argo_status = argo_app.get("status", {}) or {}
-            argo_status["load_balancer_ips"] = load_balancer_ips
 
             try:
                 ddc = custom_api.get_namespaced_custom_object(
@@ -214,13 +191,9 @@ class DorisDisaggregatedPoller:
 
         if status == "online":
             fe_svc = DorisDisaggregatedPlatformService.fe_service_name(self.model)
-            lb_ips = extra_data.get("load_balancer_ips", [])
-            if lb_ips:
-                state.query_uri = f"mysql://root:{admin_pass}@{lb_ips[0]}:3306"
-            else:
-                state.query_uri = (
-                    f"mysql://root:{admin_pass}@{fe_svc}.{namespace}.svc.cluster.local:9030"
-                )
+            state.query_uri = (
+                f"mysql://root:{admin_pass}@{fe_svc}.{namespace}.svc.cluster.local:9030"
+            )
             if project.ingress_domain:
                 state.fe_http_uri = f"https://{self.model.name}.{project.ingress_domain}"
             else:

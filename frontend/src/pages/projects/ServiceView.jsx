@@ -445,7 +445,6 @@ const ServiceView = ({
                 const activeProjectIntegrations = getActiveProjectIntegrations(projectState);
                 const completedCount = syncState?.completed || 0;
                 const totalCount = syncState?.total || activeProjectIntegrations.length;
-                const runningTasks = Object.values(syncTasks).filter(t => t.status === 'running');
 
                 return (
                     <PanelCard
@@ -467,13 +466,25 @@ const ServiceView = ({
                                 toggleId="project-integrations-sync-accordion-toggle"
                                 status={syncState.status}
                                 title={
-                                    syncState.status === 'in_progress'
-                                        ? runningTasks.length > 0
-                                            ? `Syncing: ${runningTasks.map(t => t.label).join(', ')}`
-                                            : 'Preparing project integration tasks...'
-                                        : syncState.status === 'completed'
+                                    (() => {
+                                        const orderedRunning = activeProjectIntegrations
+                                            .map(({ key, name }) => ({ key, name, task: syncTasks[key] }))
+                                            .filter(({ task }) => task?.status === 'running');
+                                        const nextPending = activeProjectIntegrations
+                                            .map(({ key, name }) => ({ key, name, task: syncTasks[key] }))
+                                            .find(({ task }) => task?.status === 'pending');
+                                        if (syncState.status === 'in_progress') {
+                                            if (orderedRunning.length > 0) {
+                                                return `Syncing: ${orderedRunning.map(t => t.name).join(', ')}`;
+                                            }
+                                            return nextPending
+                                                ? `Queued: ${nextPending.name}`
+                                                : 'Finalizing project integration sync...';
+                                        }
+                                        return syncState.status === 'completed'
                                             ? 'All project integrations synced'
-                                            : 'Project integrations sync completed with errors'
+                                            : 'Project integrations sync completed with errors';
+                                    })()
                                 }
                                 completedCount={completedCount}
                                 totalCount={totalCount}
@@ -608,7 +619,7 @@ const ServiceView = ({
                 scheme: 'https'
             }))}
             guideTitle="DNS Ingress Domain Setup"
-            guideText={`To route external traffic to your project, configure a CNAME or A record for your domain <strong>${selectedProject.ingress_domain}</strong> to point to the LoadBalancer IP/hostname.`}
+            guideText={`To route external HTTPS traffic to your project, configure a CNAME or A record for <strong>*.${selectedProject.ingress_domain}</strong> pointing to the cluster's shared Envoy Gateway LoadBalancer IP/hostname.`}
         />
     ) : (
         <PanelCard

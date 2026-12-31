@@ -332,6 +332,48 @@ class SyncProjectIntegrationsAction(BaseAction):
                 return True
         return False
 
+    @staticmethod
+    def _cleanup_legacy_envoy_proxy_sync(cluster: K8sCluster, namespace: str) -> None:
+        """Synchronously delete legacy project-envoy-proxy-config EnvoyProxy if present."""
+        temp_kf = None
+        try:
+            if cluster.type == K8sClusterType.IN_CLUSTER:
+                config.load_incluster_config()
+                api_client = client.ApiClient()
+            else:
+                if not cluster.kubeconfig:
+                    return
+                temp_kf = tempfile.NamedTemporaryFile(mode="w", delete=False)
+                temp_kf.write(cluster.kubeconfig)
+                temp_kf.flush()
+                temp_kf.close()
+                api_client = config.new_client_from_config(config_file=temp_kf.name)
+            custom_api = client.CustomObjectsApi(api_client)
+            try:
+                custom_api.delete_namespaced_custom_object(
+                    group="gateway.envoyproxy.io",
+                    version="v1alpha1",
+                    namespace=namespace,
+                    plural="envoyproxies",
+                    name="project-envoy-proxy-config",
+                )
+                logger.info(
+                    f"Deleted legacy EnvoyProxy project-envoy-proxy-config in namespace {namespace}"
+                )
+            except Exception as exc:
+                if getattr(exc, "status", None) != 404:
+                    logger.debug(
+                        f"Could not delete legacy project-envoy-proxy-config in {namespace}: {exc}"
+                    )
+        except Exception as exc:
+            logger.debug(f"Legacy EnvoyProxy cleanup skipped for {namespace}: {exc}")
+        finally:
+            if temp_kf:
+                try:
+                    os.unlink(temp_kf.name)
+                except Exception:
+                    pass
+
     async def run_integration(self, integration_key: str) -> str | None:
         """Execute sync for a single project integration, streaming logs to self.log_callback."""
         stmt_cluster = select(K8sCluster).where(K8sCluster.id == self.model.k8s_cluster_id)
@@ -359,6 +401,11 @@ class SyncProjectIntegrationsAction(BaseAction):
                 _apply_log_callback.reset(token)
         else:
             await apply_manifest_to_cluster(cluster, manifest)
+        if integration_key == "envoy_gateway":
+            namespace = self.model.k8s_namespace or self.model.name
+            await asyncio.to_thread(
+                self._cleanup_legacy_envoy_proxy_sync, cluster, namespace
+            )
         return None
 
     async def _run_sync_step(
@@ -396,6 +443,11 @@ class SyncProjectIntegrationsAction(BaseAction):
         token = _apply_log_callback.set(_collect_log)
         try:
             await apply_manifest_to_cluster(cluster, manifest)
+            if task_key == "envoy_gateway":
+                namespace = self.model.k8s_namespace or self.model.name
+                await asyncio.to_thread(
+                    self._cleanup_legacy_envoy_proxy_sync, cluster, namespace
+                )
             await _update_project_sync_task_state(
                 self.session,
                 self.model,

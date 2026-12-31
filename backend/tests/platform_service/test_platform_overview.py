@@ -115,17 +115,13 @@ def _make_pvc(
 async def test_pgsql_overview_spec():
     """Verify PgSqlPlatformService.overview_spec returns CNPG and PgBouncer selectors."""
     svc = PgSqlPlatformService(MagicMock(spec=Request), MagicMock(spec=Session))
-    model = PgSqlPlatform(name="pg-prod", project_id=1, enable_loadbalancer=False)
+    model = PgSqlPlatform(name="pg-prod", project_id=1)
     spec = await svc.overview_spec(model)
     assert "cnpg.io/cluster=pg-prod" in spec.pod_label_selectors
     assert "cnpg.io/poolerName=pg-prod-pooler-rw" in spec.pod_label_selectors
     assert "pg-prod-rw" in spec.service_names
     assert "pg-prod-pooler-rw" in spec.service_names
     assert "pg-prod-pgbouncer-lb" not in spec.service_names
-
-    model_lb = PgSqlPlatform(name="pg-prod", project_id=1, enable_loadbalancer=True)
-    spec_lb = await svc.overview_spec(model_lb)
-    assert "pg-prod-pgbouncer-lb" in spec_lb.service_names
 
 
 @pytest.mark.asyncio

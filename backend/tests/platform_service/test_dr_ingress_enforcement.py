@@ -75,18 +75,16 @@ async def test_dr_cluster_suppresses_ingress_and_loadbalancer(client):
 
         req = _dummy_request()
 
-        # 1. PgSQL with enable_loadbalancer=True
+        # 1. PgSQL never renders LoadBalancer on DR or prod clusters
         pg_dr = PgSqlPlatform(
             name="pg-dr",
             title="PG DR",
             project_id=dr_project.id,
-            enable_loadbalancer=True,
         )
         pg_prod = PgSqlPlatform(
             name="pg-prod",
             title="PG Prod",
             project_id=prod_project.id,
-            enable_loadbalancer=True,
         )
         session.add_all([pg_dr, pg_prod])
         await session.commit()
@@ -96,20 +94,18 @@ async def test_dr_cluster_suppresses_ingress_and_loadbalancer(client):
         pg_dr_manifest = await pg_svc.render_manifests(pg_dr)
         pg_prod_manifest = await pg_svc.render_manifests(pg_prod)
         assert "type: LoadBalancer" not in pg_dr_manifest
-        assert "type: LoadBalancer" in pg_prod_manifest
+        assert "type: LoadBalancer" not in pg_prod_manifest
 
-        # 2. Trino with enable_loadbalancer=True + HTTPRoute
+        # 2. Trino never renders LoadBalancer; HTTPRoute suppressed on DR
         trino_dr = TrinoPlatform(
             name="trino-dr",
             title="Trino DR",
             project_id=dr_project.id,
-            enable_loadbalancer=True,
         )
         trino_prod = TrinoPlatform(
             name="trino-prod",
             title="Trino Prod",
             project_id=prod_project.id,
-            enable_loadbalancer=True,
         )
         session.add_all([trino_dr, trino_prod])
         await session.commit()
@@ -118,10 +114,10 @@ async def test_dr_cluster_suppresses_ingress_and_loadbalancer(client):
         trino_prod_manifest = await trino_svc.render_manifests(trino_prod)
         assert "type: LoadBalancer" not in trino_dr_manifest
         assert "kind: HTTPRoute" not in trino_dr_manifest
-        assert "type: LoadBalancer" in trino_prod_manifest
+        assert "type: LoadBalancer" not in trino_prod_manifest
         assert "kind: HTTPRoute" in trino_prod_manifest
 
-        # 3. Doris (unconditional MySQL LB + HTTPRoute)
+        # 3. Doris never renders MySQL LB; HTTPRoute suppressed on DR
         doris_dr = DorisPlatform(
             name="doris-dr",
             title="Doris DR",
@@ -139,15 +135,14 @@ async def test_dr_cluster_suppresses_ingress_and_loadbalancer(client):
         doris_prod_manifest = await doris_svc.render_manifests(doris_prod)
         assert "type: LoadBalancer" not in doris_dr_manifest
         assert "kind: HTTPRoute" not in doris_dr_manifest
-        assert "type: LoadBalancer" in doris_prod_manifest
+        assert "type: LoadBalancer" not in doris_prod_manifest
         assert "kind: HTTPRoute" in doris_prod_manifest
 
-        # 4. Kafka with enable_loadbalancer=True
+        # 4. Kafka always disables external LoadBalancer
         kafka_dr = KafkaPlatform(
             name="kafka-dr",
             title="Kafka DR",
             project_id=dr_project.id,
-            enable_loadbalancer=True,
         )
         session.add(kafka_dr)
         await session.commit()
@@ -156,15 +151,13 @@ async def test_dr_cluster_suppresses_ingress_and_loadbalancer(client):
         assert "enableLoadBalancer: false" in kafka_dr_manifest
         assert "kafka-external-bootstrap" not in kafka_dr_manifest
 
-        # 5. CustomApp with enable_load_balancer=True + HTTPRoute
+        # 5. CustomApp always disables LoadBalancer; HTTPRoute suppressed on DR
         app_dr = CustomAppPlatform(
             name="app-dr",
             title="App DR",
             project_id=dr_project.id,
             container_url="nginx:latest",
             http_port=80,
-            enable_load_balancer=True,
-            load_balancer_ports=[{"name": "http", "port": 8080, "target_port": 80, "protocol": "TCP"}],
         )
         session.add(app_dr)
         await session.commit()
@@ -185,3 +178,115 @@ async def test_dr_cluster_suppresses_ingress_and_loadbalancer(client):
         assert "kind: HTTPRoute" not in nifi_dr_manifest
         assert "nifi.web.proxy.host" not in nifi_dr_manifest
         assert "kind: HTTPRoute" not in await AirflowPlatformService(req, session).render_manifests(af_dr)
+
+
+@pytest.mark.asyncio
+async def test_check_argo_drift_detects_stale_and_missing_httproute():
+    """_check_argo_drift flags stale or missing HTTPRoute hostnames and clears when matched."""
+    from unittest.mock import AsyncMock, MagicMock, patch
+    from kubernetes.client.rest import ApiException
+
+    req = _dummy_request()
+    session = MagicMock()
+    session.flush = AsyncMock()
+    svc = DorisPlatformService(req, session)
+    model = DorisPlatform(name="doris-drift", title="Doris Drift", project_id=1)
+    state = MagicMock()
+    state.status = "online"
+    state.message = "Healthy"
+    state.extra_data = {}
+
+    route_yaml = """
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: doris-drift-route
+  namespace: myproj
+spec:
+  hostnames:
+    - doris-drift.10-210-14-224.sslip.io
+"""
+    svc.render_manifests = AsyncMock(return_value=route_yaml)
+    svc.kubeconfig = AsyncMock(return_value=None)
+    svc._build_k8s_client = MagicMock(return_value=MagicMock())
+
+    # 1. Stale hostname -> outdated with drift_details diff
+    mock_custom = MagicMock()
+    mock_custom.get_namespaced_custom_object.return_value = {
+        "spec": {"hostnames": ["doris-drift.old.example.com"]}
+    }
+    with patch("citadel.platform_service.base.client.CustomObjectsApi", return_value=mock_custom):
+        await svc._check_argo_drift(model, state)
+
+    assert state.status == "outdated"
+    assert state.extra_data["drift_details"] == [{
+        "app_name": "doris-drift-route",
+        "changes": [{
+            "field": "HTTPRoute.spec.hostnames",
+            "live": "doris-drift.old.example.com",
+            "expected": "doris-drift.10-210-14-224.sslip.io",
+        }],
+    }]
+
+    # 2. Missing HTTPRoute (404) -> outdated
+    state.status = "online"
+    state.message = "Healthy"
+    state.extra_data = {}
+    mock_custom.get_namespaced_custom_object.side_effect = ApiException(status=404)
+    with patch("citadel.platform_service.base.client.CustomObjectsApi", return_value=mock_custom):
+        await svc._check_argo_drift(model, state)
+
+    assert state.status == "outdated"
+    assert state.extra_data["drift_details"][0]["changes"][0]["live"] == "<missing>"
+
+    # 3. Matching hostname -> clears drift_details
+    state.status = "online"
+    state.message = "Healthy"
+    mock_custom.get_namespaced_custom_object.side_effect = None
+    mock_custom.get_namespaced_custom_object.return_value = {
+        "spec": {"hostnames": ["doris-drift.10-210-14-224.sslip.io"]}
+    }
+    with patch("citadel.platform_service.base.client.CustomObjectsApi", return_value=mock_custom):
+        await svc._check_argo_drift(model, state)
+
+    assert state.status == "online"
+    assert "drift_details" not in state.extra_data
+
+    # 4. Stale BackendTLSPolicy hostname -> outdated with drift_details diff
+    tls_policy_yaml = """
+apiVersion: gateway.networking.k8s.io/v1
+kind: BackendTLSPolicy
+metadata:
+  name: doris-drift-tls-policy
+  namespace: myproj
+spec:
+  validation:
+    hostname: doris-drift.10-210-14-224.sslip.io
+"""
+    svc.render_manifests = AsyncMock(return_value=tls_policy_yaml)
+    mock_custom.get_namespaced_custom_object.return_value = {
+        "spec": {"validation": {"hostname": "doris-drift.old.example.com"}}
+    }
+    with patch("citadel.platform_service.base.client.CustomObjectsApi", return_value=mock_custom):
+        await svc._check_argo_drift(model, state)
+
+    assert state.status == "outdated"
+    assert state.extra_data["drift_details"] == [{
+        "app_name": "doris-drift-tls-policy",
+        "changes": [{
+            "field": "BackendTLSPolicy.spec.validation.hostname",
+            "live": "doris-drift.old.example.com",
+            "expected": "doris-drift.10-210-14-224.sslip.io",
+        }],
+    }]
+
+    # 5. Missing BackendTLSPolicy (404) -> outdated
+    state.status = "online"
+    state.message = "Healthy"
+    state.extra_data = {}
+    mock_custom.get_namespaced_custom_object.side_effect = ApiException(status=404)
+    with patch("citadel.platform_service.base.client.CustomObjectsApi", return_value=mock_custom):
+        await svc._check_argo_drift(model, state)
+
+    assert state.status == "outdated"
+    assert state.extra_data["drift_details"][0]["changes"][0]["live"] == "<missing>"

@@ -40,9 +40,6 @@ class PgSqlPlatform(PlatformBase, PlatformPlacementMixin, table=True):
     pgbouncer_pool_mode: str = Field(default="transaction")
     pgbouncer_pool_size: int = Field(default=50)
 
-    # Network exposure configuration
-    enable_loadbalancer: bool = Field(default=False)
-
     # Recovery / Restore bootstrap configuration (internal, set on restored clusters)
     restore_source_cluster: Optional[str] = Field(default=None)
     restore_backup_destination: Optional[str] = Field(default=None)

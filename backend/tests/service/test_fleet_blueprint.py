@@ -99,8 +99,6 @@ def test_list_blueprints(client: TestClient, monkeypatch: pytest.MonkeyPatch):
     assert pgsql["requires_s3_storage"] is False
     assert pgsql["requires_git_repo"] is False
     assert pgsql["recommended"] is False
-    assert pgsql["steps"][0]["presets"]["dev"]["enable_loadbalancer"] is True
-    assert pgsql["steps"][0]["presets"]["standard"]["enable_loadbalancer"] is True
 
     data_eng = next(bp for bp in data if bp["id"] == "data-engineering")
     assert data_eng["recommended"] is True
@@ -157,7 +155,6 @@ def test_provision_blueprint_pgsql_starter_no_deploy(
         assert pg.project_id == test_project["id"]
         assert pg.instances == 1
         assert pg.storage_size == "10Gi"
-        assert pg.enable_loadbalancer is True
 
 
 def test_provision_blueprint_lakehouse_wires_fks_and_deploys(

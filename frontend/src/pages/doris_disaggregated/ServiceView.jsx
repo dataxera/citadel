@@ -235,18 +235,6 @@ const ServiceView = ({
             isIngressUsed = true;
         }
 
-        const lbIps = platformState?.extra_data?.load_balancer_ips || [];
-        ports.push({
-            label: 'MySQL Query (LoadBalancer)',
-            port: 3306,
-            load_balancer_ips: lbIps
-        });
-
-        const cliInfo = lbIps.length > 0 ? {
-            command: () => `mysql -h ${lbIps[0]} -P 3306 -u root -p`,
-            languageButtons: []
-        } : null;
-
         const adminPassword = platformState?.db_pass || platformState?.admin_password || selectedPlatform.admin_password;
 
         const currentFdb = fdbClusters.find(
@@ -329,12 +317,23 @@ const ServiceView = ({
                     />
                 )}
 
+                <div
+                    id="doris-disaggregated-vpn-access-notice"
+                    className="rounded-xl border border-blue-500/25 bg-blue-500/5 p-4 text-xs text-slate-600 dark:text-slate-300"
+                >
+                    <p className="text-sm font-semibold text-slate-900 dark:text-white mb-1">
+                        Private Network / WireGuard VPN Access for MySQL Protocol
+                    </p>
+                    <p>
+                        Direct MySQL query access (port <code className="font-mono">9030</code>) is restricted to cluster-internal traffic and WireGuard VPN clients. Only the HTTPS Web UI is exposed through the cluster Envoy Gateway.
+                    </p>
+                </div>
+
                 {ports.length > 0 && (
                     <ExternalNetworkAccessBlock
                         darkMode={darkMode}
                         ports={ports}
                         clusterNodes={platformState?.cluster_nodes || []}
-                        cliInfo={cliInfo}
                         isIngressUsed={isIngressUsed}
                         icon={Database}
                     />

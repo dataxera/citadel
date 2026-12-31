@@ -47,18 +47,8 @@ spec:
           {% endif %}
         secretRef: "{{ name }}-secret"
         loadBalancer:
-          enabled: {{ 'true' if enable_load_balancer else 'false' }}
-          ports:
-            {% if enable_load_balancer and load_balancer_ports %}
-            {% for mapping in load_balancer_ports %}
-            - name: {{ (mapping.name or ("port-" ~ mapping.port)) | tojson }}
-              port: {{ mapping.port }}
-              target_port: {{ mapping.target_port or mapping.port }}
-              protocol: {{ (mapping.protocol or "TCP") | tojson }}
-            {% endfor %}
-            {% else %}
-            []
-            {% endif %}
+          enabled: false
+          ports: []
         resources:
           requests:
             cpu: "{{ cpu_request }}"

@@ -112,31 +112,8 @@ class PgSQLPoller:
                 message = f"Cluster is unreachable: {str(e)}"
                 return status, message, {}, [], [], {}
 
-            # 2. NodePorts are intentionally disabled; fetch LoadBalancer IPs if enabled
+            # 2. Direct TCP exposure (NodePort/LoadBalancer) is intentionally disabled; access via cluster-internal network or WireGuard VPN
             node_ports = []
-            load_balancer_ips = []
-            if self.model.enable_loadbalancer:
-                try:
-                    lb_svc = core_v1.read_namespaced_service(
-                        name=f"{self.model.name}-pgbouncer-lb",
-                        namespace=namespace,
-                    )
-                    if (
-                        lb_svc.spec
-                        and lb_svc.spec.type == "LoadBalancer"
-                        and lb_svc.status
-                        and lb_svc.status.load_balancer
-                        and lb_svc.status.load_balancer.ingress
-                    ):
-                        for ing in lb_svc.status.load_balancer.ingress:
-                            if ing.ip:
-                                load_balancer_ips.append(ing.ip)
-                            elif ing.hostname:
-                                load_balancer_ips.append(ing.hostname)
-                except Exception as e:
-                    logger.debug(
-                        f"LoadBalancer service {self.model.name}-pgbouncer-lb not ready or not found: {e}"
-                    )
 
             # 3. Fetch Cluster Nodes
             cluster_nodes = []
@@ -214,8 +191,6 @@ class PgSQLPoller:
                         ).decode("utf-8")
                 except Exception as e:
                     logger.debug(f"Failed to fetch secret {self.model.name}-tls: {e}")
-
-            status_data["load_balancer_ips"] = load_balancer_ips
 
             return (
                 status,

@@ -304,12 +304,6 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
                 "step": 10,
                 "fieldset": "networking",
             },
-            "enable_loadbalancer": {
-                "order": 27,
-                "type": "boolean",
-                "label": "Enable Load Balancer",
-                "fieldset": "networking",
-            },
             "is_replica": {
                 "order": 30,
                 "type": "boolean",
@@ -868,8 +862,6 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
             f"{model.name}-r",
             pooler_name,
         ]
-        if model.enable_loadbalancer:
-            service_names.append(f"{model.name}-pgbouncer-lb")
         if not model.is_replica:
             service_names.append(f"{model.name}-repl")
 
@@ -1162,7 +1154,6 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
             pg_max_connections=source_model.pg_max_connections,
             pgbouncer_pool_mode=source_model.pgbouncer_pool_mode,
             pgbouncer_pool_size=source_model.pgbouncer_pool_size,
-            enable_loadbalancer=source_model.enable_loadbalancer,
             cluster_role=source_model.cluster_role,
             deployment_method=source_model.deployment_method,
             restore_source_cluster=source_model.name,
@@ -1225,7 +1216,6 @@ class PgSqlPlatformService(PlatformService[PgSqlPlatform]):
             pg_max_connections=source_model.pg_max_connections,
             pgbouncer_pool_mode=source_model.pgbouncer_pool_mode,
             pgbouncer_pool_size=source_model.pgbouncer_pool_size,
-            enable_loadbalancer=source_model.enable_loadbalancer,
             cluster_role=source_model.cluster_role,
             deployment_method=source_model.deployment_method,
             is_replica=True,

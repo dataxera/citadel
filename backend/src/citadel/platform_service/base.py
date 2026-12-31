@@ -598,10 +598,8 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
         is_dr = await self._is_disaster_recovery_cluster(project)
         vars["is_disaster_recovery"] = is_dr
         if is_dr:
-            # Disallow service ingress (HTTPRoute) and LoadBalancer Services on DR clusters until failover
+            # Disallow service ingress (HTTPRoute) on DR clusters until failover
             vars["ingress_domain"] = None
-            vars["enable_loadbalancer"] = False
-            vars["enable_load_balancer"] = False
 
         for template_name in templates:
             if not template_name.endswith((".yaml", ".yml", ".yml.j2", ".yaml.j2")):
@@ -950,14 +948,64 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
                 state.last_heartbeat = ts_now()
                 await self.session.flush()
 
+    @staticmethod
+    def _extract_expected_httproutes(full_manifest: str) -> list[tuple[str, str, list[str]]]:
+        """Extract (namespace, name, sorted_hostnames) tuples for HTTPRoutes in a rendered manifest."""
+        routes: list[tuple[str, str, list[str]]] = []
+        if not full_manifest:
+            return routes
+        try:
+            for doc in yaml.safe_load_all(full_manifest):
+                if not isinstance(doc, dict) or doc.get("kind") != "HTTPRoute":
+                    continue
+                meta = doc.get("metadata") or {}
+                name = meta.get("name")
+                namespace = meta.get("namespace") or "default"
+                hostnames = sorted(
+                    str(h).strip()
+                    for h in ((doc.get("spec") or {}).get("hostnames") or [])
+                    if str(h).strip()
+                )
+                if name and hostnames:
+                    routes.append((namespace, name, hostnames))
+        except Exception as e:
+            logger.debug(f"Could not parse HTTPRoutes from rendered manifest: {e}")
+        return routes
+
+    @staticmethod
+    def _extract_expected_backend_tls_policies(
+        full_manifest: str,
+    ) -> list[tuple[str, str, str]]:
+        """Extract (namespace, name, expected_hostname) tuples for BackendTLSPolicies in a manifest."""
+        policies: list[tuple[str, str, str]] = []
+        if not full_manifest:
+            return policies
+        try:
+            for doc in yaml.safe_load_all(full_manifest):
+                if not isinstance(doc, dict) or doc.get("kind") != "BackendTLSPolicy":
+                    continue
+                meta = doc.get("metadata") or {}
+                name = meta.get("name")
+                namespace = meta.get("namespace") or "default"
+                hostname = str(
+                    ((doc.get("spec") or {}).get("validation") or {}).get("hostname") or ""
+                ).strip()
+                if name and hostname:
+                    policies.append((namespace, name, hostname))
+        except Exception as e:
+            logger.debug(f"Could not parse BackendTLSPolicies from rendered manifest: {e}")
+        return policies
+
     async def _check_argo_drift(self, model: T, state: Any) -> None:
-        """Mark an online platform service as outdated when its live ArgoCD Application spec.source drifted."""
+        """Mark an online platform service as outdated when ArgoCD source, HTTPRoute, or BackendTLSPolicy drifted."""
         if not state or state.status != "online":
             return
         try:
             full_manifest = await self.render_manifests(model)
             expected_sources = extract_argo_app_sources(full_manifest)
-            if not expected_sources:
+            expected_routes = self._extract_expected_httproutes(full_manifest)
+            expected_tls_policies = self._extract_expected_backend_tls_policies(full_manifest)
+            if not expected_sources and not expected_routes and not expected_tls_policies:
                 return
             kubeconfig = await self.kubeconfig(model)
 
@@ -986,6 +1034,75 @@ class PlatformService(ProjectScopedService[T], abc.ABC):
                         drift_items.append({
                             "app_name": app_name,
                             "changes": [],
+                        })
+
+                for route_ns, route_name, expected_hosts in expected_routes:
+                    try:
+                        live_route = custom_api.get_namespaced_custom_object(
+                            group="gateway.networking.k8s.io",
+                            version="v1",
+                            namespace=route_ns,
+                            plural="httproutes",
+                            name=route_name,
+                        )
+                    except Exception as exc:
+                        if getattr(exc, "status", None) == 404:
+                            drift_items.append({
+                                "app_name": route_name,
+                                "changes": [{
+                                    "field": "HTTPRoute",
+                                    "live": "<missing>",
+                                    "expected": ", ".join(expected_hosts),
+                                }],
+                            })
+                        continue
+                    live_hosts = sorted(
+                        str(h).strip()
+                        for h in ((live_route.get("spec") or {}).get("hostnames") or [])
+                        if str(h).strip()
+                    )
+                    if live_hosts != expected_hosts:
+                        drift_items.append({
+                            "app_name": route_name,
+                            "changes": [{
+                                "field": "HTTPRoute.spec.hostnames",
+                                "live": ", ".join(live_hosts) or "<unset>",
+                                "expected": ", ".join(expected_hosts),
+                            }],
+                        })
+
+                for policy_ns, policy_name, expected_hostname in expected_tls_policies:
+                    try:
+                        live_policy = custom_api.get_namespaced_custom_object(
+                            group="gateway.networking.k8s.io",
+                            version="v1",
+                            namespace=policy_ns,
+                            plural="backendtlspolicies",
+                            name=policy_name,
+                        )
+                    except Exception as exc:
+                        if getattr(exc, "status", None) == 404:
+                            drift_items.append({
+                                "app_name": policy_name,
+                                "changes": [{
+                                    "field": "BackendTLSPolicy",
+                                    "live": "<missing>",
+                                    "expected": expected_hostname,
+                                }],
+                            })
+                        continue
+                    live_hostname = str(
+                        ((live_policy.get("spec") or {}).get("validation") or {}).get("hostname")
+                        or ""
+                    ).strip()
+                    if live_hostname != expected_hostname:
+                        drift_items.append({
+                            "app_name": policy_name,
+                            "changes": [{
+                                "field": "BackendTLSPolicy.spec.validation.hostname",
+                                "live": live_hostname or "<unset>",
+                                "expected": expected_hostname,
+                            }],
                         })
                 return drift_items
 

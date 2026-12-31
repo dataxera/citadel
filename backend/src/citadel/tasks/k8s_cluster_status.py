@@ -11,7 +11,8 @@ from sqlalchemy.orm.attributes import flag_modified
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 from citadel.fw.model import get_engine, ts_now
-from citadel.service.k8s_cluster import K8sClusterService, K8sClusterStatus
+from citadel.service.k8s_cluster import K8sCluster, K8sClusterService, K8sClusterStatus
+from citadel.service.stack.model import Stack
 from citadel.platform_service.base import PlatformService
 from citadel.config import logger, settings
 from .base import run_async
@@ -537,12 +538,13 @@ async def _sync_core_integrations_task(k8s_cluster_id: int):
                     streamer = _SyncTaskLogStreamer(session, k8s_cluster_id, "argocd")
                     try:
                         argo_action.log_callback = streamer.write
-                        await argo_action.ensure_load_balancer()
+                        await argo_action.cleanup_legacy_load_balancer()
+                        await argo_action.ensure_insecure_server_mode()
                         await streamer.flush()
                     except Exception as e:
                         await streamer.flush()
                         logger.warning(
-                            f"Failed to ensure ArgoCD LoadBalancer service during sync for cluster {k8s_cluster_id}: {e}"
+                            f"Failed to clean up legacy ArgoCD LoadBalancer service during sync for cluster {k8s_cluster_id}: {e}"
                         )
                     await _update_sync_task_state(
                         session,
@@ -577,9 +579,11 @@ async def _sync_core_integrations_task(k8s_cluster_id: int):
                     if task_status in ("completed", "failed"):
                         continue
                     if await is_task_locked(_sync_lock_key(k8s_cluster_id, key)):
-                        continue
+                        # A subtask in sequence is already running; wait for it to trigger the next.
+                        break
                     sync_core_integration_task.delay(k8s_cluster_id, key)
                     dispatched += 1
+                    break
 
                 if dispatched == 0 and isinstance(status_model.sync_state, dict):
                     reconciled = copy.deepcopy(status_model.sync_state)
@@ -598,6 +602,42 @@ async def _sync_core_integrations_task(k8s_cluster_id: int):
                 )
     finally:
         await release_task_lock(orch_lock_key)
+
+
+async def _dispatch_next_core_integration(
+    session: AsyncSession, model: K8sCluster, k8s_cluster_id: int
+) -> str | None:
+    """Dispatch the next pending core integration subtask in canonical sequential order."""
+    from citadel.service.k8s_cluster.actions import get_cluster_integrations_for_stack
+
+    stmt = select(K8sClusterStatus).where(
+        K8sClusterStatus.k8s_cluster_id == k8s_cluster_id
+    )
+    status_model = (await session.exec(stmt)).one_or_none()
+    if not status_model or not isinstance(status_model.sync_state, dict):
+        return None
+    if status_model.sync_state.get("status") != "in_progress":
+        return None
+    latest_tasks = status_model.sync_state.get("tasks") or {}
+    stack = (
+        await session.get(Stack, model.stack_id)
+        if getattr(model, "stack_id", None)
+        else None
+    )
+    active_integrations = get_cluster_integrations_for_stack(stack)
+    for key, _, _ in active_integrations:
+        if key == "argocd":
+            continue
+        if latest_tasks and key not in latest_tasks:
+            continue
+        task_status = latest_tasks.get(key, {}).get("status", "pending")
+        if task_status in ("completed", "failed"):
+            continue
+        if await is_task_locked(_sync_lock_key(k8s_cluster_id, key)):
+            return None
+        sync_core_integration_task.delay(k8s_cluster_id, key)
+        return key
+    return None
 
 
 @app.task(acks_late=True, reject_on_worker_lost=True)
@@ -671,6 +711,13 @@ async def _sync_core_integration_task(k8s_cluster_id: int, integration_key: str)
                     and bool(getattr(status_model, installed_attr, False))
                     and not await action.needs_upgrade(status_model)
                 ):
+                    if integration_key == "envoy_gateway":
+                        try:
+                            await action.ensure_argocd_route()
+                        except Exception as e:
+                            logger.warning(
+                                f"Failed to reconcile ArgoCD Envoy route during sync for cluster {k8s_cluster_id}: {e}"
+                            )
                     logger.info(
                         f"Integration '{integration_key}' already installed and up to date for cluster {k8s_cluster_id}, skipping"
                     )
@@ -683,6 +730,8 @@ async def _sync_core_integration_task(k8s_cluster_id: int, integration_key: str)
                     )
                     if all_done:
                         poll_k8s_cluster_status.delay(k8s_cluster_id)
+                    else:
+                        await _dispatch_next_core_integration(session, model, k8s_cluster_id)
                     return
 
                 await _update_sync_task_state(
@@ -706,6 +755,8 @@ async def _sync_core_integration_task(k8s_cluster_id: int, integration_key: str)
                 logger.info(
                     f"Successfully synced '{integration_key}' for cluster {k8s_cluster_id}"
                 )
+                if not all_done:
+                    await _dispatch_next_core_integration(session, model, k8s_cluster_id)
             except Exception as e:
                 logger.error(
                     f"Error syncing '{integration_key}' for cluster {k8s_cluster_id}: {e}"

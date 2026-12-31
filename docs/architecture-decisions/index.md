@@ -25,6 +25,7 @@ This section documents the key architectural and technical decisions made during
 | 0017 | [Separate Apache Doris and Apache Doris (Disaggregated) Platform Services](0017-separate-doris-and-doris-disaggregated-services.md) |
 | 0018 | [Native SQL Backup and Restore for Coupled Apache Doris](0018-coupled-doris-native-backup-restore.md) |
 | 0020 | [Apache Kafka Disaster Recovery via Strimzi MirrorMaker 2](0020-kafka-dr-mirrormaker2.md) |
+| 0021 | [Single Cluster LoadBalancer and VPN-Only Direct TCP Access](0021-single-cluster-load-balancer-and-vpn-tcp-access.md) |
 
 ---
 

@@ -17,6 +17,7 @@ from citadel.service.container_registry.model import ContainerRegistry
 from citadel.service.k8s_cluster.actions import get_cluster_integrations_for_stack
 from citadel.service.stack.model import Stack
 from citadel.service.k8s_cluster.model import K8sCluster, K8sClusterStatus
+from citadel.service.k8s_cluster.service import resolve_effective_cluster_domain
 from citadel.service.trusted_certs.model import TrustedCert
 from citadel.tasks.poll_coordinator import schedule_k8s_cluster_poll
 
@@ -45,12 +46,12 @@ class ProjectService(Service[Project]):
 
     @classmethod
     def createmodel_class(cls) -> type[BaseModel]:
-        """Return create schema requiring ingress_domain."""
+        """Return create schema allowing ingress_domain to fall back to the cluster default."""
         base_create = super().createmodel_class()
         return create_model(
             base_create.__name__,
             __base__=base_create,
-            ingress_domain=(str, Field(min_length=1)),
+            ingress_domain=(str | None, Field(default=None)),
         )
 
     @classmethod
@@ -134,15 +135,79 @@ class ProjectService(Service[Project]):
                 ),
             )
 
-    @before_create
-    async def _validate_ingress_domain_on_create(self, model: Project):
-        """Ensure ingress_domain is non-empty when creating a project."""
-        if not (model.ingress_domain or "").strip():
+    async def _ensure_unique_ingress_domain(
+        self,
+        cluster_id: int | None,
+        ingress_domain: str,
+        exclude_project_id: int | None = None,
+    ) -> None:
+        """Ensure ingress_domain is unique (case-insensitive) among projects on the same cluster."""
+        if not cluster_id:
+            return
+        normalized = ingress_domain.strip().lower()
+        stmt = select(Project).where(
+            Project.k8s_cluster_id == cluster_id,
+            sa.func.lower(Project.ingress_domain) == normalized,
+        )
+        if exclude_project_id is not None:
+            stmt = stmt.where(Project.id != exclude_project_id)
+        existing = (await self.session.exec(stmt)).first()
+        if existing:
             raise FieldValidationError(
                 field_location=["ingress_domain"],
-                message="Ingress domain is required",
+                message=(
+                    f"Ingress domain '{ingress_domain}' is already in use by project "
+                    f"'{existing.name}' on this cluster. Each project on a cluster must "
+                    "use a unique domain with the shared Envoy Gateway."
+                ),
             )
-        model.ingress_domain = model.ingress_domain.strip()
+
+    async def _resolve_cluster_default_ingress_domain(
+        self, cluster_id: int | None
+    ) -> str | None:
+        """Return cluster default_ingress_domain, or sslip.io fallback from Envoy LB IPs."""
+        if not cluster_id:
+            return None
+        cluster = await self.session.get(K8sCluster, cluster_id)
+        if not cluster:
+            return None
+        if (cluster.default_ingress_domain or "").strip():
+            return cluster.default_ingress_domain.strip()
+        status_row = (
+            await self.session.exec(
+                select(K8sClusterStatus).where(
+                    K8sClusterStatus.k8s_cluster_id == cluster_id
+                )
+            )
+        ).first()
+        if status_row and isinstance(status_row.integrations_status, dict):
+            envoy_info = status_row.integrations_status.get("envoy_gateway")
+            if isinstance(envoy_info, dict):
+                eff = envoy_info.get("effective_domain")
+                if isinstance(eff, str) and eff.strip():
+                    return eff.strip()
+                return resolve_effective_cluster_domain(
+                    None, envoy_info.get("load_balancer_ips") or []
+                )
+        return None
+
+    @before_create
+    async def _validate_ingress_domain_on_create(self, model: Project):
+        """Resolve ingress_domain from project or cluster default_ingress_domain and enforce uniqueness."""
+        domain = (model.ingress_domain or "").strip()
+        if not domain:
+            domain = await self._resolve_cluster_default_ingress_domain(
+                model.k8s_cluster_id
+            ) or ""
+        if not domain:
+            raise FieldValidationError(
+                field_location=["ingress_domain"],
+                message="Ingress domain is required (or set Default Ingress Domain on the cluster)",
+            )
+        model.ingress_domain = domain
+        await self._ensure_unique_ingress_domain(
+            model.k8s_cluster_id, model.ingress_domain
+        )
 
     @after_create()
     async def _sync_integrations_on_create(self, model: Project):
@@ -198,14 +263,36 @@ class ProjectService(Service[Project]):
 
     @before_update
     async def _validate_ingress_domain_on_update(self, model: Project, data: Project):
-        """Ensure ingress_domain cannot be cleared when updated."""
-        if "ingress_domain" in getattr(data, "model_fields_set", set()):
-            if not (data.ingress_domain or "").strip():
+        """Ensure ingress_domain falls back to cluster default_ingress_domain when cleared and stays unique."""
+        fields_set = getattr(data, "model_fields_set", set())
+        target_cluster_id = (
+            data.k8s_cluster_id
+            if "k8s_cluster_id" in fields_set and data.k8s_cluster_id is not None
+            else model.k8s_cluster_id
+        )
+        if "ingress_domain" in fields_set:
+            domain = (data.ingress_domain or "").strip()
+            if not domain:
+                domain = await self._resolve_cluster_default_ingress_domain(
+                    target_cluster_id
+                ) or ""
+            if not domain:
                 raise FieldValidationError(
                     field_location=["ingress_domain"],
-                    message="Ingress domain is required",
+                    message="Ingress domain is required (or set Default Ingress Domain on the cluster)",
                 )
-            data.ingress_domain = data.ingress_domain.strip()
+            data.ingress_domain = domain
+            await self._ensure_unique_ingress_domain(
+                target_cluster_id,
+                data.ingress_domain,
+                exclude_project_id=model.id,
+            )
+        elif "k8s_cluster_id" in fields_set and data.k8s_cluster_id is not None and model.ingress_domain:
+            await self._ensure_unique_ingress_domain(
+                data.k8s_cluster_id,
+                model.ingress_domain,
+                exclude_project_id=model.id,
+            )
 
     async def _validate_id_list(
         self, model_cls: type[Any], ids: list[int] | None, field_name: str, label: str
@@ -451,7 +538,8 @@ class ProjectService(Service[Project]):
                 "order": 7,
                 "column_span": 2,
                 "label": "Ingress Domain",
-                "required": True,
+                "required": False,
+                "placeholder": "Leave blank to use cluster's default ingress domain (or sslip.io)",
             },
             "k8s_cluster_id": {
                 "order": 10,

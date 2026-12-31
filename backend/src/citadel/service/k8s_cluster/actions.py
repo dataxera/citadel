@@ -26,7 +26,7 @@ from citadel.fw.argocd_drift import (
 )
 from citadel.fw.model import ts_now
 from citadel.tasks.tracker import create_task_run, sync_task_run
-from .service import K8sClusterService
+from .service import K8sClusterService, resolve_effective_cluster_domain
 from .model import K8sCluster, K8sClusterStatus, K8sClusterType
 
 logger = logging.getLogger(__name__)
@@ -34,13 +34,13 @@ logger = logging.getLogger(__name__)
 CORE_INTEGRATIONS = [
     ("argocd", "ArgoCD", "argocd_installed"),
     ("cert_manager", "Cert Manager", "cert_manager_installed"),
-    ("cnpg", "CNPG Operator", "cnpg_installed"),
     ("envoy_gateway", "Envoy Gateway", "envoy_gateway_installed"),
+    ("kube_prometheus_stack", "Kube Prometheus Stack", "kube_prometheus_stack_installed"),
+    ("cnpg", "CNPG Operator", "cnpg_installed"),
     ("kafka_operator", "Kafka Operator", "kafka_operator_installed"),
     ("nifikop", "NiFi Operator", "nifikop_installed"),
     ("doris_operator", "Doris Operator", "doris_operator_installed"),
     ("fdb_operator", "FoundationDB Operator", "fdb_operator_installed"),
-    ("kube_prometheus_stack", "Kube Prometheus Stack", "kube_prometheus_stack_installed"),
 ]
 
 # Cluster integrations that require explicit stack support (no hardcoded fallback version).
@@ -588,6 +588,25 @@ class InstallArgoCDAction(BaseAction):
                 return True
             return False
 
+        if self.integration_key == "envoy_gateway":
+            has_merge = await asyncio.to_thread(
+                self._has_merge_gateways_enabled_sync
+            )
+            if not has_merge:
+                return True
+            if status_model and status_model.argocd_installed:
+                has_argocd_gw = await asyncio.to_thread(
+                    self._has_argocd_gateway_sync
+                )
+                if not has_argocd_gw:
+                    lb_ips = (
+                        []
+                        if (self.model.default_ingress_domain or "").strip()
+                        else await asyncio.to_thread(self._get_envoy_lb_ips_sync)
+                    )
+                    if resolve_effective_cluster_domain(self.model.default_ingress_domain, lb_ips):
+                        return True
+
         manifest = await self.render_manifest()
         expected_sources = extract_argo_app_sources(manifest or "")
         for app_name, expected_source in expected_sources.items():
@@ -611,7 +630,9 @@ class InstallArgoCDAction(BaseAction):
         dex_img, dex_tag = await self.resolve_integration_image("argocd", "dex")
         redis_img, redis_tag = await self.resolve_integration_image("argocd", "redis")
 
-        set_vals: dict[str, str] = {}
+        set_vals: dict[str, str] = {
+            r"configs.params.server\.insecure": "true",
+        }
         if main_img:
             set_vals["global.image.repository"] = main_img
         if main_tag:
@@ -638,15 +659,82 @@ class InstallArgoCDAction(BaseAction):
             version=version or None,
         )
 
-        await self.ensure_load_balancer()
+        await self.cleanup_legacy_load_balancer()
+        await self.ensure_insecure_server_mode()
 
-    async def ensure_load_balancer(self):
-        """Ensure the LoadBalancer service for ArgoCD is deployed."""
-        logger.info("Deploying LoadBalancer service for ArgoCD")
-        await self._apply_template(
-            "argocd-lb.yml.j2",
-            namespace="argocd",
-        )
+    async def ensure_insecure_server_mode(self):
+        """Ensure argocd-cmd-params-cm sets server.insecure=true behind Envoy TLS termination."""
+        def _patch_sync() -> bool:
+            core_api, _ = self._get_kubernetes_clients()
+            try:
+                cm = core_api.read_namespaced_config_map(
+                    name="argocd-cmd-params-cm",
+                    namespace="argocd",
+                )
+            except client.rest.ApiException as exc:
+                if exc.status == 404:
+                    return False
+                raise
+            data = dict(getattr(cm, "data", None) or {})
+            if data.get("server.insecure") == "true":
+                return False
+            core_api.patch_namespaced_config_map(
+                name="argocd-cmd-params-cm",
+                namespace="argocd",
+                body={"data": {"server.insecure": "true"}},
+            )
+            logger.info("Patched argocd-cmd-params-cm with server.insecure=true")
+            return True
+
+        try:
+            patched = await asyncio.to_thread(_patch_sync)
+            if patched:
+                kubeconfig_path = None
+                temp_kf = None
+                try:
+                    if self.model.type == K8sClusterType.REMOTE and self.model.kubeconfig:
+                        temp_kf = tempfile.NamedTemporaryFile(mode="w", delete=False)
+                        temp_kf.write(self.model.kubeconfig)
+                        temp_kf.flush()
+                        temp_kf.close()
+                        kubeconfig_path = temp_kf.name
+                    cmd = ["kubectl"]
+                    if kubeconfig_path:
+                        cmd.extend(["--kubeconfig", kubeconfig_path])
+                    cmd.extend(["rollout", "restart", "deployment/argocd-server", "-n", "argocd"])
+                    proc = await asyncio.create_subprocess_exec(
+                        *cmd,
+                        stdout=asyncio.subprocess.PIPE,
+                        stderr=asyncio.subprocess.PIPE,
+                    )
+                    await asyncio.wait_for(proc.communicate(), timeout=30)
+                finally:
+                    if temp_kf:
+                        try:
+                            os.unlink(temp_kf.name)
+                        except Exception:
+                            pass
+        except Exception as e:
+            logger.warning(f"Could not ensure ArgoCD server.insecure mode: {e}")
+
+    async def cleanup_legacy_load_balancer(self):
+        """Delete the legacy standalone argocd-server-lb LoadBalancer Service if present."""
+        def _delete_sync():
+            core_api, _ = self._get_kubernetes_clients()
+            try:
+                core_api.delete_namespaced_service(
+                    name="argocd-server-lb",
+                    namespace="argocd",
+                )
+                logger.info("Deleted legacy LoadBalancer service argocd-server-lb")
+            except client.rest.ApiException as exc:
+                if exc.status != 404:
+                    raise
+
+        try:
+            await asyncio.to_thread(_delete_sync)
+        except Exception as e:
+            logger.debug(f"Could not delete legacy argocd-server-lb service: {e}")
 
     def _get_kubernetes_clients(self):
         """Helper to load kubernetes config and return clients"""
@@ -1031,16 +1119,149 @@ class InstallEnvoyGatewayAction(InstallArgoCDAction):
         )
 
         await self._wait_for_crd_and_namespace(
-            ["envoyproxies.gateway.envoyproxy.io", "gatewayclasses.gateway.networking.k8s.io"],
-            "envoy-gateway-system"
+            [
+                "envoyproxies.gateway.envoyproxy.io",
+                "gatewayclasses.gateway.networking.k8s.io",
+                "gateways.gateway.networking.k8s.io",
+                "httproutes.gateway.networking.k8s.io",
+            ],
+            "envoy-gateway-system",
         )
 
-        # Deploy global GatewayClass and EnvoyProxy resources
+        # Deploy global GatewayClass and EnvoyProxy resources (mergeGateways: true)
         logger.info("Applying global Envoy GatewayClass and EnvoyProxy configuration")
         await self._apply_template(
             "envoy-gateway-config.yml.j2",
             service_type="LoadBalancer",
             envoy_image=f"{envoy_image}:{envoy_tag}",
+        )
+
+        await self.ensure_argocd_route()
+
+    def _has_argocd_gateway_sync(self) -> bool:
+        """Synchronously check whether Gateway/argocd-gateway exists with an expected hostname."""
+        temp_kf = None
+        try:
+            if self.model.type == K8sClusterType.IN_CLUSTER:
+                config.load_incluster_config()
+                api_client = client.ApiClient()
+            else:
+                if not self.model.kubeconfig:
+                    return True
+                temp_kf = tempfile.NamedTemporaryFile(mode="w", delete=False)
+                temp_kf.write(self.model.kubeconfig)
+                temp_kf.flush()
+                temp_kf.close()
+                api_client = config.new_client_from_config(config_file=temp_kf.name)
+            custom_api = client.CustomObjectsApi(api_client)
+            gw = custom_api.get_namespaced_custom_object(
+                group="gateway.networking.k8s.io",
+                version="v1",
+                namespace="argocd",
+                plural="gateways",
+                name="argocd-gateway",
+            )
+            return bool(isinstance(gw, dict))
+        except Exception as exc:
+            if getattr(exc, "status", None) == 404:
+                return False
+            logger.debug(f"Could not inspect argocd-gateway: {exc}")
+            return True
+        finally:
+            if temp_kf:
+                try:
+                    os.unlink(temp_kf.name)
+                except Exception:
+                    pass
+
+    def _has_merge_gateways_enabled_sync(self) -> bool:
+        """Synchronously check whether EnvoyProxy/envoy-gateway-config has spec.mergeGateways=true."""
+        temp_kf = None
+        try:
+            if self.model.type == K8sClusterType.IN_CLUSTER:
+                config.load_incluster_config()
+                api_client = client.ApiClient()
+            else:
+                if not self.model.kubeconfig:
+                    return True
+                temp_kf = tempfile.NamedTemporaryFile(mode="w", delete=False)
+                temp_kf.write(self.model.kubeconfig)
+                temp_kf.flush()
+                temp_kf.close()
+                api_client = config.new_client_from_config(config_file=temp_kf.name)
+            custom_api = client.CustomObjectsApi(api_client)
+            ep = custom_api.get_namespaced_custom_object(
+                group="gateway.envoyproxy.io",
+                version="v1alpha1",
+                namespace="envoy-gateway-system",
+                plural="envoyproxies",
+                name="envoy-gateway-config",
+            )
+            return bool(isinstance(ep, dict) and (ep.get("spec") or {}).get("mergeGateways") is True)
+        except Exception as exc:
+            if getattr(exc, "status", None) == 404:
+                return False
+            logger.debug(f"Could not inspect envoy-gateway-config mergeGateways: {exc}")
+            return True
+        finally:
+            if temp_kf:
+                try:
+                    os.unlink(temp_kf.name)
+                except Exception:
+                    pass
+
+    def _get_envoy_lb_ips_sync(self) -> list[str]:
+        """Synchronously fetch LoadBalancer IPs/hostnames for the cluster Envoy Gateway Service."""
+        ips: list[str] = []
+        try:
+            core_api, _ = self._get_kubernetes_clients()
+            lb_svcs = core_api.list_namespaced_service(
+                namespace="envoy-gateway-system",
+                label_selector="gateway.envoyproxy.io/owning-gatewayclass=envoy-gateway",
+            )
+            candidates = [
+                s
+                for s in (lb_svcs.items or [])
+                if getattr(getattr(s, "spec", None), "type", None) == "LoadBalancer"
+                and "-project-gateway-" not in (getattr(getattr(s, "metadata", None), "name", "") or "")
+            ]
+            if not candidates:
+                all_svcs = core_api.list_namespaced_service(
+                    namespace="envoy-gateway-system"
+                )
+                candidates = [
+                    s
+                    for s in (all_svcs.items or [])
+                    if getattr(getattr(s, "spec", None), "type", None) == "LoadBalancer"
+                    and "-project-gateway-" not in (getattr(getattr(s, "metadata", None), "name", "") or "")
+                ]
+            for svc_obj in candidates:
+                lb_status = getattr(getattr(svc_obj, "status", None), "load_balancer", None)
+                ingress_list = getattr(lb_status, "ingress", None) if lb_status else None
+                for ing in ingress_list or []:
+                    target = getattr(ing, "ip", None) or getattr(ing, "hostname", None)
+                    if target and target not in ips:
+                        ips.append(target)
+        except Exception as e:
+            logger.debug(f"Could not fetch Envoy Gateway LoadBalancer IPs: {e}")
+        return ips
+
+    async def ensure_argocd_route(self):
+        """Ensure ArgoCD Gateway/HTTPRoute uses default_ingress_domain or sslip.io fallback."""
+        lb_ips: list[str] = []
+        if not (self.model.default_ingress_domain or "").strip():
+            lb_ips = await asyncio.to_thread(self._get_envoy_lb_ips_sync)
+        domain = resolve_effective_cluster_domain(self.model.default_ingress_domain, lb_ips)
+        if not domain:
+            logger.info(
+                "Skipping ArgoCD HTTPRoute: no default_ingress_domain configured and Envoy LoadBalancer IP not yet assigned"
+            )
+            return
+        logger.info(f"Applying ArgoCD Envoy Gateway route for argocd.{domain}")
+        await self._apply_template(
+            "argocd-route.yml.j2",
+            namespace="argocd",
+            domain=domain,
         )
 
 
@@ -1332,7 +1553,10 @@ class SyncCoreIntegrationsAction(InstallArgoCDAction):
             action.session = self.session
             if not await action.needs_upgrade(status):
                 if key == "argocd":
-                    await action.ensure_load_balancer()
+                    await action.cleanup_legacy_load_balancer()
+                    await action.ensure_insecure_server_mode()
+                elif key == "envoy_gateway":
+                    await action.ensure_argocd_route()
                 logger.info(f"Sync: {label} is already up to date, skipping.")
                 continue
             logger.info(f"Sync: Deploying/updating {label}...")

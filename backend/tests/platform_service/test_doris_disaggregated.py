@@ -268,16 +268,11 @@ async def test_doris_disaggregated_template_vars_and_manifests(mock_service_depe
             "port": 8030,
         }
 
-        lb_svc = next(
-            d for d in docs if d.get("kind") == "Service" and d["metadata"]["name"] == "doris-cloud-mysql-lb"
+        assert not any(
+            d.get("kind") == "Service" and d["metadata"]["name"] == "doris-cloud-mysql-lb"
+            for d in docs
         )
-        assert lb_svc["spec"]["selector"] == {
-            "app.doris.disaggregated.cluster": "doris-cloud",
-            "app.doris.disaggregated.ownerreference/name": "doris-cloud",
-            "app.doris.disaggregated.type": "fe",
-        }
-        assert "app.kubernetes.io/instance" not in lb_svc["spec"]["selector"]
-        assert "app.kubernetes.io/component" not in lb_svc["spec"]["selector"]
+        assert "type: LoadBalancer" not in manifests
 
         job = next(d for d in docs if d.get("kind") == "Job")
         job_script = job["spec"]["template"]["spec"]["containers"][0]["command"][2]

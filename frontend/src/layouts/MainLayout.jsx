@@ -11,8 +11,13 @@ import apiClient from '../services/api';
 import { NotificationProvider } from '../providers/NotificationProvider';
 import GuidedTourModal from '../components/GuidedTourModal';
 import CommandPalette from '../components/CommandPalette';
+import {
+    FLEET_OVERVIEW_DATA_EVENT,
+    FLEET_OVERVIEW_REFRESH_EVENT,
+    broadcastFleetOverviewData,
+} from '../utils/fleetEvents';
 
-const SIDEBAR_ALERT_POLL_INTERVAL_MS = 30000;
+const SIDEBAR_ALERT_POLL_INTERVAL_MS = 10000;
 
 const MainLayout = () => {
     const [darkMode, setDarkMode] = useState(() => {
@@ -114,13 +119,44 @@ const MainLayout = () => {
                 params.project_id = selectedProjectId;
             }
             const res = await apiClient.get('/fleet/_overview', { params });
-            setFleetOverview(res?.data?.data || null);
+            const payload = res?.data?.data || null;
+            setFleetOverview(payload);
+            broadcastFleetOverviewData(payload, selectedProjectId ?? null);
         } catch {
             // Silently ignore sidebar badge polling errors so navigation remains uninterrupted
         }
     }, [selectedProjectId]);
 
     useVisibilityPolling(fetchPlatformAlerts, true, SIDEBAR_ALERT_POLL_INTERVAL_MS);
+
+    useEffect(() => {
+        let timerId = null;
+        const handleRefresh = () => {
+            if (timerId) {
+                clearTimeout(timerId);
+            }
+            timerId = setTimeout(() => {
+                fetchPlatformAlerts();
+            }, 250);
+        };
+        const handleData = (event) => {
+            const detail = event?.detail;
+            if (!detail) return;
+            const currentScope = selectedProjectId ?? null;
+            if (detail.projectId === currentScope) {
+                setFleetOverview(detail.data);
+            }
+        };
+        window.addEventListener(FLEET_OVERVIEW_REFRESH_EVENT, handleRefresh);
+        window.addEventListener(FLEET_OVERVIEW_DATA_EVENT, handleData);
+        return () => {
+            if (timerId) {
+                clearTimeout(timerId);
+            }
+            window.removeEventListener(FLEET_OVERVIEW_REFRESH_EVENT, handleRefresh);
+            window.removeEventListener(FLEET_OVERVIEW_DATA_EVENT, handleData);
+        };
+    }, [fetchPlatformAlerts, selectedProjectId]);
 
     const platformAlerts = useMemo(() => {
         const map = {};

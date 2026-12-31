@@ -39,8 +39,8 @@ logger = logging.getLogger(__name__)
 PROJECT_INTEGRATIONS = [
     ("namespace", "Namespace"),
     ("argocd_project", "ArgoCD Project"),
-    ("self_signed_issuer", "Self-Signed Issuer"),
     ("trusted_certs", "Trusted Certs"),
+    ("self_signed_issuer", "Self-Signed Issuer"),
     ("container_registries", "Container Registries"),
     ("envoy_gateway", "Envoy Gateway"),
     ("wildcard_certificate", "Wildcard Certificate"),
@@ -263,7 +263,9 @@ def check_project_integrations(
                 name="project-gateway",
             )
             expected_hostname = f"*.{ingress_domain}"
-            listeners = gw.get("spec", {}).get("listeners") or []
+            spec = gw.get("spec") or {}
+            has_legacy_params_ref = bool((spec.get("infrastructure") or {}).get("parametersRef"))
+            listeners = spec.get("listeners") or []
             mismatched_hostnames = [
                 listener.get("hostname")
                 for listener in listeners
@@ -271,7 +273,12 @@ def check_project_integrations(
             ]
             programmed = _find_condition(gw, "Programmed")
             accepted = _find_condition(gw, "Accepted")
-            if mismatched_hostnames:
+            if has_legacy_params_ref:
+                integrations["envoy_gateway"] = {
+                    "status": "stale",
+                    "message": "Gateway still uses legacy per-project EnvoyProxy — run Project Sync to consolidate",
+                }
+            elif mismatched_hostnames:
                 actual_hostname = mismatched_hostnames[0] or "<unset>"
                 integrations["envoy_gateway"] = {
                     "status": "stale",
@@ -446,46 +453,68 @@ async def check_project_k8s_status(
 
             ports_info: list[dict[str, Any]] = []
             try:
-                try:
-                    svcs = core_v1.list_namespaced_service(namespace=namespace)
-                    for svc in svcs.items:
-                        if "envoy" in svc.metadata.name or "project-gateway" in svc.metadata.name:
-                            lb_ips = _get_lb_ips(svc)
-                            for p in svc.spec.ports:
-                                ports_info.append(
-                                    {
-                                        "name": svc.metadata.name,
-                                        "port": p.port,
-                                        "node_port": p.node_port if getattr(p, "node_port", None) else None,
-                                        "protocol": p.protocol,
-                                        "load_balancer_ips": lb_ips,
-                                    }
-                                )
-                except Exception as ns_svc_e:
-                    if not _is_not_found_error(ns_svc_e):
-                        logger.warning(f"Failed to list services in namespace {namespace}: {ns_svc_e}")
+                gw_lb_ips: list[str] = []
+                if ingress_domain:
+                    try:
+                        gw_obj = custom_api.get_namespaced_custom_object(
+                            group="gateway.networking.k8s.io",
+                            version="v1",
+                            namespace=namespace,
+                            plural="gateways",
+                            name="project-gateway",
+                        )
+                        for addr in (gw_obj.get("status") or {}).get("addresses") or []:
+                            val = addr.get("value") if isinstance(addr, dict) else None
+                            if val and val not in gw_lb_ips:
+                                gw_lb_ips.append(val)
+                    except Exception as gw_e:
+                        if not _is_not_found_error(gw_e):
+                            logger.debug(
+                                f"Failed to read project-gateway status addresses in {namespace}: {gw_e}"
+                            )
 
-                expected_prefix = f"envoy-{namespace}-project-gateway"
-                try:
-                    eg_svcs = core_v1.list_namespaced_service(namespace="envoy-gateway-system")
-                    for svc in eg_svcs.items:
-                        if svc.metadata.name.startswith(expected_prefix):
-                            lb_ips = _get_lb_ips(svc)
-                            for p in svc.spec.ports:
-                                ports_info.append(
-                                    {
-                                        "name": svc.metadata.name,
-                                        "port": p.port,
-                                        "node_port": p.node_port if getattr(p, "node_port", None) else None,
-                                        "protocol": p.protocol,
-                                        "load_balancer_ips": lb_ips,
-                                    }
-                                )
-                except Exception as eg_e:
-                    if not _is_not_found_error(eg_e):
-                        logger.warning(f"Failed to list services in envoy-gateway-system: {eg_e}")
+                if not gw_lb_ips:
+                    try:
+                        eg_svcs = core_v1.list_namespaced_service(
+                            namespace="envoy-gateway-system",
+                            label_selector="gateway.envoyproxy.io/owning-gatewayclass=envoy-gateway",
+                        )
+                        candidates = [
+                            s
+                            for s in (eg_svcs.items or [])
+                            if getattr(getattr(s, "spec", None), "type", None) == "LoadBalancer"
+                            and "-project-gateway-" not in (getattr(getattr(s, "metadata", None), "name", "") or "")
+                        ]
+                        if not candidates:
+                            all_svcs = core_v1.list_namespaced_service(
+                                namespace="envoy-gateway-system"
+                            )
+                            candidates = [
+                                s
+                                for s in (all_svcs.items or [])
+                                if getattr(getattr(s, "spec", None), "type", None) == "LoadBalancer"
+                                and "-project-gateway-" not in (getattr(getattr(s, "metadata", None), "name", "") or "")
+                            ]
+                        for svc in candidates:
+                            for ip in _get_lb_ips(svc):
+                                if ip not in gw_lb_ips:
+                                    gw_lb_ips.append(ip)
+                    except Exception as eg_e:
+                        if not _is_not_found_error(eg_e):
+                            logger.warning(f"Failed to list services in envoy-gateway-system: {eg_e}")
+
+                if gw_lb_ips:
+                    ports_info.append(
+                        {
+                            "name": "envoy-gateway",
+                            "port": 443,
+                            "node_port": None,
+                            "protocol": "TCP",
+                            "load_balancer_ips": gw_lb_ips,
+                        }
+                    )
             except Exception as e:
-                logger.warning(f"Failed to list Envoy/gateway services: {e}")
+                logger.warning(f"Failed to resolve Envoy Gateway addresses: {e}")
 
             secret_names: set[str] = set()
             try:
@@ -607,17 +636,12 @@ async def render_project_integration_manifest(
         if not model.ingress_domain and not include_optional_ingress:
             return "", "Ingress domain not configured (skipped)"
         domain = model.ingress_domain or "placeholder.local"
-        envoy_proxy_manifest = env.get_template("01-envoy-proxy.yml.j2").render(
-            name=model.name,
-            namespace=namespace,
-            ingress_domain=domain,
-        )
         gateway_manifest = env.get_template("10-gateway.yml.j2").render(
             name=model.name,
             namespace=namespace,
             ingress_domain=domain,
         )
-        return f"{envoy_proxy_manifest}\n---\n{gateway_manifest}", None
+        return gateway_manifest, None
 
     if integration_key == "wildcard_certificate":
         if not model.ingress_domain and not include_optional_ingress:

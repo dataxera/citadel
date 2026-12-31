@@ -99,3 +99,4 @@ nav:
       - "0017. Separate Doris & Doris (Disaggregated)": architecture-decisions/0017-separate-doris-and-doris-disaggregated-services.md
       - "0018. Coupled Doris Native Backup & Restore": architecture-decisions/0018-coupled-doris-native-backup-restore.md
       - "0020. Kafka DR via Strimzi MirrorMaker 2": architecture-decisions/0020-kafka-dr-mirrormaker2.md
+      - "0021. Single Cluster LoadBalancer & VPN TCP Access": architecture-decisions/0021-single-cluster-load-balancer-and-vpn-tcp-access.md

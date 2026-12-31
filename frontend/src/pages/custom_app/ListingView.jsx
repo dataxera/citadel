@@ -29,7 +29,7 @@ const ListingView = ({ darkMode, selectedProject, projects = [], onSelectPlatfor
     return (
         <GenericListingView
             title="Custom Apps"
-            description="Deploy any single-container web application with HTTP ingress and optional LoadBalancer"
+            description="Deploy any single-container web application with HTTP ingress via the cluster Envoy Gateway"
             items={platforms}
             loading={loading}
             fetchItems={fetchPlatforms}

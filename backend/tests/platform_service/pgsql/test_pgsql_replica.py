@@ -196,7 +196,8 @@ def test_replica_templates_render_object_store_and_streaming():
     assert "pg-dr-replica-s3-secret" in secret_yaml
 
     svc_yaml = env.get_template("20-services.yml.j2").render(**ctx_obj)
-    assert "cnpg.io/poolerName: pg-dr-pooler-ro" in svc_yaml
+    assert "type: LoadBalancer" not in svc_yaml
+    assert "pg-dr-pgbouncer-lb" not in svc_yaml
 
     cert_yaml = env.get_template("05-certificate.yml.j2").render(**ctx_obj)
     assert "pg-dr-pooler-ro" in cert_yaml
@@ -226,7 +227,8 @@ def test_replica_templates_render_object_store_and_streaming():
     assert "type: rw" in single_cluster_yaml
     assert "type: ro" not in single_cluster_yaml
     single_svc_yaml = env.get_template("20-services.yml.j2").render(**ctx_single)
-    assert "cnpg.io/poolerName: pg-dr-pooler-rw" in single_svc_yaml
+    assert "type: LoadBalancer" not in single_svc_yaml
+    assert "pg-dr-pgbouncer-lb" not in single_svc_yaml
 
 
 @pytest.mark.asyncio

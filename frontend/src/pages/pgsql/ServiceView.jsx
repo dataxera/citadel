@@ -424,8 +424,6 @@ const ServiceView = ({
     ) : null;
 
     const renderConnectTab = () => {
-        const lbIps = platformState?.extra_data?.load_balancer_ips || [];
-        const isLbEnabled = selectedPlatform?.enable_loadbalancer || lbIps.length > 0;
         const isReplica = Boolean(selectedPlatform?.is_replica);
 
         return (
@@ -479,21 +477,20 @@ const ServiceView = ({
                     />
                 )}
 
-                {isLbEnabled && (
-                    <ExternalNetworkAccessBlock
-                        darkMode={darkMode}
-                        ports={[{
-                            label: 'PgBouncer (LoadBalancer)',
-                            port: 5432,
-                            load_balancer_ips: lbIps
-                        }]}
-                        clusterNodes={platformState?.cluster_nodes || []}
-                        cliInfo={lbIps.length > 0 ? {
-                            command: () => `psql "host=${lbIps[0]} port=5432 user=${platformState?.db_user || 'pending'} dbname=${platformState?.db_name || 'pending'}"`,
-                            languageButtons: ['python']
-                        } : null}
-                    />
-                )}
+                <div
+                    id="pgsql-vpn-access-notice"
+                    className="rounded-xl border border-blue-500/25 bg-blue-500/5 p-4 flex items-start gap-3"
+                >
+                    <ShieldAlert className="w-5 h-5 text-blue-500 shrink-0 mt-0.5" />
+                    <div className="space-y-1 text-xs text-slate-600 dark:text-slate-300">
+                        <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                            Private Network / WireGuard VPN Access Only
+                        </p>
+                        <p>
+                            Direct PostgreSQL TCP access (port <code className="font-mono">5432</code>) is no longer exposed via a Kubernetes LoadBalancer. Connect from inside the cluster or through your cluster&apos;s WireGuard VPN using the internal endpoints above.
+                        </p>
+                    </div>
+                </div>
 
                 {platformState?.db_user && platformState?.db_pass && (
                     <CredentialBlock

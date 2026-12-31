@@ -410,7 +410,7 @@ const ServiceView = ({
                     </div>
                     <div className="text-sm">
                         <span className="font-bold">Disaster Recovery Cluster:</span>{' '}
-                        Service ingress (HTTPRoute) and LoadBalancer Services are disabled on this cluster until failover.
+                        Service ingress (HTTPRoute) is disabled on this cluster until failover.
                     </div>
                 </div>
             )}
@@ -506,12 +506,19 @@ const ServiceView = ({
                                     const activeCoreIntegrations = getActiveCoreIntegrations(clusterState);
                                     const completedCount = syncState?.completed || 0;
                                     const totalCount = syncState?.total || activeCoreIntegrations.length;
-                                    const runningTasks = Object.values(syncTasks).filter(t => t.status === 'running');
+                                    const runningTasks = activeCoreIntegrations
+                                        .map(({ key, name }) => ({ key, name, task: syncTasks[key] }))
+                                        .filter(({ task }) => task?.status === 'running');
+                                    const nextPendingTask = activeCoreIntegrations
+                                        .map(({ key, name }) => ({ key, name, task: syncTasks[key] }))
+                                        .find(({ task }) => task?.status === 'pending');
                                     const syncTitle =
                                         syncStatus === 'in_progress'
                                             ? runningTasks.length > 0
-                                                ? `Syncing: ${runningTasks.map(t => t.label).join(', ')}`
-                                                : 'Preparing core integration tasks...'
+                                                ? `Syncing: ${runningTasks.map(t => t.name).join(', ')}`
+                                                : nextPendingTask
+                                                    ? `Queued: ${nextPendingTask.name}`
+                                                    : 'Finalizing core integration sync...'
                                             : syncStatus === 'completed'
                                                 ? 'All core integrations synced'
                                                 : 'Core integrations sync completed with errors';
@@ -571,10 +578,13 @@ const ServiceView = ({
                                     const isActiveIcon = status === 'online' || status === 'pending' || taskStatus === 'running';
 
                                     const isArgoCard = item.key === 'argocd';
+                                    const isEnvoyCard = item.key === 'envoy_gateway';
                                     const IntegrationIcon = INTEGRATION_ICONS[item.key] || Activity;
                                     const argoUrl = info?.url;
                                     const argoLogin = info?.username || (isInstalled ? 'admin' : null);
                                     const argoPassword = info?.initial_admin_password;
+                                    const envoyLbIps = Array.isArray(info?.load_balancer_ips) ? info.load_balancer_ips : (clusterState.load_balancer_ips || []);
+                                    const effectiveDomain = info?.effective_domain || clusterState.effective_domain || selectedCluster.default_ingress_domain;
 
                                     return (
                                         <div
@@ -647,6 +657,50 @@ const ServiceView = ({
                                                 </div>
                                             )}
 
+                                            {isEnvoyCard && isInstalled && (
+                                                <div
+                                                    id="envoy-gateway-lb-details"
+                                                    className="pt-2 border-t border-slate-200/70 dark:border-slate-700/70 space-y-1.5"
+                                                >
+                                                    <p className="text-xs font-semibold text-slate-400">
+                                                        Cluster LoadBalancer
+                                                    </p>
+                                                    {envoyLbIps.length > 0 ? (
+                                                        <div className="flex items-center justify-between gap-2 min-w-0">
+                                                            <code
+                                                                id="envoy-gateway-lb-ip"
+                                                                className="text-xs font-mono font-semibold text-indigo-600 dark:text-indigo-400 truncate"
+                                                                title={envoyLbIps.join(', ')}
+                                                            >
+                                                                {envoyLbIps[0]}
+                                                            </code>
+                                                            <button
+                                                                id="envoy-gateway-copy-lb-btn"
+                                                                type="button"
+                                                                onClick={() => handleCopyArgoValue('envoy-lb', envoyLbIps[0])}
+                                                                className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors shrink-0"
+                                                                title="Copy Cluster LoadBalancer IP"
+                                                            >
+                                                                {copiedArgoField === 'envoy-lb' ? (
+                                                                    <Check size={13} className="text-green-500" />
+                                                                ) : (
+                                                                    <Copy size={13} />
+                                                                )}
+                                                            </button>
+                                                        </div>
+                                                    ) : (
+                                                        <span id="envoy-gateway-lb-ip" className="text-xs font-mono text-slate-400">
+                                                            Pending LoadBalancer IP...
+                                                        </span>
+                                                    )}
+                                                    {effectiveDomain && (
+                                                        <p className="text-xs font-mono text-slate-500 dark:text-slate-400 truncate" title={effectiveDomain}>
+                                                            {selectedCluster.default_ingress_domain ? effectiveDomain : `${effectiveDomain} (sslip.io)`}
+                                                        </p>
+                                                    )}
+                                                </div>
+                                            )}
+
                                             {isArgoCard && isInstalled && (
                                                 <div
                                                     id="argocd-access-details"
@@ -654,7 +708,7 @@ const ServiceView = ({
                                                 >
                                                     <div className="px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-700/60 space-y-0.5">
                                                         <p className="text-xs font-semibold text-slate-400">
-                                                            LoadBalancer URL
+                                                            Ingress URL
                                                         </p>
                                                         <div className="flex items-center justify-between gap-2 min-w-0">
                                                             {argoUrl ? (
@@ -671,7 +725,7 @@ const ServiceView = ({
                                                                 </a>
                                                             ) : (
                                                                 <span id="argocd-lb-url" className="text-xs font-mono text-slate-400">
-                                                                    Pending LoadBalancer IP...
+                                                                    Set Default Ingress Domain or wait for Envoy LB IP
                                                                 </span>
                                                             )}
                                                             {argoUrl && (

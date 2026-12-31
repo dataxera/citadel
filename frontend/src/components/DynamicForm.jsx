@@ -4,7 +4,6 @@ import { cn } from '../utils/cn';
 import { Save, X, RefreshCcw, AlertCircle } from 'lucide-react';
 import KeyValueWidget from './form_widgets/KeyValueWidget';
 import SecretKeyValueWidget from './form_widgets/SecretKeyValueWidget';
-import PortMappingsWidget from './form_widgets/PortMappingsWidget';
 import AuthRoleMappingWidget from './form_widgets/AuthRoleMappingWidget';
 import RelationshipWidget from './form_widgets/RelationshipWidget';
 import SelectWidget from './form_widgets/SelectWidget';
@@ -559,19 +558,6 @@ const DynamicForm = ({
                 <DataPlatformServicesWidget
                     value={formData[name]}
                     darkMode={darkMode}
-                />
-            );
-        }
-
-        // -- Widget Type: Port Mappings --
-        if (widget.type === 'port-mappings') {
-            return (
-                <PortMappingsWidget
-                    name={name}
-                    value={formData[name]}
-                    onChange={handleChange}
-                    darkMode={darkMode}
-                    isImmutable={isImmutable}
                 />
             );
         }

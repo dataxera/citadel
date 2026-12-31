@@ -45,9 +45,9 @@ def test_pgsql_form_fieldsets(client: TestClient):
             [
                 "pgbouncer_pool_mode",
                 "pgbouncer_pool_size",
-                "enable_loadbalancer",
             ]
         ).issubset(set(by_id["networking"]["fields"]))
+        assert "enable_loadbalancer" not in by_id["networking"]["fields"]
 
         # Every non-internal schema property should be assigned to at least one fieldset
         internal = set(data["internal_fields"])

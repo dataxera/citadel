@@ -385,7 +385,7 @@ class KafkaPlatformService(PlatformService[KafkaPlatform]):
                 "label": "Networking & Properties",
                 "description": "External LoadBalancer exposure and additional broker properties.",
                 "order": 3,
-                "fields": ["enable_loadbalancer", "additional_properties"],
+                "fields": ["additional_properties"],
             },
             {
                 "id": "disaster_recovery",
@@ -479,11 +479,6 @@ class KafkaPlatformService(PlatformService[KafkaPlatform]):
                 "order": 14.4,
                 "label": "JVM Performance Options",
                 "column_span": 2,
-            },
-            "enable_loadbalancer": {
-                "order": 15,
-                "type": "boolean",
-                "label": "Enable Load Balancer",
             },
             "additional_properties": {
                 "order": 100,
@@ -813,7 +808,6 @@ class KafkaPlatformService(PlatformService[KafkaPlatform]):
             jvm_xmx_gb=source_model.jvm_xmx_gb,
             jvm_max_direct_memory_gb=source_model.jvm_max_direct_memory_gb,
             jvm_extra_opts=source_model.jvm_extra_opts,
-            enable_loadbalancer=source_model.enable_loadbalancer,
             cluster_role=source_model.cluster_role,
             deployment_method=source_model.deployment_method,
             is_replica=True,

@@ -86,32 +86,7 @@ class CustomAppPoller:
                 if status == "online":
                     status = "pending"
 
-            # 3. Fetch LoadBalancer IPs if enabled
-            load_balancer_ips: list[str] = []
-            if self.model.enable_load_balancer:
-                try:
-                    lb_svc = core_v1.read_namespaced_service(
-                        name=f"{self.model.name}-lb",
-                        namespace=namespace,
-                    )
-                    if (
-                        lb_svc.spec
-                        and lb_svc.spec.type == "LoadBalancer"
-                        and lb_svc.status
-                        and lb_svc.status.load_balancer
-                        and lb_svc.status.load_balancer.ingress
-                    ):
-                        for ing in lb_svc.status.load_balancer.ingress:
-                            if ing.ip:
-                                load_balancer_ips.append(ing.ip)
-                            elif ing.hostname:
-                                load_balancer_ips.append(ing.hostname)
-                except Exception as e:
-                    logger.debug(
-                        f"LoadBalancer service {self.model.name}-lb not ready or not found: {e}"
-                    )
-
-            # 4. Fetch Cluster Nodes
+            # 3. Fetch Cluster Nodes
             cluster_nodes: list[dict] = []
             try:
                 nodes = core_v1.list_node()
@@ -129,8 +104,8 @@ class CustomAppPoller:
             except Exception as e:
                 logger.error(f"Failed to fetch nodes: {e}")
 
-            extra_data = {"load_balancer_ips": load_balancer_ips}
-            return status, message, extra_data, [], cluster_nodes, load_balancer_ips
+            extra_data: dict = {}
+            return status, message, extra_data, [], cluster_nodes
 
         (
             status,
@@ -138,7 +113,6 @@ class CustomAppPoller:
             extra_data,
             node_ports,
             cluster_nodes,
-            load_balancer_ips,
         ) = await asyncio.to_thread(_poll, is_active)
 
         state, should_write = await self.service.refresh_state_before_poll_write(self.model)
@@ -160,7 +134,6 @@ class CustomAppPoller:
         state.extra_data = extra_data
         state.node_ports = node_ports
         state.cluster_nodes = cluster_nodes
-        state.load_balancer_ips = load_balancer_ips
 
         if status == "online":
             if project.ingress_domain:

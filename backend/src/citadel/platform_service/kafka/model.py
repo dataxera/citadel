@@ -30,8 +30,6 @@ class KafkaPlatform(PlatformBase, PlatformPlacementMixin, table=True):
         default="-XX:+UseG1GC -XX:MaxGCPauseMillis=20 -XX:InitiatingHeapOccupancyPercent=35 -XX:+ExplicitGCInvokesConcurrent"
     )
 
-    enable_loadbalancer: bool = Field(default=False)
-
     additional_properties: dict[str, str] = Field(
         default_factory=dict,
         sa_type=JSONType(),
@@ -139,4 +137,3 @@ class KafkaPlatformState(PlatformStateBase, table=True):
 
     kafka_url: Optional[str] = Field(default=None)
     kafka_url_ipv6: Optional[str] = Field(default=None)
-    kafka_external_url: Optional[str] = Field(default=None)

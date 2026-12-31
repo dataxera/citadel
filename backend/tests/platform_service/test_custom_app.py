@@ -51,8 +51,8 @@ def test_custom_app_defaults():
     assert model.replicas == 1
     assert model.env_vars == {}
     assert model.env_secrets == {}
-    assert model.enable_load_balancer is False
-    assert model.load_balancer_ports == []
+    assert not hasattr(model, "enable_load_balancer")
+    assert not hasattr(model, "load_balancer_ports")
     assert model.cpu_request == 0.25
     assert model.cpu_limit == 1.0
     assert model.mem_request == 0.5
@@ -130,68 +130,11 @@ def test_custom_app_resource_limit_validation():
         )
 
 
-def test_custom_app_load_balancer_validation():
-    """Test LoadBalancer port mapping validation rules."""
-    # Enabled with no ports
-    with pytest.raises(ValidationError):
-        CustomAppPlatform.model_validate(
-            {
-                "name": "my-app",
-                "title": "My App",
-                "project_id": 1,
-                "container_url": "nginx:1.27",
-                "enable_load_balancer": True,
-                "load_balancer_ports": [],
-            }
-        )
-
-    # Duplicate port + protocol
-    with pytest.raises(ValidationError):
-        CustomAppPlatform.model_validate(
-            {
-                "name": "my-app",
-                "title": "My App",
-                "project_id": 1,
-                "container_url": "nginx:1.27",
-                "enable_load_balancer": True,
-                "load_balancer_ports": [
-                    {"port": 8080, "target_port": 8080, "protocol": "TCP"},
-                    {"port": 8080, "target_port": 9090, "protocol": "TCP"},
-                ],
-            }
-        )
-
-    # Invalid port number
-    with pytest.raises(ValidationError):
-        CustomAppPlatform.model_validate(
-            {
-                "name": "my-app",
-                "title": "My App",
-                "project_id": 1,
-                "container_url": "nginx:1.27",
-                "enable_load_balancer": True,
-                "load_balancer_ports": [
-                    {"port": 70000, "target_port": 8080, "protocol": "TCP"},
-                ],
-            }
-        )
-
-    # Valid port mappings (same port with different protocol is allowed)
-    model = CustomAppPlatform.model_validate(
-        {
-            "name": "my-app",
-            "title": "My App",
-            "project_id": 1,
-            "container_url": "nginx:1.27",
-            "enable_load_balancer": True,
-            "load_balancer_ports": [
-                {"port": 8080, "target_port": 80, "protocol": "TCP"},
-                {"port": 8080, "protocol": "UDP"},
-            ],
-        }
-    )
-    assert len(model.load_balancer_ports) == 2
-    assert model.load_balancer_ports[1]["target_port"] == 8080
+def test_custom_app_load_balancer_fields_removed():
+    """Verify LoadBalancer configuration fields are no longer exposed in CustomAppPlatform."""
+    assert "enable_load_balancer" not in CustomAppPlatform.model_fields
+    assert "load_balancer_ports" not in CustomAppPlatform.model_fields
+    assert "load_balancer_ips" not in CustomAppPlatformState.model_fields
 
 
 @pytest.mark.asyncio
@@ -269,7 +212,6 @@ async def test_custom_app_render_manifests_basic(mock_service_dependencies):
         args="echo hello && exec app",
         env_vars={"LOG_LEVEL": "info", "PORT": 8000},
         env_secrets={"API_KEY": encrypt_password("secret-val")},
-        enable_load_balancer=False,
     )
 
     rendered = await service.render_manifests(model)
@@ -309,8 +251,8 @@ async def test_custom_app_render_manifests_basic(mock_service_dependencies):
 
 
 @pytest.mark.asyncio
-async def test_custom_app_render_manifests_lb(mock_service_dependencies):
-    """Test rendering LoadBalancer values when enable_load_balancer is enabled."""
+async def test_custom_app_render_manifests_lb_disabled(mock_service_dependencies):
+    """Test rendering manifests always disables LoadBalancer."""
     request, session = mock_service_dependencies
     service = CustomAppPlatformService(request, session)
 
@@ -331,11 +273,6 @@ async def test_custom_app_render_manifests_lb(mock_service_dependencies):
         project_id=1,
         container_url="registry.example.com/team/app:2.1.0",
         http_port=8080,
-        enable_load_balancer=True,
-        load_balancer_ports=[
-            {"name": "http", "port": 80, "target_port": 8080, "protocol": "TCP"},
-            {"port": 9090, "target_port": 9090, "protocol": "UDP"},
-        ],
     )
 
     rendered = await service.render_manifests(model)
@@ -349,16 +286,13 @@ async def test_custom_app_render_manifests_lb(mock_service_dependencies):
     assert len(apps) == 1
 
     helm_values = yaml.safe_load(apps[0]["spec"]["source"]["helm"]["values"])
-    assert helm_values["loadBalancer"]["enabled"] is True
-    assert len(helm_values["loadBalancer"]["ports"]) == 2
-    assert helm_values["loadBalancer"]["ports"][0]["port"] == 80
-    assert helm_values["loadBalancer"]["ports"][0]["target_port"] == 8080
-    assert helm_values["loadBalancer"]["ports"][1]["protocol"] == "UDP"
+    assert helm_values["loadBalancer"]["enabled"] is False
+    assert helm_values["loadBalancer"]["ports"] == []
 
 
 @pytest.mark.asyncio
-async def test_custom_app_poller_online_with_lb(mock_service_dependencies):
-    """Test CustomAppPoller sets online status, app_uri, and load_balancer_ips."""
+async def test_custom_app_poller_online(mock_service_dependencies):
+    """Test CustomAppPoller sets online status and app_uri without LoadBalancer lookups."""
     request, session = mock_service_dependencies
     service = CustomAppPlatformService(request, session)
 
@@ -370,8 +304,6 @@ async def test_custom_app_poller_online_with_lb(mock_service_dependencies):
         container_url="nginx:1.27",
         http_port=80,
         replicas=1,
-        enable_load_balancer=True,
-        load_balancer_ports=[{"port": 80, "target_port": 80, "protocol": "TCP"}],
     )
 
     state = CustomAppPlatformState(platform_id=1, active=True, status="pending")
@@ -396,13 +328,6 @@ async def test_custom_app_poller_online_with_lb(mock_service_dependencies):
     mock_cond.ready = True
     mock_pod.status.container_statuses = [mock_cond]
 
-    mock_lb_svc = MagicMock()
-    mock_lb_svc.spec.type = "LoadBalancer"
-    mock_ing = MagicMock()
-    mock_ing.ip = "203.0.113.10"
-    mock_ing.hostname = None
-    mock_lb_svc.status.load_balancer.ingress = [mock_ing]
-
     with (
         patch("citadel.platform_service.custom_app.poller.config.load_incluster_config"),
         patch("citadel.platform_service.custom_app.poller.client.ApiClient"),
@@ -413,7 +338,6 @@ async def test_custom_app_poller_online_with_lb(mock_service_dependencies):
         mock_core_v1.return_value.list_namespaced_pod.return_value = MagicMock(
             items=[mock_pod]
         )
-        mock_core_v1.return_value.read_namespaced_service.return_value = mock_lb_svc
         mock_core_v1.return_value.list_node.return_value = MagicMock(items=[])
 
         poller = CustomAppPoller(service, model)
@@ -421,4 +345,3 @@ async def test_custom_app_poller_online_with_lb(mock_service_dependencies):
 
     assert state.status == "online"
     assert state.app_uri == "https://my-app.apps.example.com"
-    assert state.load_balancer_ips == ["203.0.113.10"]

@@ -3,6 +3,7 @@
 
 import asyncio
 import base64
+import ipaddress
 import json
 import logging
 import math
@@ -50,6 +51,52 @@ _LABEL_PREFIX_RE = re.compile(
     r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
 )
 _LABEL_NAME_RE = re.compile(r"^[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$")
+_DOMAIN_RE = re.compile(
+    r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$",
+    re.IGNORECASE,
+)
+
+
+def normalize_default_ingress_domain(value: str | None) -> str | None:
+    """Normalize and validate a cluster default ingress domain; empty becomes None."""
+    if value is None:
+        return None
+    cleaned = str(value).strip()
+    if not cleaned:
+        return None
+    while cleaned.startswith("*."):
+        cleaned = cleaned[2:]
+    cleaned = cleaned.rstrip(".").lower()
+    if not cleaned:
+        return None
+    if not _DOMAIN_RE.match(cleaned):
+        raise ValueError(
+            f"Invalid default ingress domain '{value}'. Provide a valid domain name such as 'cluster.example.com'."
+        )
+    return cleaned
+
+
+def resolve_effective_cluster_domain(
+    default_ingress_domain: str | None,
+    lb_ips: list[str] | None = None,
+) -> str | None:
+    """Return normalized default_ingress_domain, or an sslip.io fallback domain derived from LoadBalancer IPs."""
+    cleaned = (default_ingress_domain or "").strip().lstrip("*.").rstrip(".").lower()
+    if cleaned:
+        return cleaned
+    for target in lb_ips or []:
+        candidate = str(target or "").strip()
+        if not candidate:
+            continue
+        try:
+            addr = ipaddress.ip_address(candidate)
+        except ValueError:
+            continue
+        if addr.version == 4:
+            return f"{candidate.replace('.', '-')}.sslip.io"
+        if addr.version == 6:
+            return f"{candidate.replace(':', '-')}.sslip.io"
+    return None
 
 PROTECTED_NODE_LABELS = frozenset(
     {
@@ -807,6 +854,33 @@ class K8sClusterService(Service[K8sCluster]):
                     message=f"Stack ID {model.stack_id} not found",
                 )
 
+    @before_create
+    async def _validate_default_ingress_domain_on_create(self, model: K8sCluster):
+        """Normalize and validate default_ingress_domain when creating a cluster."""
+        try:
+            model.default_ingress_domain = normalize_default_ingress_domain(
+                model.default_ingress_domain
+            )
+        except ValueError as exc:
+            raise FieldValidationError(
+                field_location=["default_ingress_domain"],
+                message=str(exc),
+            ) from exc
+
+    @before_update
+    async def _validate_default_ingress_domain_on_update(self, model: K8sCluster, data: K8sCluster):
+        """Normalize and validate default_ingress_domain when updating a cluster."""
+        if "default_ingress_domain" in getattr(data, "model_fields_set", set()):
+            try:
+                data.default_ingress_domain = normalize_default_ingress_domain(
+                    data.default_ingress_domain
+                )
+            except ValueError as exc:
+                raise FieldValidationError(
+                    field_location=["default_ingress_domain"],
+                    message=str(exc),
+                ) from exc
+
     @before_update
     async def _validate_stack_id_on_update(self, model: K8sCluster, data: K8sCluster):
         """Ensure stack_id cannot be cleared, references an existing Stack, and is k8s-compatible."""
@@ -1157,25 +1231,34 @@ class K8sClusterService(Service[K8sCluster]):
                         False,
                     )
 
-                def _get_argocd_lb_url() -> str | None:
-                    """Extract the external URL from the ArgoCD LoadBalancer Service."""
+                def _get_envoy_gateway_lb_ips() -> list[str]:
+                    """Extract LoadBalancer IPs/hostnames from the single cluster Envoy Gateway Service."""
+                    ips: list[str] = []
                     try:
                         lb_svcs = core_v1.list_namespaced_service(
-                            namespace="argocd",
-                            label_selector="app.kubernetes.io/name=argocd-server",
+                            namespace="envoy-gateway-system",
+                            label_selector="gateway.envoyproxy.io/owning-gatewayclass=envoy-gateway",
                         )
                         candidates = [
                             s
                             for s in (lb_svcs.items or [])
                             if getattr(getattr(s, "spec", None), "type", None)
                             == "LoadBalancer"
+                            and "-project-gateway-"
+                            not in (getattr(getattr(s, "metadata", None), "name", "") or "")
                         ]
-                        candidates.sort(
-                            key=lambda s: 0
-                            if getattr(getattr(s, "metadata", None), "name", "")
-                            == "argocd-server-lb"
-                            else 1
-                        )
+                        if not candidates:
+                            all_svcs = core_v1.list_namespaced_service(
+                                namespace="envoy-gateway-system"
+                            )
+                            candidates = [
+                                s
+                                for s in (all_svcs.items or [])
+                                if getattr(getattr(s, "spec", None), "type", None)
+                                == "LoadBalancer"
+                                and "-project-gateway-"
+                                not in (getattr(getattr(s, "metadata", None), "name", "") or "")
+                            ]
                         for svc_obj in candidates:
                             lb_status = getattr(
                                 getattr(svc_obj, "status", None), "load_balancer", None
@@ -1183,30 +1266,63 @@ class K8sClusterService(Service[K8sCluster]):
                             ingress_list = (
                                 getattr(lb_status, "ingress", None) if lb_status else None
                             )
-                            if not ingress_list:
-                                continue
-                            ing = ingress_list[0]
-                            host = getattr(ing, "ip", None) or getattr(
-                                ing, "hostname", None
-                            )
-                            if not host:
-                                continue
-                            ports = [
-                                getattr(p, "port", None)
-                                for p in (getattr(svc_obj.spec, "ports", None) or [])
-                                if getattr(p, "port", None) is not None
-                            ]
-                            if 443 in ports:
-                                return f"https://{host}"
-                            if 80 in ports:
-                                return f"http://{host}"
-                            if ports:
-                                return f"https://{host}:{ports[0]}"
-                            return f"https://{host}"
+                            for ing in ingress_list or []:
+                                target = getattr(ing, "ip", None) or getattr(
+                                    ing, "hostname", None
+                                )
+                                if target and target not in ips:
+                                    ips.append(target)
                     except Exception as e:
                         logger.debug(
-                            f"Could not fetch ArgoCD LoadBalancer URL: {e}"
+                            f"Could not fetch Envoy Gateway LoadBalancer IPs: {e}"
                         )
+                    return ips
+
+                def _has_merge_gateways_enabled() -> bool:
+                    """Return True if EnvoyProxy/envoy-gateway-config has spec.mergeGateways=true."""
+                    try:
+                        ep = custom_api.get_namespaced_custom_object(
+                            group="gateway.envoyproxy.io",
+                            version="v1alpha1",
+                            namespace="envoy-gateway-system",
+                            plural="envoyproxies",
+                            name="envoy-gateway-config",
+                        )
+                        return bool(
+                            isinstance(ep, dict)
+                            and (ep.get("spec") or {}).get("mergeGateways") is True
+                        )
+                    except ApiException as exc:
+                        if exc.status == 404:
+                            return False
+                        logger.debug(f"Could not read envoy-gateway-config: {exc}")
+                        return True
+                    except Exception as e:
+                        logger.debug(f"Could not read envoy-gateway-config: {e}")
+                        return True
+
+                def _get_argocd_ingress_url() -> str | None:
+                    """Return live ArgoCD HTTPS URL only when argocd-gateway exists with a listener hostname."""
+                    try:
+                        gw = custom_api.get_namespaced_custom_object(
+                            group="gateway.networking.k8s.io",
+                            version="v1",
+                            namespace="argocd",
+                            plural="gateways",
+                            name="argocd-gateway",
+                        )
+                        if isinstance(gw, dict):
+                            listeners = (gw.get("spec") or {}).get("listeners") or []
+                            for listener in listeners:
+                                hostname = (
+                                    listener.get("hostname")
+                                    if isinstance(listener, dict)
+                                    else None
+                                )
+                                if hostname:
+                                    return f"https://{hostname}"
+                    except Exception as e:
+                        logger.debug(f"argocd-gateway not available: {e}")
                     return None
 
                 def _get_argocd_initial_admin_password() -> str | None:
@@ -1263,7 +1379,6 @@ class K8sClusterService(Service[K8sCluster]):
                         if argocd_pods:
                             argocd_version = _get_version(argocd_pods[0])
                         argocd_username = "admin"
-                        argocd_url = _get_argocd_lb_url()
                         argocd_initial_password = _get_argocd_initial_admin_password()
                 except Exception as e:
                     logger.warning(f"Failed to check ArgoCD presence: {e}")
@@ -1568,6 +1683,36 @@ class K8sClusterService(Service[K8sCluster]):
                 envoy_gateway_st, envoy_gateway_installed = _integration_status(
                     envoy_gateway_installed, envoy_gateway_version, envoy_gateway_pods, "envoy-gateway"
                 )
+                envoy_lb_ips = _get_envoy_gateway_lb_ips() if envoy_gateway_installed else []
+                envoy_gateway_st["load_balancer_ips"] = envoy_lb_ips
+                if envoy_gateway_installed and not _has_merge_gateways_enabled():
+                    envoy_gateway_st["drifted"] = True
+                    if envoy_gateway_st.get("status") == "online":
+                        envoy_gateway_st["status"] = "outdated"
+                    envoy_gateway_st["message"] = (
+                        "EnvoyProxy missing mergeGateways: true — run Core Integrations Sync"
+                    )
+                effective_domain = resolve_effective_cluster_domain(
+                    model.default_ingress_domain, envoy_lb_ips
+                )
+                if effective_domain:
+                    envoy_gateway_st["effective_domain"] = effective_domain
+                argocd_gw_url = _get_argocd_ingress_url() if argocd_installed else None
+                if argocd_installed:
+                    argocd_st["url"] = argocd_gw_url
+                if (
+                    envoy_gateway_installed
+                    and argocd_installed
+                    and effective_domain
+                    and not argocd_gw_url
+                    and not envoy_gateway_st.get("drifted")
+                ):
+                    envoy_gateway_st["drifted"] = True
+                    if envoy_gateway_st.get("status") == "online":
+                        envoy_gateway_st["status"] = "outdated"
+                    envoy_gateway_st["message"] = (
+                        "ArgoCD ingress route missing — run Core Integrations Sync"
+                    )
                 kafka_operator_st, kafka_operator_installed = _integration_status(
                     kafka_operator_installed, kafka_operator_version, kafka_operator_pods, "kafka-operator"
                 )
@@ -2402,6 +2547,12 @@ class K8sClusterService(Service[K8sCluster]):
                     {"label": "Remote", "value": "remote"},
                 ],
                 "label": "K8S Cluster Type",
+            },
+            "default_ingress_domain": {
+                "order": 10.5,
+                "label": "Default Ingress Domain",
+                "placeholder": "cluster.example.com (optional — falls back to sslip.io)",
+                "column_span": 2,
             },
             "kubeconfig": {
                 "order": 11,

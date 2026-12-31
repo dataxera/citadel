@@ -170,21 +170,6 @@ const ServiceView = ({
             }
         }
 
-        const lbIps = platformState?.load_balancer_ips || platformState?.extra_data?.load_balancer_ips || [];
-        if (selectedPlatform?.enable_load_balancer && Array.isArray(selectedPlatform.load_balancer_ports)) {
-            lbIps.forEach((ip) => {
-                selectedPlatform.load_balancer_ports.forEach((mapping) => {
-                    const proto = (mapping.protocol || 'TCP').toLowerCase();
-                    ports.push({
-                        label: `LoadBalancer (${mapping.name || `port-${mapping.port}`})`,
-                        url: `${proto}://${ip}:${mapping.port}`,
-                        port: mapping.port,
-                        scheme: proto
-                    });
-                });
-            });
-        }
-
         return (
             <div className="space-y-6">
                 {endpoints.length > 0 && (

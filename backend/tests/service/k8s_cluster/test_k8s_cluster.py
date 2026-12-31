@@ -982,15 +982,16 @@ async def test_install_argocd_locks_images_and_chart(test_stack):
     action = InstallArgoCDAction(cluster, mock_svc)
     action._resolve_stack = AsyncMock(return_value=test_stack)
     action._install_helm_chart = AsyncMock()
-    action._apply_template = AsyncMock()
+    action.cleanup_legacy_load_balancer = AsyncMock()
 
     await action.run()
-    action._apply_template.assert_called_once_with("argocd-lb.yml.j2", namespace="argocd")
+    action.cleanup_legacy_load_balancer.assert_awaited_once()
 
     action._install_helm_chart.assert_awaited_once()
     kwargs = action._install_helm_chart.call_args.kwargs
     assert kwargs["version"] == "9.99.4"
     set_vals = kwargs["set_vals"]
+    assert set_vals[r"configs.params.server\.insecure"] == "true"
     assert set_vals["global.image.repository"] == "test.registry/argoproj/argocd"
     assert set_vals["global.image.tag"] == "v2.99.2"
     assert set_vals["dex.image.repository"] == "test.registry/dexidp/dex"
@@ -1016,7 +1017,7 @@ async def test_install_argocd_follows_chart_defaults_without_stack():
     action = InstallArgoCDAction(cluster, mock_svc)
     action._resolve_stack = AsyncMock(return_value=None)
     action._install_helm_chart = AsyncMock()
-    action._apply_template = AsyncMock()
+    action.cleanup_legacy_load_balancer = AsyncMock()
 
     await action.run()
     action._install_helm_chart.assert_awaited_once()
@@ -1024,7 +1025,7 @@ async def test_install_argocd_follows_chart_defaults_without_stack():
     assert kwargs["repo_url"] == "https://argoproj.github.io/argo-helm"
     assert kwargs["chart_name"] == "argo/argo-cd"
     assert not kwargs["version"]
-    assert not kwargs["set_vals"]
+    assert kwargs["set_vals"] == {r"configs.params.server\.insecure": "true"}
 
 
 @pytest.mark.asyncio
@@ -1181,22 +1182,22 @@ async def test_sync_core_integrations_orchestration_dispatches_tasks(
         await _sync_core_integrations_task(p1["id"])
 
         mock_argo_run.assert_awaited_once()
-        expected_keys = [
-            "cert_manager",
-            "cnpg",
-            "envoy_gateway",
-            "kafka_operator",
-            "nifikop",
-            "doris_operator",
-            "fdb_operator",
-            "kube_prometheus_stack",
-        ]
-        assert mock_sub_delay.call_count == len(expected_keys)
-        called_keys = [c.args[1] for c in mock_sub_delay.call_args_list]
-        assert called_keys == expected_keys
+        # Sequential dispatch: only the first pending task (cert_manager) is dispatched initially
+        mock_sub_delay.assert_called_once_with(p1["id"], "cert_manager")
 
     resp_state = client.get(f"/api/v1/k8s_clusters/{p1['id']}/_state")
     sync_state = resp_state.json()["sync_state"]
+    assert list(sync_state["tasks"].keys()) == [
+        "argocd",
+        "cert_manager",
+        "envoy_gateway",
+        "kube_prometheus_stack",
+        "cnpg",
+        "kafka_operator",
+        "nifikop",
+        "doris_operator",
+        "fdb_operator",
+    ]
     assert sync_state["tasks"]["argocd"]["status"] == "completed"
     assert sync_state["completed"] == 1
     assert sync_state["status"] == "in_progress"
@@ -1302,6 +1303,8 @@ async def test_sync_core_integration_task_updates_progress_and_completes(
     ), patch(
         "citadel.service.k8s_cluster.actions.InstallKubePrometheusStackAction.run",
         new_callable=AsyncMock,
+    ), patch(
+        "citadel.tasks.k8s_cluster_status.sync_core_integration_task.delay"
     ), patch(
         "citadel.tasks.k8s_cluster_status.poll_k8s_cluster_status.delay"
     ) as mock_poll_delay:
@@ -1639,13 +1642,13 @@ async def test_sync_core_integrations_resume_skips_completed_tasks(
         assert "argocd" not in called_keys
         assert "cert_manager" not in called_keys
         assert called_keys == [
-            "cnpg",
             "envoy_gateway",
+            "kube_prometheus_stack",
+            "cnpg",
             "kafka_operator",
             "nifikop",
             "doris_operator",
             "fdb_operator",
-            "kube_prometheus_stack",
         ]
 
 
@@ -2294,8 +2297,8 @@ async def test_install_argocd_deploys_load_balancer_service():
         return "service/argocd-server-lb created"
 
     with patch("asyncio.create_subprocess_exec") as mock_exec, patch.object(
-        InstallArgoCDAction, "_apply_yaml", new=capture_apply_yaml
-    ):
+        InstallArgoCDAction, "cleanup_legacy_load_balancer", new=AsyncMock()
+    ) as mock_cleanup:
         mock_proc = MagicMock()
         mock_proc.returncode = 0
         mock_proc.communicate = AsyncMock(return_value=(b"success", b""))
@@ -2304,13 +2307,8 @@ async def test_install_argocd_deploys_load_balancer_service():
         action = InstallArgoCDAction(cluster, mock_svc)
         await action.run()
 
-    assert len(applied_manifests) == 1
-    manifest = yaml.safe_load(applied_manifests[0])
-    assert manifest["kind"] == "Service"
-    assert manifest["metadata"]["name"] == "argocd-server-lb"
-    assert manifest["metadata"]["namespace"] == "argocd"
-    assert manifest["spec"]["type"] == "LoadBalancer"
-    assert manifest["spec"]["selector"]["app.kubernetes.io/name"] == "argocd-server"
+    mock_cleanup.assert_awaited_once()
+    assert len(applied_manifests) == 0
 
 
 def test_poll_k8s_cluster_argocd_access_details(client: TestClient):
@@ -2359,12 +2357,16 @@ def test_poll_k8s_cluster_argocd_access_details(client: TestClient):
 
         mock_helm_secret = MagicMock()
         mock_helm_secret.metadata.name = "sh.helm.release.v1.argocd.v1"
-        mock_core.list_secret_for_all_namespaces.return_value = MagicMock(items=[mock_helm_secret])
+        mock_eg_secret = MagicMock()
+        mock_eg_secret.metadata.name = "sh.helm.release.v1.envoy-gateway.v1"
+        mock_core.list_secret_for_all_namespaces.return_value = MagicMock(
+            items=[mock_helm_secret, mock_eg_secret]
+        )
 
         mock_lb_svc = MagicMock()
-        mock_lb_svc.metadata.name = "argocd-server-lb"
+        mock_lb_svc.metadata.name = "envoy-default-gw"
         mock_lb_svc.spec.type = "LoadBalancer"
-        mock_lb_svc.spec.ports = [MagicMock(port=443), MagicMock(port=80)]
+        mock_lb_svc.spec.ports = [MagicMock(port=443)]
         mock_lb_svc.status.load_balancer.ingress = [MagicMock(ip="192.168.1.50", hostname=None)]
 
         mock_core.list_namespaced_service.return_value = MagicMock(items=[mock_lb_svc])
@@ -2373,6 +2375,7 @@ def test_poll_k8s_cluster_argocd_access_details(client: TestClient):
         encoded_pw = base64.b64encode(b"argo-init-secret-123").decode("utf-8")
         mock_core.read_namespaced_secret.return_value = MagicMock(data={"password": encoded_pw})
 
+        # Without default_ingress_domain, ArgoCD URL falls back to sslip.io derived from Envoy LB IP
         p1 = client.post(
             "/api/v1/k8s_clusters",
             json={
@@ -2387,9 +2390,43 @@ def test_poll_k8s_cluster_argocd_access_details(client: TestClient):
 
         state = client.get(f"/api/v1/k8s_clusters/{p1['id']}/_state").json()
         argo_info = state["integrations_status"]["argocd"]
-        assert argo_info["url"] == "https://192.168.1.50"
+        assert argo_info["url"] == "https://argocd.192-168-1-50.sslip.io"
         assert argo_info["username"] == "admin"
         assert argo_info["initial_admin_password"] == "argo-init-secret-123"
+        assert state["load_balancer_ips"] == ["192.168.1.50"]
+
+        # With default_ingress_domain set, URL reflects live argocd-gateway hostname
+        def _get_custom_domain(group, version, namespace, plural, name):
+            if plural == "envoyproxies" and name == "envoy-gateway-config":
+                return {"spec": {"mergeGateways": True}}
+            if plural == "gateways" and name == "argocd-gateway":
+                return {"spec": {"listeners": [{"hostname": "argocd.cluster.example.com"}]}}
+            return {}
+
+        mock_custom_cls.return_value.get_namespaced_custom_object.side_effect = _get_custom_domain
+        upd = client.put(
+            f"/api/v1/k8s_clusters/{p1['id']}",
+            json={"default_ingress_domain": "cluster.example.com"},
+        )
+        assert upd.status_code == 200
+        resp2 = client.post(f"/api/v1/k8s_clusters/{p1['id']}/_refresh")
+        assert resp2.status_code == 200
+        state2 = client.get(f"/api/v1/k8s_clusters/{p1['id']}/_state").json()
+        assert state2["integrations_status"]["argocd"]["url"] == "https://argocd.cluster.example.com"
+
+        # When argocd-gateway is missing and mergeGateways is false, URL is None and envoy_gateway is outdated
+        def _get_custom_missing(group, version, namespace, plural, name):
+            if plural == "envoyproxies" and name == "envoy-gateway-config":
+                return {"spec": {}}
+            raise Exception("not found")
+
+        mock_custom_cls.return_value.get_namespaced_custom_object.side_effect = _get_custom_missing
+        resp3 = client.post(f"/api/v1/k8s_clusters/{p1['id']}/_refresh")
+        assert resp3.status_code == 200
+        state3 = client.get(f"/api/v1/k8s_clusters/{p1['id']}/_state").json()
+        assert state3["integrations_status"]["argocd"]["url"] is None
+        assert state3["integrations_status"]["envoy_gateway"]["drifted"] is True
+        assert "mergeGateways" in state3["integrations_status"]["envoy_gateway"]["message"]
 
 
 def test_poll_k8s_cluster_argocd_access_details_missing(client: TestClient):
@@ -2501,13 +2538,143 @@ async def test_sync_core_integrations_ensures_argocd_load_balancer_when_already_
         "citadel.service.k8s_cluster.actions.InstallArgoCDAction.run",
         new=AsyncMock(),
     ) as mock_run, patch(
-        "citadel.service.k8s_cluster.actions.InstallArgoCDAction.ensure_load_balancer",
+        "citadel.service.k8s_cluster.actions.InstallArgoCDAction.cleanup_legacy_load_balancer",
         new=AsyncMock(),
-    ) as mock_ensure_lb:
+    ) as mock_cleanup_lb:
         await _sync_core_integrations_task(p1["id"])
 
     mock_run.assert_not_called()
-    mock_ensure_lb.assert_awaited_once()
+    mock_cleanup_lb.assert_awaited_once()
+
+
+def test_envoy_gateway_config_enables_merge_gateways():
+    """Verify cluster EnvoyProxy template enables mergeGateways: true."""
+    import jinja2 as j2
+    import yaml
+    from pathlib import Path
+
+    tpl_dir = Path("backend/src/citadel/service/k8s_cluster/templates")
+    env = j2.Environment(loader=j2.FileSystemLoader(str(tpl_dir)))
+    rendered = env.get_template("envoy-gateway-config.yml.j2").render(
+        service_type="LoadBalancer",
+        envoy_image="docker.io/envoyproxy/envoy:distroless-v1.38.1",
+    )
+    docs = [d for d in yaml.safe_load_all(rendered) if d]
+    envoy_proxy = next(d for d in docs if d["kind"] == "EnvoyProxy")
+    assert envoy_proxy["spec"]["mergeGateways"] is True
+    assert envoy_proxy["spec"]["provider"]["kubernetes"]["envoyService"]["type"] == "LoadBalancer"
+
+    route_rendered = env.get_template("argocd-route.yml.j2").render(
+        namespace="argocd",
+        domain="192-168-1-50.sslip.io",
+    )
+    route_docs = [d for d in yaml.safe_load_all(route_rendered) if d]
+    gw = next(d for d in route_docs if d["kind"] == "Gateway")
+    assert gw["spec"]["gatewayClassName"] == "envoy-gateway"
+    assert gw["spec"]["listeners"][0]["hostname"] == "argocd.192-168-1-50.sslip.io"
+    http_route = next(d for d in route_docs if d["kind"] == "HTTPRoute")
+    assert http_route["spec"]["hostnames"] == ["argocd.192-168-1-50.sslip.io"]
+    assert http_route["spec"]["rules"][0]["backendRefs"][0]["name"] == "argocd-server"
+
+
+def test_k8s_cluster_default_ingress_domain_validation_and_sslip_fallback(client: TestClient):
+    """Validate default_ingress_domain normalization/rejection and sslip.io fallback helper."""
+    from citadel.service.k8s_cluster.service import resolve_effective_cluster_domain
+
+    assert resolve_effective_cluster_domain("Example.COM.", ["10.0.0.1"]) == "example.com"
+    assert resolve_effective_cluster_domain(None, ["192.168.10.20"]) == "192-168-10-20.sslip.io"
+    assert resolve_effective_cluster_domain("", ["2001:db8::1"]) == "2001-db8--1.sslip.io"
+    assert resolve_effective_cluster_domain(None, ["lb.example.net"]) is None
+
+    bad = client.post(
+        "/api/v1/k8s_clusters",
+        json={
+            "name": "bad-domain-cluster",
+            "title": "Bad Domain",
+            "type": "in-cluster",
+            "default_ingress_domain": "not a domain!!",
+        },
+    )
+    assert bad.status_code == 422
+
+    ok = client.post(
+        "/api/v1/k8s_clusters",
+        json={
+            "name": "good-domain-cluster",
+            "title": "Good Domain",
+            "type": "in-cluster",
+            "default_ingress_domain": "  *.MyCluster.Example.COM.  ",
+        },
+    )
+    assert ok.status_code == 200
+    assert ok.json()["data"]["default_ingress_domain"] == "mycluster.example.com"
+
+
+@pytest.mark.asyncio
+async def test_envoy_gateway_needs_upgrade_when_merge_gateways_missing():
+    """InstallEnvoyGatewayAction.needs_upgrade returns True if mergeGateways is missing."""
+    from unittest.mock import AsyncMock
+    from citadel.service.k8s_cluster.actions import InstallEnvoyGatewayAction
+    from citadel.service.k8s_cluster.model import K8sCluster, K8sClusterStatus, K8sClusterType
+
+    cluster = K8sCluster(
+        name="merge-check-cluster",
+        title="Merge Check",
+        type=K8sClusterType.IN_CLUSTER,
+    )
+    status = K8sClusterStatus(k8s_cluster_id=1, envoy_gateway_installed=True)
+    action = InstallEnvoyGatewayAction(cluster, MagicMock())
+    action._has_merge_gateways_enabled_sync = MagicMock(return_value=False)
+    assert await action.needs_upgrade(status) is True
+
+    action._has_merge_gateways_enabled_sync = MagicMock(return_value=True)
+    action.render_manifest = AsyncMock(return_value="")
+    assert await action.needs_upgrade(status) is False
+
+    # When argocd is installed, effective domain is known, and argocd-gateway is missing -> needs_upgrade is True
+    status_with_argo = K8sClusterStatus(
+        k8s_cluster_id=1, envoy_gateway_installed=True, argocd_installed=True
+    )
+    action._has_argocd_gateway_sync = MagicMock(return_value=False)
+    action._get_envoy_lb_ips_sync = MagicMock(return_value=["10.210.14.224"])
+    assert await action.needs_upgrade(status_with_argo) is True
+
+    action._has_argocd_gateway_sync = MagicMock(return_value=True)
+    assert await action.needs_upgrade(status_with_argo) is False
+
+
+@pytest.mark.asyncio
+async def test_install_argocd_ensure_insecure_server_mode():
+    """ensure_insecure_server_mode patches argocd-cmd-params-cm only when server.insecure != 'true'."""
+    from unittest.mock import AsyncMock
+    from citadel.service.k8s_cluster.actions import InstallArgoCDAction
+    from citadel.service.k8s_cluster.model import K8sCluster, K8sClusterType
+
+    cluster = K8sCluster(
+        name="argo-insecure-cluster",
+        title="Argo Insecure",
+        type=K8sClusterType.IN_CLUSTER,
+    )
+    action = InstallArgoCDAction(cluster, MagicMock())
+
+    mock_core = MagicMock()
+    mock_core.read_namespaced_config_map.return_value = MagicMock(data={"server.insecure": "true"})
+    action._get_kubernetes_clients = MagicMock(return_value=(mock_core, MagicMock()))
+    await action.ensure_insecure_server_mode()
+    mock_core.patch_namespaced_config_map.assert_not_called()
+
+    mock_core.read_namespaced_config_map.return_value = MagicMock(data={})
+    with patch("asyncio.create_subprocess_exec") as mock_exec:
+        mock_proc = MagicMock()
+        mock_proc.communicate = AsyncMock(return_value=(b"restarted", b""))
+        mock_exec.return_value = mock_proc
+        await action.ensure_insecure_server_mode()
+    mock_core.patch_namespaced_config_map.assert_called_once_with(
+        name="argocd-cmd-params-cm",
+        namespace="argocd",
+        body={"data": {"server.insecure": "true"}},
+    )
+    mock_exec.assert_called_once()
 
 
 @pytest.mark.asyncio

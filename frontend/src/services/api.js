@@ -2,6 +2,19 @@
 // SPDX-License-Identifier: AGPLv3+
 
 import axios from 'axios';
+import { notifyFleetOverviewRefresh } from '../utils/fleetEvents';
+
+const MUTATING_METHODS = new Set(['post', 'put', 'patch', 'delete']);
+const FLEET_SCOPED_PATHS = ['/platform/', '/k8s_clusters', '/projects', '/system/'];
+
+const shouldRefreshFleet = (config) => {
+    const method = (config?.method || '').toLowerCase();
+    if (!MUTATING_METHODS.has(method)) {
+        return false;
+    }
+    const url = config?.url || '';
+    return FLEET_SCOPED_PATHS.some((prefix) => url.includes(prefix));
+};
 
 const BASE_URL = import.meta.env.VITE_API_URL || '/api/v1';
 
@@ -45,9 +58,14 @@ apiClient.interceptors.request.use(
     (error) => Promise.reject(error)
 );
 
-// Add a response interceptor to handle errors (e.g., 401 Unauthorized)
+// Add a response interceptor to handle errors (e.g., 401 Unauthorized) and keep fleet alerts synced
 apiClient.interceptors.response.use(
-    (response) => response,
+    (response) => {
+        if (shouldRefreshFleet(response?.config)) {
+            notifyFleetOverviewRefresh();
+        }
+        return response;
+    },
     (error) => {
         if (error.response?.status === 401) {
             // Clear token and redirect to login if unauthorized

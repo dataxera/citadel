@@ -150,13 +150,6 @@ class TrinoPlatformService(PlatformService[TrinoPlatform]):
                 "order": 4,
                 "fields": ["rules"],
             },
-            {
-                "id": "networking",
-                "label": "Networking",
-                "description": "External LoadBalancer exposure.",
-                "order": 5,
-                "fields": ["enable_loadbalancer"],
-            },
         ]
 
     @classmethod
@@ -287,11 +280,6 @@ class TrinoPlatformService(PlatformService[TrinoPlatform]):
                 "order": 14.94,
                 "type": "boolean",
                 "label": "Schedule Tasks on Coordinator",
-            },
-            "enable_loadbalancer": {
-                "order": 15,
-                "type": "boolean",
-                "label": "Enable Load Balancer",
             },
             "hms_ids": {
                 "order": 20,
@@ -769,14 +757,9 @@ class TrinoPlatformService(PlatformService[TrinoPlatform]):
 
     async def overview_spec(self, model: TrinoPlatform) -> ServiceOverviewSpec:
         """Return Kubernetes resource discovery selectors for Trino overview."""
-        service_names = (
-            [f"{model.name}-lb"]
-            if getattr(model, "enable_loadbalancer", False)
-            else []
-        )
         return ServiceOverviewSpec(
             pod_label_selectors=[f"app.kubernetes.io/instance={model.name}"],
-            service_names=service_names,
+            service_names=[],
             pvc_label_selectors=[f"app.kubernetes.io/instance={model.name}"],
             discover_from_argocd=True,
             alert_match_names=[model.name],

@@ -34,7 +34,7 @@ def test_kafka_resource_defaults():
     assert model.jvm_xmx_gb == 4.0
     assert model.jvm_max_direct_memory_gb == 2.0
     assert "-XX:+UseG1GC" in model.jvm_extra_opts
-    assert model.enable_loadbalancer is False
+    assert "enable_loadbalancer" not in KafkaPlatform.model_fields
 
 
 def test_kafka_cpu_validation():
@@ -285,8 +285,8 @@ async def test_kafka_poll_status_with_nodeports(mock_service_dependencies):
 
 
 @pytest.mark.asyncio
-async def test_kafka_render_manifests_with_loadbalancer(mock_service_dependencies):
-    """Test that manifests include enableLoadBalancer: true and certificate includes external bootstrap when enabled."""
+async def test_kafka_render_manifests_lb_disabled(mock_service_dependencies):
+    """Test that manifests always set enableLoadBalancer: false and omit external bootstrap SAN."""
     request, session = mock_service_dependencies
     svc = KafkaPlatformService(request, session)
 
@@ -295,7 +295,6 @@ async def test_kafka_render_manifests_with_loadbalancer(mock_service_dependencie
         project_id=1,
         replica_count=3,
         storage_size="20Gi",
-        enable_loadbalancer=True,
     )
 
     svc._resolve_namespace = AsyncMock(return_value="test-ns")
@@ -305,22 +304,22 @@ async def test_kafka_render_manifests_with_loadbalancer(mock_service_dependencie
 
     manifests = await svc.render_manifests(model)
 
-    assert "enableLoadBalancer: true" in manifests
+    assert "enableLoadBalancer: false" in manifests
     assert "lb-kafka-kafka-bootstrap" in manifests
-    assert "lb-kafka-kafka-external-bootstrap" in manifests
+    assert "lb-kafka-kafka-external-bootstrap" not in manifests
 
 
 @pytest.mark.asyncio
-async def test_kafka_poll_status_with_loadbalancer(mock_service_dependencies):
-    """Test that load balancer ingress IP is discovered and kafka_external_url is populated."""
+async def test_kafka_poll_status_no_loadbalancer(mock_service_dependencies):
+    """Test that Kafka poll_status sets internal kafka_url and has no kafka_external_url field."""
     from citadel.platform_service.kafka.model import KafkaPlatformState
+    assert "kafka_external_url" not in KafkaPlatformState.model_fields
     request, session = mock_service_dependencies
     svc = KafkaPlatformService(request, session)
 
     model = KafkaPlatform(
         name="test-kafka",
         project_id=1,
-        enable_loadbalancer=True,
     )
 
     mock_state = MagicMock(spec=KafkaPlatformState)
@@ -332,10 +331,9 @@ async def test_kafka_poll_status_with_loadbalancer(mock_service_dependencies):
 
         node_ports = []
         cluster_nodes = [{"hostname": "node1", "ipv4": "1.2.3.4", "ipv6": None}]
-        load_balancer_ips = ["198.51.100.50"]
 
         async def mock_poll(*args):
-            return "online", "Healthy", {"load_balancer_ips": load_balancer_ips}, node_ports, cluster_nodes, "test-kafka-kafka-bootstrap"
+            return "online", "Healthy", {}, node_ports, cluster_nodes, "test-kafka-kafka-bootstrap"
 
         with patch("citadel.platform_service.kafka.service.asyncio.to_thread", side_effect=mock_poll):
             mock_project = MagicMock()
@@ -344,8 +342,7 @@ async def test_kafka_poll_status_with_loadbalancer(mock_service_dependencies):
 
             await svc.poll_status(model)
 
-            assert mock_state.kafka_external_url == "198.51.100.50:9094"
-            assert mock_state.extra_data.get("load_balancer_ips") == ["198.51.100.50"]
+            assert mock_state.kafka_url == "test-kafka-kafka-bootstrap.test-ns.svc.cluster.local:9092"
 
 
 @pytest.mark.asyncio

@@ -339,9 +339,11 @@ async def _sync_project_integrations_task(project_id: int):
                     if task_status in ("completed", "failed"):
                         continue
                     if await is_task_locked(_project_sync_lock_key(project_id, key)):
-                        continue
+                        # A subtask in sequence is already running; wait for it to trigger the next.
+                        break
                     sync_project_integration_task.delay(project_id, key)
                     dispatched += 1
+                    break
 
                 if dispatched == 0 and isinstance(model.sync_state, dict):
                     reconciled = copy.deepcopy(model.sync_state)
@@ -360,6 +362,36 @@ async def _sync_project_integrations_task(project_id: int):
                 )
     finally:
         await release_task_lock(orch_lock_key)
+
+
+async def _dispatch_next_project_integration(
+    session: AsyncSession, model: Project, project_id: int
+) -> str | None:
+    """Dispatch the next pending project integration subtask in canonical sequential order."""
+    from citadel.service.project.k8s import (
+        get_project_integrations_for_stack,
+        resolve_project_stack,
+    )
+
+    await session.refresh(model)
+    if not isinstance(model.sync_state, dict) or model.sync_state.get("status") != "in_progress":
+        return None
+    latest_tasks = model.sync_state.get("tasks") or {}
+    stack = await resolve_project_stack(session, model)
+    active_integrations = get_project_integrations_for_stack(stack)
+    for key, _ in active_integrations:
+        if key == "namespace":
+            continue
+        if latest_tasks and key not in latest_tasks:
+            continue
+        task_status = latest_tasks.get(key, {}).get("status", "pending")
+        if task_status in ("completed", "failed"):
+            continue
+        if await is_task_locked(_project_sync_lock_key(project_id, key)):
+            return None
+        sync_project_integration_task.delay(project_id, key)
+        return key
+    return None
 
 
 @app.task(acks_late=True, reject_on_worker_lost=True)
@@ -426,7 +458,7 @@ async def _sync_project_integration_task(project_id: int, integration_key: str):
                     await streamer.flush()
                     raise
 
-                await _update_project_sync_task_state(
+                all_done = await _update_project_sync_task_state(
                     session,
                     project_id,
                     integration_key,
@@ -436,6 +468,8 @@ async def _sync_project_integration_task(project_id: int, integration_key: str):
                 logger.info(
                     f"Completed project integration '{integration_key}' sync for project {project_id}"
                 )
+                if not all_done:
+                    await _dispatch_next_project_integration(session, model, project_id)
             except Exception as e:
                 logger.error(
                     f"Failed syncing project integration '{integration_key}' for project {project_id}: {e}",

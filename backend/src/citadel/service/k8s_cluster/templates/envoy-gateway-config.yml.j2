@@ -19,6 +19,7 @@ metadata:
   name: envoy-gateway-config
   namespace: envoy-gateway-system
 spec:
+  mergeGateways: true
   backendTLS:
     ecdhCurves:
       - X25519

@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
 # SPDX-License-Identifier: AGPLv3+
 
-from .model import CustomAppPlatform, CustomAppPlatformState, LoadBalancerPortMapping
+from .model import CustomAppPlatform, CustomAppPlatformState
 from .service import CustomAppPlatformService
 from .state import CustomAppState
 from .poller import CustomAppPoller
@@ -16,6 +16,5 @@ __all__ = [
     "CustomAppPlatformService",
     "CustomAppState",
     "CustomAppPoller",
-    "LoadBalancerPortMapping",
     "router",
 ]

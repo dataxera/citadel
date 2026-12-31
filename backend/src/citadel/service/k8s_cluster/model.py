@@ -75,6 +75,9 @@ class K8sCluster(NamedBase, table=True):
     stack_id: Optional[int] = Field(
         default=None, foreign_key="dxc_stack.id", index=True
     )
+    default_ingress_domain: Optional[str] = Field(
+        default=None, sa_type=String(length=255), nullable=True
+    )
     topology_config: dict[str, Any] = Field(
         default_factory=dict,
         sa_column=Column(JSONType(), nullable=False, server_default=text("'{}'")),

@@ -107,9 +107,6 @@ class TrinoPlatform(PlatformBase, table=True):
     query_max_memory_per_node: Optional[str] = Field(default=None)
     memory_heap_headroom_per_node: Optional[str] = Field(default=None)
 
-    # Network exposure configuration
-    enable_loadbalancer: bool = Field(default=True)
-
     # HMS configuration
     hms_ids: list[int] = Field(default_factory=list, sa_type=JSONType())
 

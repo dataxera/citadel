@@ -42,7 +42,7 @@ const WizardDnsSetupStep = ({
                     Configure DNS CNAME Record
                 </h3>
                 <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-                    Your project <strong className="text-slate-800 dark:text-slate-200">{project?.title}</strong> is synced and its Envoy Gateway LoadBalancer is ready. Configure the following DNS record in your DNS provider so deployed services are reachable over HTTPS.
+                    Your project <strong className="text-slate-800 dark:text-slate-200">{project?.title}</strong> is synced and attached to the cluster&apos;s shared Envoy Gateway LoadBalancer. Configure the following DNS record in your DNS provider so deployed HTTPS services are reachable.
                 </p>
             </div>
 

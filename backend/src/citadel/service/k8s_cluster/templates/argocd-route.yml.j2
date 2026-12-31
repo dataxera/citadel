@@ -1,0 +1,76 @@
+# SPDX-FileCopyrightText: Copyright © 2026 Mohd Izhar Firdaus Bin Ismail
+# SPDX-License-Identifier: AGPLv3+
+
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: argocd-selfsigned-issuer
+  namespace: {{ namespace }}
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: argocd-envoy-tls
+  namespace: {{ namespace }}
+spec:
+  secretName: argocd-envoy-tls
+  commonName: "argocd.{{ domain }}"
+  duration: 2160h # 90d
+  renewBefore: 360h # 15d
+  subject:
+    organizations:
+      - citadel
+  isCA: false
+  privateKey:
+    algorithm: ECDSA
+    encoding: PKCS8
+    size: 384
+  usages:
+    - server auth
+    - client auth
+  dnsNames:
+    - "argocd.{{ domain }}"
+  issuerRef:
+    name: argocd-selfsigned-issuer
+    kind: Issuer
+    group: cert-manager.io
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: argocd-gateway
+  namespace: {{ namespace }}
+spec:
+  gatewayClassName: envoy-gateway
+  listeners:
+    - name: argocd-https
+      protocol: HTTPS
+      port: 443
+      hostname: "argocd.{{ domain }}"
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - group: ""
+            kind: Secret
+            name: argocd-envoy-tls
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: argocd-route
+  namespace: {{ namespace }}
+spec:
+  parentRefs:
+    - name: argocd-gateway
+  hostnames:
+    - "argocd.{{ domain }}"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: argocd-server
+          port: 80

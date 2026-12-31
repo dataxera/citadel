@@ -150,22 +150,154 @@ async def test_project_deploy_gateway_with_nodeport(client):
             # Verify that the generated manifest includes EnvoyProxy and references it in the Gateway
             assert mock_exec.call_count >= 1
 
-            # Let's test the helper directly to be extremely clean and robust
+            # Verify that the generated manifest omits per-project EnvoyProxy and uses shared GatewayClass
             from citadel.service.project.actions import _render_gateway_manifests
             manifest = _render_gateway_manifests(project, "test-proj-gw-np")
-            assert "EnvoyProxy" in manifest
-            assert "project-envoy-proxy-config" in manifest
-            assert "type: LoadBalancer" in manifest
-            assert "externalTrafficPolicy: Cluster" in manifest
+            assert "kind: EnvoyProxy" not in manifest
+            assert "project-envoy-proxy-config" not in manifest
+            assert "type: LoadBalancer" not in manifest
             assert "nodePort" not in manifest
             assert "NodePort" not in manifest
-            assert "infrastructure:" in manifest
-            assert "parametersRef:" in manifest
-            assert "backendTLS:" in manifest
-            assert "ecdhCurves:" in manifest
-            assert "P-384" in manifest
-            assert "clientCertificateRef:" in manifest
+            assert "infrastructure:" not in manifest
+            assert "parametersRef:" not in manifest
+            assert "gatewayClassName: envoy-gateway" in manifest
             assert "name: envoy-test-proj-gw-np" in manifest
+
+
+def test_project_unique_ingress_domain_per_cluster(client: TestClient):
+    """Creating two projects on the same cluster with the same ingress_domain fails validation."""
+    c1 = client.post(
+        "/api/v1/k8s_clusters",
+        json={"name": "uniq-dom-c1", "title": "C1", "type": "in-cluster"},
+    ).json()["data"]
+    c2 = client.post(
+        "/api/v1/k8s_clusters",
+        json={"name": "uniq-dom-c2", "title": "C2", "type": "in-cluster"},
+    ).json()["data"]
+
+    p1 = client.post(
+        "/api/v1/projects",
+        json={
+            "name": "uniq-proj-1",
+            "title": "P1",
+            "k8s_cluster_id": c1["id"],
+            "ingress_domain": "shared.example.com",
+        },
+    )
+    assert p1.status_code == 200
+
+    # Duplicate on same cluster (case-insensitive) must be rejected
+    dup = client.post(
+        "/api/v1/projects",
+        json={
+            "name": "uniq-proj-2",
+            "title": "P2",
+            "k8s_cluster_id": c1["id"],
+            "ingress_domain": "Shared.Example.com",
+        },
+    )
+    assert dup.status_code == 422
+
+    # Same domain on a different cluster is allowed
+    other = client.post(
+        "/api/v1/projects",
+        json={
+            "name": "uniq-proj-3",
+            "title": "P3",
+            "k8s_cluster_id": c2["id"],
+            "ingress_domain": "shared.example.com",
+        },
+    )
+    assert other.status_code == 200
+
+
+def test_project_inherits_cluster_default_ingress_domain(client: TestClient):
+    """Project without ingress_domain inherits cluster default_ingress_domain; fails if neither is set."""
+    c_with = client.post(
+        "/api/v1/k8s_clusters",
+        json={
+            "name": "inherit-dom-c1",
+            "title": "C1 With Domain",
+            "type": "in-cluster",
+            "default_ingress_domain": "cluster-default.example.com",
+        },
+    ).json()["data"]
+    c_without = client.post(
+        "/api/v1/k8s_clusters",
+        json={
+            "name": "inherit-dom-c2",
+            "title": "C2 No Domain",
+            "type": "in-cluster",
+        },
+    ).json()["data"]
+
+    ok = client.post(
+        "/api/v1/projects",
+        json={
+            "name": "inherit-proj-1",
+            "title": "Inherit P1",
+            "k8s_cluster_id": c_with["id"],
+        },
+    )
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["data"]["ingress_domain"] == "cluster-default.example.com"
+
+    missing = client.post(
+        "/api/v1/projects",
+        json={
+            "name": "inherit-proj-2",
+            "title": "Inherit P2",
+            "k8s_cluster_id": c_without["id"],
+        },
+    )
+    assert missing.status_code == 422
+
+    # Clearing ingress_domain on update falls back to cluster default_ingress_domain
+    cleared = client.put(
+        f"/api/v1/projects/{ok.json()['data']['id']}",
+        json={"ingress_domain": ""},
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["data"]["ingress_domain"] == "cluster-default.example.com"
+
+
+def test_check_project_integrations_flags_legacy_envoy_proxy_params_ref():
+    """check_project_integrations marks envoy_gateway stale when legacy parametersRef is present."""
+    from citadel.service.project.k8s import check_project_integrations
+
+    mock_core = MagicMock()
+    mock_custom = MagicMock()
+
+    def _get_obj(group, version, namespace, plural, name):
+        if plural == "gateways" and name == "project-gateway":
+            return {
+                "spec": {
+                    "infrastructure": {
+                        "parametersRef": {
+                            "group": "gateway.envoyproxy.io",
+                            "kind": "EnvoyProxy",
+                            "name": "project-envoy-proxy-config",
+                        }
+                    },
+                    "listeners": [{"hostname": "*.proj.example.com"}],
+                },
+                "status": {"conditions": [{"type": "Programmed", "status": "True"}]},
+            }
+        return {"status": {"conditions": []}}
+
+    mock_custom.get_namespaced_custom_object.side_effect = _get_obj
+
+    integrations = check_project_integrations(
+        mock_core,
+        mock_custom,
+        project_name="proj",
+        namespace="proj",
+        ingress_domain="proj.example.com",
+        secret_names=set(),
+        ports_info=[],
+    )
+    assert integrations["envoy_gateway"]["status"] == "stale"
+    assert "legacy per-project EnvoyProxy" in integrations["envoy_gateway"]["message"]
 
 
 def test_download_haproxy_cert_view(client: TestClient):
