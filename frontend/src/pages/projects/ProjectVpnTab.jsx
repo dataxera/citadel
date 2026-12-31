@@ -51,6 +51,12 @@ const ProjectVpnTab = ({ projectId, projectName, darkMode = true, onSyncIntegrat
     const [creatingPeer, setCreatingPeer] = useState(false);
 
     const [createdProfile, setCreatedProfile] = useState(null);
+    const [guideOs, setGuideOs] = useState(() => {
+        const ua = (typeof navigator !== 'undefined' ? navigator.userAgent : '').toLowerCase();
+        if (ua.includes('mac')) return 'macos';
+        if (ua.includes('win')) return 'windows';
+        return 'linux';
+    });
 
     const fetchVpn = useCallback(async () => {
         if (!projectId) return;
@@ -428,33 +434,170 @@ const ProjectVpnTab = ({ projectId, projectName, darkMode = true, onSyncIntegrat
 
             <PanelCard
                 id="project-vpn-client-downloads-card"
-                title="Download citadel-vpn Client"
-                subtitle="Single self-contained binary served directly from Citadel"
+                title="Connect from Your Machine"
+                subtitle="Download the standalone client and follow the setup steps for your OS"
                 icon={Download}
                 darkMode={darkMode}
             >
-                <div className="flex flex-wrap gap-2 mb-4">
-                    {downloads.map((item) => (
-                        <a
-                            key={item.filename}
-                            id={`project-vpn-download-${item.os}-${item.arch}`}
-                            href={`/downloads/${item.filename}`}
-                            download={item.filename}
-                            className="dxc-btn-secondary px-4 py-2 whitespace-nowrap"
-                        >
-                            <Download size={14} />
-                            {item.label}
-                        </a>
-                    ))}
-                </div>
-                <div className={cn('rounded-xl p-3 border space-y-2', darkMode ? 'border-slate-800 bg-slate-950/60' : 'border-slate-200 bg-slate-50')}>
-                    <div className="text-xs font-semibold text-slate-400">Quick Start</div>
-                    <code className="block text-xs font-mono">
-                        citadel-vpn proxy ./{projectName}-&lt;device&gt;.citadel-vpn.yaml
-                    </code>
-                    <code className="block text-xs font-mono text-slate-400">
-                        sudo citadel-vpn up ./{projectName}-&lt;device&gt;.citadel-vpn.yaml
-                    </code>
+                <div className={cn('rounded-xl p-4 border space-y-4', darkMode ? 'border-slate-800 bg-slate-950/60' : 'border-slate-200 bg-slate-50')}>
+                    {(() => {
+                        const samplePeer = peers[0]?.name || '<device>';
+                        const profileFile = `${projectName}-${samplePeer}.citadel-vpn.yaml`;
+
+                        const osGuides = {
+                            linux: {
+                                label: 'Linux',
+                                osKey: 'linux',
+                                steps: [
+                                    {
+                                        id: 'linux-extract',
+                                        title: '1. Extract archive',
+                                        desc: 'use citadel-vpn-linux-arm64.tar.gz on ARM64',
+                                        cmd: 'tar -xzf citadel-vpn-linux-amd64.tar.gz',
+                                    },
+                                    {
+                                        id: 'linux-up',
+                                        title: '2a. Full VPN + Split-DNS',
+                                        desc: 'recommended; auto-routes *.svc.cluster.local via resolvectl',
+                                        cmd: `sudo ./citadel-vpn up ./${profileFile}`,
+                                    },
+                                    {
+                                        id: 'linux-proxy',
+                                        title: '2b. Rootless Proxy',
+                                        desc: 'no sudo; SOCKS5 on 127.0.0.1:1080 + optional -L forward',
+                                        cmd: `./citadel-vpn proxy -L 5432:<service>.${projectName}.svc.cluster.local:5432 ./${profileFile}`,
+                                    },
+                                ],
+                            },
+                            macos: {
+                                label: 'macOS',
+                                osKey: 'darwin',
+                                steps: [
+                                    {
+                                        id: 'macos-extract',
+                                        title: '1. Extract & clear quarantine',
+                                        desc: 'use citadel-vpn-darwin-amd64.tar.gz on Intel Macs',
+                                        cmd: 'tar -xzf citadel-vpn-darwin-arm64.tar.gz && xattr -d com.apple.quarantine ./citadel-vpn',
+                                    },
+                                    {
+                                        id: 'macos-up',
+                                        title: '2a. Full VPN + Split-DNS',
+                                        desc: 'creates utun + /etc/resolver entries (cleaned up on Ctrl+C)',
+                                        cmd: `sudo ./citadel-vpn up ./${profileFile}`,
+                                    },
+                                    {
+                                        id: 'macos-proxy',
+                                        title: '2b. Rootless Proxy',
+                                        desc: 'no sudo; SOCKS5 on 127.0.0.1:1080 + optional -L forward',
+                                        cmd: `./citadel-vpn proxy -L 5432:<service>.${projectName}.svc.cluster.local:5432 ./${profileFile}`,
+                                    },
+                                ],
+                            },
+                            windows: {
+                                label: 'Windows',
+                                osKey: 'windows',
+                                steps: [
+                                    {
+                                        id: 'win-extract',
+                                        title: '1. Extract archive',
+                                        desc: 'includes citadel-vpn.exe and wintun.dll',
+                                        cmd: 'Expand-Archive .\\citadel-vpn-windows-amd64.zip -DestinationPath .',
+                                    },
+                                    {
+                                        id: 'win-up',
+                                        title: '2a. Full VPN + Split-DNS (PowerShell as Administrator)',
+                                        desc: 'uses bundled wintun.dll; configures NRPT rules',
+                                        cmd: `.\\citadel-vpn.exe up .\\${profileFile}`,
+                                    },
+                                    {
+                                        id: 'win-proxy',
+                                        title: '2b. Rootless Proxy',
+                                        desc: 'no Administrator required; SOCKS5 on 127.0.0.1:1080 + optional -L forward',
+                                        cmd: `.\\citadel-vpn.exe proxy -L 5432:<service>.${projectName}.svc.cluster.local:5432 .\\${profileFile}`,
+                                    },
+                                ],
+                            },
+                        };
+
+                        const currentGuide = osGuides[guideOs] || osGuides.linux;
+                        const osDownloads = downloads.filter((item) => item.os === currentGuide.osKey);
+                        return (
+                            <>
+                                <div
+                                    id="project-vpn-os-tabs"
+                                    className="inline-flex rounded-lg p-0.5 bg-slate-200/70 dark:bg-slate-800/80 border border-slate-300/60 dark:border-slate-700/60"
+                                >
+                                    {Object.entries(osGuides).map(([key, info]) => (
+                                        <button
+                                            key={key}
+                                            id={`project-vpn-os-tab-${key}`}
+                                            type="button"
+                                            onClick={() => setGuideOs(key)}
+                                            className={cn(
+                                                'min-h-[30px] px-3 py-1 rounded-md text-xs font-semibold transition-all whitespace-nowrap',
+                                                guideOs === key
+                                                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                                                    : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
+                                            )}
+                                        >
+                                            {info.label}
+                                        </button>
+                                    ))}
+                                </div>
+
+                                {osDownloads.length > 0 && (
+                                    <div className="flex flex-wrap gap-2">
+                                        {osDownloads.map((item) => (
+                                            <a
+                                                key={item.filename}
+                                                id={`project-vpn-download-${item.os}-${item.arch}`}
+                                                href={`/downloads/${item.filename}`}
+                                                download={item.filename}
+                                                className="dxc-btn-primary px-4 py-2 whitespace-nowrap"
+                                            >
+                                                <Download size={14} />
+                                                Download {item.label}
+                                            </a>
+                                        ))}
+                                    </div>
+                                )}
+
+                                <div className="space-y-3">
+                                    {currentGuide.steps.map((step) => (
+                                        <div key={step.id} className="space-y-1">
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                                                    {step.title}
+                                                    <span className="font-normal text-slate-500 dark:text-slate-400">
+                                                        {' '}— {step.desc}
+                                                    </span>
+                                                </span>
+                                                <button
+                                                    id={`project-vpn-copy-${step.id}-btn`}
+                                                    type="button"
+                                                    className="dxc-btn-icon-sm shrink-0"
+                                                    title="Copy command"
+                                                    onClick={() => handleCopy(step.cmd, step.id)}
+                                                >
+                                                    {copiedKey === step.id ? <Check size={12} /> : <Copy size={12} />}
+                                                </button>
+                                            </div>
+                                            <code
+                                                className={cn(
+                                                    'block text-xs font-mono rounded-lg px-3 py-2 border overflow-x-auto whitespace-nowrap',
+                                                    darkMode
+                                                        ? 'border-slate-800 bg-slate-900 text-slate-200'
+                                                        : 'border-slate-200 bg-white text-slate-800'
+                                                )}
+                                            >
+                                                {step.cmd}
+                                            </code>
+                                        </div>
+                                    ))}
+                                </div>
+                            </>
+                        );
+                    })()}
                 </div>
             </PanelCard>
 

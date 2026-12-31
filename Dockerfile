@@ -7,23 +7,14 @@ COPY frontend ./
 ENV VITE_API_URL=/api/v1
 RUN npm run build
 
-# Citadel VPN Client Builder (cross-compiled single binaries served via nginx)
+# Citadel VPN Client Builder (cross-compiled archives served via nginx)
 FROM golang:1.24-alpine AS citadel-vpn-builder
+RUN apk add --no-cache bash curl unzip zip tar coreutils
 WORKDIR /src
-COPY tools/citadel-vpn/go.mod ./
-RUN go mod download || true
+COPY tools/citadel-vpn/go.mod tools/citadel-vpn/go.sum ./
+RUN go mod download
 COPY tools/citadel-vpn/ ./
-RUN mkdir -p /out && \
-    for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do \
-      GOOS=$(echo "$target" | cut -d/ -f1); \
-      GOARCH=$(echo "$target" | cut -d/ -f2); \
-      EXT=""; \
-      if [ "$GOOS" = "windows" ]; then EXT=".exe"; fi; \
-      CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" \
-        go build -trimpath -ldflags="-s -w" \
-        -o "/out/citadel-vpn-${GOOS}-${GOARCH}${EXT}" ./cmd/citadel-vpn; \
-    done && \
-    cd /out && sha256sum citadel-vpn-* > SHA256SUMS
+RUN bash ./build-dist.sh && mv ./dist /out
 
 # Backend Base & Final Image
 FROM python:3.13-slim AS backend-base

@@ -17,6 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Existing clusters with `sensitive_props_key = NULL` continue using the legacy fallback for backwards compatibility.
   - Flow backups capture the active `nifi.sensitive.props.key` from the pod's `nifi.properties`, and restores persist it encrypted onto the target cluster through ArgoCD. Manual flow exports/imports between two new NiFi clusters will no longer share the same encryption key unless restored through Citadel's NiFi backup service.
 
+### Added
+- **Project-Scoped WireGuard VPN over HTTPS/WSS (ADR 0022)**: Added per-project WireGuard VPN access tunneled over the cluster's single merged Envoy Gateway (`443/tcp`, zero extra UDP ports or LoadBalancers) with strict namespace + CoreDNS `NetworkPolicy` isolation and auto-allocated non-overlapping `/24` subnets per project.
+  - Unprivileged userspace `wireguard-go` + `gVisor netstack` server (`citadel-wireguard`, runs with `readOnlyRootFilesystem: true`, `USER 65532:65532`, no `NET_ADMIN` / `iptables` / `ip_forward`) compatible with Cilium eBPF socket-LB, plus `wireguard.debug` flag (`CITADEL_VPN_DEBUG`) and zero-downtime peer disable/revoke hot reload.
+  - Self-contained cross-platform `citadel-vpn` client (`up` embedded WireGuard TUN + split-DNS on Linux/macOS/Windows and rootless `proxy` SOCKS5/`-L` forwarding) distributed via compressed archives served directly from Citadel (`/downloads/`): `.tar.gz` for Linux/macOS and `.zip` bundling official signed `wintun.dll` for Windows.
+  - New Project **VPN** tab with self-service peer creation (`project:view`, 30-day default TTL presets), admin management (`project:vpn_manage`), auto-sync on toggle, one-time YAML profile download with embedded project CA cert, and OS-specific setup tabs.
+  - Independent `--release-probe-image`/`--probe-image-version` and `--release-wireguard-image`/`--wireguard-image-version` options in `dxc-releaser project-integrations`.
+
 ## [0.5.0] - 2026-12-23
 
 ### Breaking Changes

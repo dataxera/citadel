@@ -56,11 +56,11 @@ TTL_PRESETS_HOURS: dict[str, int | None] = {
 }
 
 VPN_CLIENT_BINARIES = [
-    {"os": "linux", "arch": "amd64", "filename": "citadel-vpn-linux-amd64", "label": "Linux (x86_64)"},
-    {"os": "linux", "arch": "arm64", "filename": "citadel-vpn-linux-arm64", "label": "Linux (ARM64)"},
-    {"os": "darwin", "arch": "amd64", "filename": "citadel-vpn-darwin-amd64", "label": "macOS (Intel)"},
-    {"os": "darwin", "arch": "arm64", "filename": "citadel-vpn-darwin-arm64", "label": "macOS (Apple Silicon)"},
-    {"os": "windows", "arch": "amd64", "filename": "citadel-vpn-windows-amd64.exe", "label": "Windows (x86_64)"},
+    {"os": "linux", "arch": "amd64", "filename": "citadel-vpn-linux-amd64.tar.gz", "label": "Linux (x86_64)"},
+    {"os": "linux", "arch": "arm64", "filename": "citadel-vpn-linux-arm64.tar.gz", "label": "Linux (ARM64)"},
+    {"os": "darwin", "arch": "amd64", "filename": "citadel-vpn-darwin-amd64.tar.gz", "label": "macOS (Intel)"},
+    {"os": "darwin", "arch": "arm64", "filename": "citadel-vpn-darwin-arm64.tar.gz", "label": "macOS (Apple Silicon)"},
+    {"os": "windows", "arch": "amd64", "filename": "citadel-vpn-windows-amd64.zip", "label": "Windows (x86_64)"},
 ]
 
 

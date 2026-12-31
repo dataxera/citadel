@@ -51,7 +51,7 @@ const MOCK_VPN_DATA = {
         {
             os: 'linux',
             arch: 'amd64',
-            filename: 'citadel-vpn-linux-amd64',
+            filename: 'citadel-vpn-linux-amd64.tar.gz',
             label: 'Linux (x86_64)',
         },
     ],
@@ -79,7 +79,7 @@ describe('ProjectVpnTab', () => {
         expect(screen.getByRole('button', { name: /Add Device Peer/i })).toBeEnabled();
         expect(screen.getByRole('link', { name: /Linux \(x86_64\)/i })).toHaveAttribute(
             'href',
-            '/downloads/citadel-vpn-linux-amd64'
+            '/downloads/citadel-vpn-linux-amd64.tar.gz'
         );
         expect(screen.queryByText('Download VPN Profile (Shown Once)')).not.toBeInTheDocument();
     });
