@@ -20,6 +20,7 @@ const KafkaPage = () => (
         createTitle="Provision Apache Kafka"
         serviceLabel="Apache Kafka"
         notFoundTitle="Kafka Cluster Not Found"
+        techPreview
     />
 );
 
