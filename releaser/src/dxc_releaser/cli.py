@@ -154,6 +154,45 @@ def _common_release_options(func):
     return func
 
 
+def _project_integrations_extra_options(func):
+    """Attach independent citadel-probe and citadel-wireguard options."""
+    options = [
+        click.option(
+            "--probe-image-version",
+            default=None,
+            help="citadel-probe image version to release (requires --release-probe-image or --release-image)",
+        ),
+        click.option(
+            "--next-probe-image-version",
+            default=None,
+            help="Next citadel-probe image development version",
+        ),
+        click.option(
+            "--release-probe-image/--no-release-probe-image",
+            default=None,
+            help="Explicitly enable or disable citadel-probe image release/push",
+        ),
+        click.option(
+            "--wireguard-image-version",
+            default=None,
+            help="citadel-wireguard image version to release (requires --release-wireguard-image or --release-image)",
+        ),
+        click.option(
+            "--next-wireguard-image-version",
+            default=None,
+            help="Next citadel-wireguard image development version",
+        ),
+        click.option(
+            "--release-wireguard-image/--no-release-wireguard-image",
+            default=None,
+            help="Explicitly enable or disable citadel-wireguard image release/push",
+        ),
+    ]
+    for opt in reversed(options):
+        func = opt(func)
+    return func
+
+
 def _build_releaser(
     ctx,
     releaser_class,
@@ -163,14 +202,36 @@ def _build_releaser(
     next_chart_version=None,
     release_image=None,
     skip_next_dev=False,
+    extra_kwargs=None,
 ):
     """Instantiate a releaser class with context and command-level options."""
+    extra_kwargs = extra_kwargs or {}
     if image_version is not None:
         if releaser_class is CitadelReleaser:
             if release_image is False:
                 raise click.UsageError("--image-version cannot be used with --no-release-image")
         elif release_image is not True:
             raise click.UsageError("--image-version requires --release-image")
+
+    if releaser_class is ProjectIntegrationsReleaser:
+        eff_probe = (
+            extra_kwargs.get("release_probe_image")
+            if extra_kwargs.get("release_probe_image") is not None
+            else release_image
+        )
+        eff_wg = (
+            extra_kwargs.get("release_wireguard_image")
+            if extra_kwargs.get("release_wireguard_image") is not None
+            else release_image
+        )
+        if extra_kwargs.get("probe_image_version") is not None and eff_probe is not True:
+            raise click.UsageError(
+                "--probe-image-version requires --release-probe-image or --release-image"
+            )
+        if extra_kwargs.get("wireguard_image_version") is not None and eff_wg is not True:
+            raise click.UsageError(
+                "--wireguard-image-version requires --release-wireguard-image or --release-image"
+            )
 
     return releaser_class(
         dry_run=ctx.obj["dry_run"],
@@ -185,16 +246,19 @@ def _build_releaser(
         next_chart_version=next_chart_version,
         release_image=release_image,
         skip_next_dev=skip_next_dev,
+        **extra_kwargs,
     )
 
 
-def create_command(group, releaser_class):
+def create_command(group, releaser_class, extra_options_decorator=None):
     """Register prep, push, post, and full subcommands on a CLI group."""
+    extra_dec = extra_options_decorator or (lambda f: f)
 
     @group.command()
+    @extra_dec
     @_common_release_options
     @click.pass_context
-    def prep(ctx, version, image_version, chart_version, next_image_version, next_chart_version, release_image, skip_next_dev):
+    def prep(ctx, version, image_version, chart_version, next_image_version, next_chart_version, release_image, skip_next_dev, **extra_kwargs):
         """Prepare release (update versions, build, package)"""
         releaser = _build_releaser(
             ctx,
@@ -205,13 +269,15 @@ def create_command(group, releaser_class):
             next_chart_version=next_chart_version,
             release_image=release_image,
             skip_next_dev=skip_next_dev,
+            extra_kwargs=extra_kwargs,
         )
         releaser.prep(version)
 
     @group.command()
+    @extra_dec
     @_common_release_options
     @click.pass_context
-    def push(ctx, version, image_version, chart_version, next_image_version, next_chart_version, release_image, skip_next_dev):
+    def push(ctx, version, image_version, chart_version, next_image_version, next_chart_version, release_image, skip_next_dev, **extra_kwargs):
         """Push release (docker images, helm package)"""
         releaser = _build_releaser(
             ctx,
@@ -222,13 +288,15 @@ def create_command(group, releaser_class):
             next_chart_version=next_chart_version,
             release_image=release_image,
             skip_next_dev=skip_next_dev,
+            extra_kwargs=extra_kwargs,
         )
         releaser.push(version)
 
     @group.command()
+    @extra_dec
     @_common_release_options
     @click.pass_context
-    def post(ctx, version, image_version, chart_version, next_image_version, next_chart_version, release_image, skip_next_dev):
+    def post(ctx, version, image_version, chart_version, next_image_version, next_chart_version, release_image, skip_next_dev, **extra_kwargs):
         """Post-release actions (version bump, git ops)"""
         releaser = _build_releaser(
             ctx,
@@ -239,13 +307,15 @@ def create_command(group, releaser_class):
             next_chart_version=next_chart_version,
             release_image=release_image,
             skip_next_dev=skip_next_dev,
+            extra_kwargs=extra_kwargs,
         )
         releaser.post(version)
 
     @group.command()
+    @extra_dec
     @_common_release_options
     @click.pass_context
-    def full(ctx, version, image_version, chart_version, next_image_version, next_chart_version, release_image, skip_next_dev):
+    def full(ctx, version, image_version, chart_version, next_image_version, next_chart_version, release_image, skip_next_dev, **extra_kwargs):
         """Full release cycle (prep -> push -> post)"""
         releaser = _build_releaser(
             ctx,
@@ -256,6 +326,7 @@ def create_command(group, releaser_class):
             next_chart_version=next_chart_version,
             release_image=release_image,
             skip_next_dev=skip_next_dev,
+            extra_kwargs=extra_kwargs,
         )
         releaser.full(version)
 
@@ -268,7 +339,11 @@ create_command(airflow, AirflowReleaser)
 create_command(kafka, KafkaReleaser)
 create_command(pgsql, PgSqlReleaser)
 create_command(custom_app, CustomAppReleaser)
-create_command(project_integrations, ProjectIntegrationsReleaser)
+create_command(
+    project_integrations,
+    ProjectIntegrationsReleaser,
+    extra_options_decorator=_project_integrations_extra_options,
+)
 create_command(fdb_operator, FdbOperatorReleaser)
 create_command(foundationdb, FoundationDBReleaser)
 create_command(doris, DorisReleaser)

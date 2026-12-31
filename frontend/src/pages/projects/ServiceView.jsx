@@ -24,6 +24,7 @@ import AdministrativeTab from '../../components/service_tabs/AdministrativeTab';
 import PanelCard from '../../components/PanelCard';
 import MultiStepTaskWidget from '../../components/MultiStepTaskWidget';
 import BackgroundTaskHistoryCard from '../../components/BackgroundTaskHistoryCard';
+import ProjectVpnTab from './ProjectVpnTab';
 
 const IntegrationStatusBadge = ({ status }) => <StatusBadge status={status} />;
 
@@ -989,6 +990,18 @@ const ServiceView = ({
                         label: 'Local Users',
                         hidden: !enableDex,
                         content: localUsersTabContent,
+                    },
+                    {
+                        id: 'vpn',
+                        label: 'VPN',
+                        content: (
+                            <ProjectVpnTab
+                                projectId={selectedProjectId}
+                                projectName={selectedProject?.name}
+                                darkMode={darkMode}
+                                onSyncIntegrations={handleSyncIntegrations}
+                            />
+                        ),
                     },
                     {
                         id: 'sync-history',

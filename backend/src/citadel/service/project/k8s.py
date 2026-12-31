@@ -30,7 +30,9 @@ from citadel.service.k8s_cluster.model import (
     K8sClusterStatus,
     K8sClusterType,
 )
+from citadel.service.k8s_cluster.service import resolve_effective_cluster_domain
 from citadel.service.project.model import Project
+from citadel.service.project.vpn_model import ProjectVpnConfig
 from citadel.service.stack.model import Stack
 from citadel.service.trusted_certs.model import TrustedCert
 
@@ -703,6 +705,39 @@ async def render_project_integration_manifest(
         except EncryptionError:
             probe_auth_token = model.probe_token
 
+        wireguard_image_repo = None
+        wireguard_image_tag = None
+        if stack is not None:
+            wg_img, wg_tag = stack.get_image_for_component(
+                "citadel_project_integrations", "wireguard"
+            )
+            if wg_img and wg_tag:
+                wireguard_image_repo, wireguard_image_tag = wg_img, wg_tag
+
+        vpn_res = await session.exec(
+            select(ProjectVpnConfig).where(ProjectVpnConfig.project_id == model.id)
+        )
+        vpn_cfg = vpn_res.first()
+        wireguard_enabled = bool(vpn_cfg and vpn_cfg.enabled)
+        effective_vpn_domain = model.ingress_domain
+        if wireguard_enabled and not effective_vpn_domain and model.k8s_cluster_id:
+            wg_cluster = await session.get(K8sCluster, model.k8s_cluster_id)
+            if wg_cluster:
+                effective_vpn_domain = await resolve_effective_cluster_domain(
+                    session, wg_cluster
+                )
+        wireguard_ingress_host = (
+            f"vpn.{effective_vpn_domain}"
+            if (wireguard_enabled and effective_vpn_domain)
+            else ""
+        )
+        wireguard_isolate_namespace = (
+            bool(vpn_cfg.isolate_namespace) if vpn_cfg else True
+        )
+        wireguard_vpn_subnet = (
+            vpn_cfg.vpn_subnet if vpn_cfg else "10.250.1.0/24"
+        )
+
         return (
             env.get_template("40-citadel-project-integrations.yml.j2").render(
                 name=model.name,
@@ -714,6 +749,12 @@ async def render_project_integration_manifest(
                 probe_image_tag=probe_image_tag,
                 probe_auth_token=probe_auth_token,
                 service_monitor_enabled=service_monitor_enabled,
+                wireguard_enabled=wireguard_enabled,
+                wireguard_image_repo=wireguard_image_repo,
+                wireguard_image_tag=wireguard_image_tag,
+                wireguard_ingress_host=wireguard_ingress_host,
+                wireguard_isolate_namespace=wireguard_isolate_namespace,
+                wireguard_vpn_subnet=wireguard_vpn_subnet,
             ),
             None,
         )

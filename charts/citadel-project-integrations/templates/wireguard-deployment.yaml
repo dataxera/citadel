@@ -21,10 +21,6 @@ spec:
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      securityContext:
-        sysctls:
-          - name: net.ipv4.ip_forward
-            value: "1"
       containers:
         - name: citadel-wireguard
           image: "{{ .Values.wireguard.image.repository }}:{{ .Values.wireguard.image.tag }}"
@@ -37,13 +33,17 @@ spec:
             - "0.0.0.0:{{ .Values.wireguard.service.port }}"
             - --wg-target
             - "127.0.0.1:{{ .Values.wireguard.wireguardPort }}"
+          {{- if .Values.wireguard.debug }}
+          env:
+            - name: CITADEL_VPN_DEBUG
+              value: "true"
+          {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop:
                 - ALL
-              add:
-                - NET_ADMIN
           ports:
             - name: http-ws
               containerPort: {{ .Values.wireguard.service.port }}

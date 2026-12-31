@@ -37,6 +37,19 @@ spec:
               enabled: {{ 'true' if service_monitor_enabled else 'false' }}
             prometheusRule:
               enabled: {{ 'true' if service_monitor_enabled else 'false' }}
+        {% if wireguard_enabled %}
+        wireguard:
+          enabled: true
+          ingressHost: {{ wireguard_ingress_host | tojson }}
+          {% if wireguard_image_repo and wireguard_image_tag %}
+          image:
+            repository: {{ wireguard_image_repo }}
+            tag: "{{ wireguard_image_tag }}"
+          {% endif %}
+          network:
+            vpnSubnet: {{ wireguard_vpn_subnet | tojson }}
+            isolateNamespace: {{ 'true' if wireguard_isolate_namespace else 'false' }}
+        {% endif %}
   destination:
     server: https://kubernetes.default.svc
     namespace: {{ namespace }}

@@ -13,10 +13,13 @@ celerybeat-*
 values*.yml
 *.swp
 # Helm
-charts/citadel/charts/*.tgz
+charts/citadel/charts/tools/citadel-vpn/dist/
+*.tgz
 ext_src/
-ranger-*.tgz
+ranger-tools/citadel-vpn/dist/
+*.tgz
 backend/logs
+tools/citadel-vpn/dist/
 *.tgz
 ippool.yml
 # MkDocs build output

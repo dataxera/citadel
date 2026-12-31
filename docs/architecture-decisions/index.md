@@ -26,6 +26,7 @@ This section documents the key architectural and technical decisions made during
 | 0018 | [Native SQL Backup and Restore for Coupled Apache Doris](0018-coupled-doris-native-backup-restore.md) |
 | 0020 | [Apache Kafka Disaster Recovery via Strimzi MirrorMaker 2](0020-kafka-dr-mirrormaker2.md) |
 | 0021 | [Single Cluster LoadBalancer and VPN-Only Direct TCP Access](0021-single-cluster-load-balancer-and-vpn-tcp-access.md) |
+| 0022 | [Project-Scoped WireGuard VPN over HTTPS/WSS Tunneling](0022-project-vpn-wss-tunneling.md) |
 
 ---
 

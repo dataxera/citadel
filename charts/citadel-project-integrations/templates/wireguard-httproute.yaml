@@ -7,7 +7,9 @@ metadata:
     {{- include "citadel-project-integrations.wireguardLabels" . | nindent 4 }}
 spec:
   parentRefs:
-    - name: {{ .Values.wireguard.gatewayName }}
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: {{ .Values.wireguard.gatewayName }}
   hostnames:
     - {{ .Values.wireguard.ingressHost | quote }}
   rules:
@@ -16,6 +18,9 @@ spec:
             type: PathPrefix
             value: /
       backendRefs:
-        - name: {{ .Values.wireguard.service.name }}
+        - group: ""
+          kind: Service
+          name: {{ .Values.wireguard.service.name }}
           port: {{ .Values.wireguard.service.port }}
+          weight: 1
 {{- end }}

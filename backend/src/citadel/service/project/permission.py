@@ -89,6 +89,11 @@ class RenewCertificate(Execute):
     name: str = "project:renew_certificate"
 
 
+class VpnManage(Execute):
+    """Permission to configure project VPN and manage all peers."""
+    name: str = "project:vpn_manage"
+
+
 # Canonical Aliases
 ManageProject = Manage
 ManageProjectPermission = Manage
@@ -108,3 +113,4 @@ ProjectCertManager = CertManager
 ProjectIssuerCert = IssuerCert
 ProjectCertificateDetails = CertificateDetails
 ProjectRenewCertificate = RenewCertificate
+ProjectVpnManage = VpnManage

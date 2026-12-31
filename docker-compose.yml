@@ -169,6 +169,7 @@ services:
       - "8080:80"
     volumes:
       - ./container/nginx.dev.conf:/etc/nginx/nginx.conf:ro
+      - ./tools/citadel-vpn/dist:/usr/share/nginx/html/downloads:ro
     depends_on:
       frontend:
         condition: service_started

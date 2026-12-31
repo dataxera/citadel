@@ -368,9 +368,42 @@ class TestImageVersionAndNextImageVersion:
                 ],
             )
             assert result.exit_code == 0, result.output
-            assert "Preparing citadel-project-integrations release 0.1.10 (probe image: 0.1.9)" in result.output
+            assert "Preparing citadel-project-integrations release 0.1.10 (probe image: 0.1.9, wireguard image: 0.1.9)" in result.output
             assert "Pushing citadel-probe container images for version 0.1.9" in result.output
+            assert "Pushing citadel-wireguard container images for version 0.1.9" in result.output
             assert "Starting next citadel-probe development cycle 0.1.10-alpha" in result.output
+            assert "Starting next citadel-wireguard development cycle 0.1.10-alpha" in result.output
+
+    def test_project_integrations_wireguard_only_release(self):
+        runner = CliRunner()
+        with patch(
+            "dxc_releaser.base.subprocess.run",
+            return_value=_completed(0, stdout=""),
+        ):
+            result = runner.invoke(
+                cli,
+                [
+                    "--dry-run",
+                    "-y",
+                    "project-integrations",
+                    "full",
+                    "--no-release-probe-image",
+                    "--release-wireguard-image",
+                    "--wireguard-image-version",
+                    "0.2.0",
+                    "--next-wireguard-image-version",
+                    "0.2.1-alpha",
+                    "--chart-version",
+                    "0.1.7",
+                    "--next-chart-version",
+                    "0.1.8-alpha",
+                ],
+            )
+            assert result.exit_code == 0, result.output
+            assert "Skipping citadel-probe image build as requested." in result.output
+            assert "Pushing citadel-wireguard container images for version 0.2.0" in result.output
+            assert "Starting next citadel-wireguard development cycle 0.2.1-alpha" in result.output
+            assert "Skipping citadel-probe image version bump" in result.output
 
     def test_image_version_without_release_image_errors(self):
         runner = CliRunner()
