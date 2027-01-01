@@ -2557,7 +2557,14 @@ def test_envoy_gateway_config_enables_merge_gateways():
     import yaml
     from pathlib import Path
 
-    tpl_dir = Path("backend/src/citadel/service/k8s_cluster/templates")
+    tpl_dir = (
+        Path(__file__).resolve().parents[3]
+        / "src"
+        / "citadel"
+        / "service"
+        / "k8s_cluster"
+        / "templates"
+    )
     env = j2.Environment(loader=j2.FileSystemLoader(str(tpl_dir)))
     rendered = env.get_template("envoy-gateway-config.yml.j2").render(
         service_type="LoadBalancer",

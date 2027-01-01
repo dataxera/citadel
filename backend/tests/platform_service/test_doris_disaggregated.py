@@ -1050,9 +1050,9 @@ def test_split_doris_disaggregated_migration_roundtrip(tmp_path: Path):
     """Verify squashed release migration z9g5a6b7c8d9 upgrades and downgrades decoupled Doris data cleanly."""
     db_path = tmp_path / "mig_test.db"
     db_url = f"sqlite:///{db_path}"
-    repo_root = Path(__file__).resolve().parents[3]
-    cfg = Config(str(repo_root / "backend" / "alembic.ini"))
-    cfg.set_main_option("script_location", str(repo_root / "backend" / "migration"))
+    backend_root = Path(__file__).resolve().parents[2]
+    cfg = Config(str(backend_root / "alembic.ini"))
+    cfg.set_main_option("script_location", str(backend_root / "migration"))
     cfg.set_main_option("sqlalchemy.url", db_url)
 
     engine = sa.create_engine(db_url)
