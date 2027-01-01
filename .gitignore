@@ -29,3 +29,4 @@ koslab-private.pem
 koslab-public.pem
 # E2E logs and test artifacts
 logs/e2e/
+node_modules/
