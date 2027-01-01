@@ -3,6 +3,7 @@
 
 site_name: Dataxera Citadel
 site_description: 100% open-source data & AI orchestration platform for Kubernetes
+site_url: https://docs.dataxera.com
 docs_dir: docs
 exclude_docs: |
   requirements.txt
