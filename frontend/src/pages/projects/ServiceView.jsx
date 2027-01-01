@@ -24,6 +24,7 @@ import AdministrativeTab from '../../components/service_tabs/AdministrativeTab';
 import PanelCard from '../../components/PanelCard';
 import MultiStepTaskWidget from '../../components/MultiStepTaskWidget';
 import BackgroundTaskHistoryCard from '../../components/BackgroundTaskHistoryCard';
+import ProjectNetworkRulesTab from './ProjectNetworkRulesTab';
 import ProjectVpnTab from './ProjectVpnTab';
 
 const IntegrationStatusBadge = ({ status }) => <StatusBadge status={status} />;
@@ -1000,6 +1001,16 @@ const ServiceView = ({
                                 projectName={selectedProject?.name}
                                 darkMode={darkMode}
                                 onSyncIntegrations={handleSyncIntegrations}
+                            />
+                        ),
+                    },
+                    {
+                        id: 'network-rules',
+                        label: 'Network Rules',
+                        content: (
+                            <ProjectNetworkRulesTab
+                                projectId={selectedProjectId}
+                                darkMode={darkMode}
                             />
                         ),
                     },

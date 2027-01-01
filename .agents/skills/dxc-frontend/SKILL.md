@@ -172,6 +172,8 @@ Root baseline is `16px` (`Inter`). **Never use font sizes below `12px`** (no `te
 
 Always use the `.dxc-btn*` utility classes from `frontend/src/index.css` instead of hand-rolling button heights, radii, or focus rings.
 
+> **Important (Explicit Padding & Wrapping):** Always include `px-4 py-2 whitespace-nowrap` explicitly on `.dxc-btn-primary`, `.dxc-btn-secondary`, and `.dxc-btn-danger` (matching `ProjectVpnTab.jsx`). Relying on `.dxc-btn-*` alone can collapse horizontal padding in Tailwind v4 and cause text to touch the button border.
+
 | Variant | Class | Min Height / Size | Padding & Radius | Text / Icon Size |
 | :--- | :--- | :--- | :--- | :--- |
 | Primary Action | `.dxc-btn-primary` | `min-h-[38px]` | `px-4 py-2 rounded-xl gap-2.5` | `text-sm font-semibold`, icon `size={16}` |
@@ -244,4 +246,11 @@ Always use the `.dxc-btn*` utility classes from `frontend/src/index.css` instead
 1. **Always check `frontend/src/index.css` first** before writing raw Tailwind size/padding classes on buttons, inputs, badges, tabs, modals, or cards.
 2. **Never use arbitrary tiny fonts** (`text-[9px]`, `text-[10px]`, `text-[11px]`) in new or updated UI; floor is `text-xs` (`12px`).
 3. **Never mix button heights in the same toolbar**; all peer buttons in a header/footer/form bar should share `.dxc-btn-primary` / `.dxc-btn-secondary` / `.dxc-btn-danger` (`min-h-[38px]`).
-4. **Never mix input heights in the same form**; align text inputs (`.dxc-input`, `InputWidget`) and selects (`getSelectStyles()`) at `42px` height and `rounded-xl`.
+4. **Never mix input heights in the same form**; align text inputs (`.dxc-input`, `InputWidget`) and selects (`getSelectStyles()`) at `42px` height and `rounded-xl`. For native `<input>` / `<select>` elements using `.dxc-input`, explicitly pass `h-[42px] px-3.5`.
+5. **Always pass `px-4 py-2 whitespace-nowrap` on `.dxc-btn-primary`, `.dxc-btn-secondary`, and `.dxc-btn-danger`** so buttons never render with collapsed horizontal padding or wrapped labels.
+6. **Always design for both light and dark modes**: Never use dark-only color tokens bare (e.g., `text-sky-300`, `text-sky-400`, `text-rose-300`, `text-indigo-300`, `text-slate-400`, `bg-sky-500/20`, `border-slate-700`). Always pair high-contrast light-mode classes with `dark:` variants (e.g., `text-blue-700 dark:text-sky-300`, `text-rose-700 dark:text-rose-300`, `text-slate-600 dark:text-slate-400`, `bg-white dark:bg-sky-500/20`, `border-slate-200 dark:border-slate-700`).
+7. **Stack form labels cleanly**: Add `block` to `.dxc-label` when followed by non-full-width controls such as segmented toggle groups so the label does not sit inline next to the control.
+8. **Match exact shared component prop contracts**:
+   - `PanelCard`: `icon` takes a **component reference** (`icon={ShieldCheck}`), right header slot is `headerRight`.
+   - `DataTable`: `icon` takes a **JSX element** (`icon={<Layers size={16} />}`), right header slot is `headerActions`, `rowKey` takes a **function** (`rowKey={(row) => row.id}`).
+   - `StatusBadge`: pass display text via the `label` prop (`<StatusBadge status="online" label="Enabled" />`), not `children`.

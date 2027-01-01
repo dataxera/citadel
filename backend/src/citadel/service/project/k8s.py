@@ -32,6 +32,15 @@ from citadel.service.k8s_cluster.model import (
 )
 from citadel.service.k8s_cluster.service import resolve_effective_cluster_domain
 from citadel.service.project.model import Project
+from citadel.service.project.network import (
+    DEFAULT_SYSTEM_NAMESPACES,
+    NETWORK_POLICY_NAME,
+    expand_rules_for_manifest,
+)
+from citadel.service.project.network_model import (
+    ProjectNetworkConfig,
+    ProjectNetworkRule,
+)
 from citadel.service.project.vpn_model import ProjectVpnConfig
 from citadel.service.stack.model import Stack
 from citadel.service.trusted_certs.model import TrustedCert
@@ -44,6 +53,7 @@ PROJECT_INTEGRATIONS = [
     ("trusted_certs", "Trusted Certs"),
     ("self_signed_issuer", "Self-Signed Issuer"),
     ("container_registries", "Container Registries"),
+    ("network_policy", "Network Policy"),
     ("envoy_gateway", "Envoy Gateway"),
     ("wildcard_certificate", "Wildcard Certificate"),
     ("citadel_project_integrations", "Project Integrations"),
@@ -149,6 +159,7 @@ def check_project_integrations(
     secret_names: set[str],
     ports_info: list,
     expected_integrations_source: dict[str, Any] | None = None,
+    networking_v1=None,
 ) -> dict[str, dict[str, Any]]:
     """Evaluate health and presence of all project-level Kubernetes integrations."""
     integrations: dict[str, dict[str, Any]] = {}
@@ -245,7 +256,30 @@ def check_project_integrations(
             "message": "Secret 'container-registries' not found",
         }
 
-    # 6. Envoy Gateway & 7. Wildcard Certificate (require ingress_domain)
+    # 6. Network Policy (default namespace ingress isolation)
+    if networking_v1 is not None:
+        try:
+            networking_v1.read_namespaced_network_policy(
+                name=NETWORK_POLICY_NAME,
+                namespace=namespace,
+            )
+            integrations["network_policy"] = {
+                "status": "online",
+                "message": f"NetworkPolicy '{NETWORK_POLICY_NAME}' present",
+            }
+        except Exception as exc:
+            if _is_not_found_error(exc):
+                integrations["network_policy"] = {
+                    "status": "offline",
+                    "message": f"NetworkPolicy '{NETWORK_POLICY_NAME}' not found",
+                }
+            else:
+                integrations["network_policy"] = {
+                    "status": "error",
+                    "message": f"Failed to check NetworkPolicy: {exc}",
+                }
+
+    # 7. Envoy Gateway & 8. Wildcard Certificate (require ingress_domain)
     if not ingress_domain:
         integrations["envoy_gateway"] = {
             "status": "offline",
@@ -452,6 +486,7 @@ async def check_project_k8s_status(
             k8s_client = client.ApiClient(conf)
             core_v1 = client.CoreV1Api(k8s_client)
             custom_api = client.CustomObjectsApi(k8s_client)
+            networking_v1 = client.NetworkingV1Api(k8s_client)
 
             ports_info: list[dict[str, Any]] = []
             try:
@@ -536,6 +571,7 @@ async def check_project_k8s_status(
                 secret_names=secret_names,
                 ports_info=ports_info,
                 expected_integrations_source=expected_integrations_source,
+                networking_v1=networking_v1,
             )
             return ports_info, integrations
         except Exception as e:
@@ -630,6 +666,39 @@ async def render_project_integration_manifest(
                 name=model.name,
                 namespace=namespace,
                 dockerconfigjson_b64=dockerconfigjson_b64,
+            ),
+            None,
+        )
+
+    if integration_key == "network_policy":
+        net_cfg_res = await session.exec(
+            select(ProjectNetworkConfig).where(
+                ProjectNetworkConfig.project_id == model.id
+            )
+        )
+        net_cfg = net_cfg_res.first()
+        isolate_namespaces = bool(net_cfg.isolate_namespaces) if net_cfg else True
+        allow_system_namespaces = (
+            bool(net_cfg.allow_system_namespaces) if net_cfg else True
+        )
+        if not isolate_namespaces:
+            return "", "Namespace isolation is disabled for this project"
+
+        rules_res = await session.exec(
+            select(ProjectNetworkRule).where(
+                ProjectNetworkRule.project_id == model.id,
+                ProjectNetworkRule.enabled == True,  # noqa: E712
+            )
+        )
+        allowed_rules = expand_rules_for_manifest(list(rules_res.all()))
+        return (
+            env.get_template("05-network-policy.yml.j2").render(
+                name=model.name,
+                namespace=namespace,
+                isolate_namespaces=isolate_namespaces,
+                allow_system_namespaces=allow_system_namespaces,
+                system_namespaces=list(DEFAULT_SYSTEM_NAMESPACES),
+                allowed_rules=allowed_rules,
             ),
             None,
         )

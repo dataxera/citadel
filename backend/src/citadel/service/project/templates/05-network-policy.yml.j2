@@ -1,0 +1,44 @@
+# SPDX-FileCopyrightText: Copyright © 2027 Mohd Izhar Firdaus Bin Ismail
+# SPDX-License-Identifier: AGPLv3+
+
+{%- if isolate_namespaces %}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: citadel-project-network-isolation
+  namespace: {{ namespace }}
+  labels:
+    app.kubernetes.io/managed-by: citadel
+    citadel.dataxera.io/project: "{{ name }}"
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+  ingress:
+    # Always allow intra-namespace traffic between pods in the same project
+    - from:
+        - podSelector: {}
+{%- if allow_system_namespaces and system_namespaces %}
+    # Allow core cluster infrastructure, ingress gateway, monitoring, and operators
+    - from:
+{%- for sys_ns in system_namespaces %}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "{{ sys_ns }}"
+{%- endfor %}
+{%- endif %}
+{%- for rule in allowed_rules %}
+    # Whitelisted namespace: {{ rule.source_namespace }}{% if rule.description %} ({{ rule.description }}){% endif %}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "{{ rule.source_namespace }}"
+{%- if rule.ports %}
+      ports:
+{%- for p in rule.ports %}
+        - protocol: {{ p.protocol }}
+          port: {{ p.port }}
+{%- endfor %}
+{%- endif %}
+{%- endfor %}
+{%- endif %}

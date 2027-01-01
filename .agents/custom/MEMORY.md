@@ -29,3 +29,10 @@ Whenever a frontend form or wizard step (including custom forms and Quickstart B
 ## FoundationDB Operator: Do Not Put `foundationdb.org/fdb-cluster-name` on Non-Operator Pods (2026-12-20)
 
 `fdb-kubernetes-operator` selects cluster member pods via `foundationdb.org/fdb-cluster-name=<cluster-name>` and expects every matching pod to carry a valid `foundationdb.org/fdb-process-group-id` label. Putting `foundationdb.org/fdb-cluster-name` on auxiliary pods (such as `dr-agent` Deployments or backup Jobs) creates a phantom process group with an empty `processGroupID` and crashes `controllers.addProcessGroups` with `could not parse process group ID `, preventing cluster initialization (`ProcessGroups: 0/N`). Use `app.kubernetes.io/instance` and Citadel-specific labels (e.g. `citadel.dataxera.com/fdb-dr-agent`) instead, and add those to `overview_spec().pod_label_selectors`.
+
+## Frontend Styling: Button Padding, Light/Dark Contrast & Shared Component Props (2027-01-01)
+
+- Always pass `px-4 py-2 whitespace-nowrap` explicitly on `.dxc-btn-primary`, `.dxc-btn-secondary`, and `.dxc-btn-danger` — without it, button horizontal padding collapses in Tailwind v4 and text touches the borders.
+- Always pair light-mode and dark-mode contrast classes (`text-blue-700 dark:text-sky-300`, `text-rose-700 dark:text-rose-300`, `text-slate-600 dark:text-slate-400`, `border-slate-200 dark:border-slate-700`) — never use dark-only tokens bare (e.g. `bg-sky-500/20 text-sky-300` is unreadable in light mode).
+- Add `block` to `.dxc-label` above segmented toggles and `h-[42px] px-3.5` on native `.dxc-input` `<input>`/`<select>` elements.
+- Shared component prop contracts: `PanelCard` (`icon={Comp}`, `headerRight`), `DataTable` (`icon={<Comp size={16} />}`, `headerActions`, `rowKey={(r) => r.id}`), `StatusBadge` (`label="..."`, not `children`).

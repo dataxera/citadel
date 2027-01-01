@@ -94,6 +94,11 @@ class VpnManage(Execute):
     name: str = "project:vpn_manage"
 
 
+class NetworkManage(Execute):
+    """Permission to manage project network isolation and whitelist rules."""
+    name: str = "project:network_manage"
+
+
 # Canonical Aliases
 ManageProject = Manage
 ManageProjectPermission = Manage
@@ -114,3 +119,4 @@ ProjectIssuerCert = IssuerCert
 ProjectCertificateDetails = CertificateDetails
 ProjectRenewCertificate = RenewCertificate
 ProjectVpnManage = VpnManage
+ProjectNetworkManage = NetworkManage

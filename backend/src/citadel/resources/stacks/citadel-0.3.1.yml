@@ -20,6 +20,7 @@ configuration:
     - self_signed_issuer
     - trusted_certs
     - container_registries
+    - network_policy
     - envoy_gateway
     - wildcard_certificate
     - citadel_project_integrations
