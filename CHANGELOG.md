@@ -10,7 +10,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.5.1-alpha] - Unreleased
+## [0.6.0] - 2027-01-01
 
 ### Breaking Changes
 - **Single LoadBalancer per Kubernetes Cluster (`mergeGateways: true`) (ADR 0021)**: Consolidated all external HTTP/HTTPS entry points onto a single cluster-level Envoy Gateway `LoadBalancer` Service and removed standalone/per-project/per-service Kubernetes `LoadBalancer` Services.
@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Per-Project EnvoyProxy LoadBalancers Removed**: Deleted `01-envoy-proxy.yml.j2` and removed `spec.infrastructure.parametersRef` from `10-gateway.yml.j2`. Legacy `project-envoy-proxy-config` resources are deleted on project sync, and `project-gateway` merges onto the shared cluster Envoy Gateway.
   - **Unique Project Ingress Domains per Cluster**: Enforced case-insensitive uniqueness of `ingress_domain` among projects on the same Kubernetes cluster to satisfy Envoy Gateway `mergeGateways` listener uniqueness. Projects without an explicit `ingress_domain` (or when cleared) now inherit the cluster's `default_ingress_domain` or `sslip.io` fallback.
   - **Per-Service TCP & LoadBalancer Exposure Removed**: Removed Kubernetes `LoadBalancer` provisioning, fields, and UI controls from PostgreSQL (`pgsql`: `enable_loadbalancer`, `pgbouncer-lb`), Apache Doris & Doris Disaggregated (`25-mysql-service.yml.j2`, `mysql-lb`), Trino (`enable_loadbalancer`, `20-services.yml.j2`), Apache Kafka (`enable_loadbalancer`, `kafka_external_url`, external bootstrap SANs), and Custom Apps (`enable_load_balancer`, `load_balancer_ports`, `load_balancer_ips`, `LoadBalancerPortMapping`, `PortMappingsWidget`). Direct TCP access to PostgreSQL (`5432`), Doris MySQL (`9030`), and Kafka (`9092`/`9093`) is now restricted to cluster-internal traffic and WireGuard VPN clients.
-  - **Database Migration (`c8f5a0b3d2e1`)**: Adds nullable `default_ingress_domain` on `dxc_k8s_cluster` and drops `enable_loadbalancer` (`dxc_pgsql_platform`, `dxc_trino_platform`, `dxc_kafka_platform`), `kafka_external_url` (`dxc_kafka_platform_state`), `enable_load_balancer` and `load_balancer_ports` (`dxc_custom_app_platform`), and `load_balancer_ips` (`dxc_custom_app_platform_state`).
+  - **Database Migration (`b8d1f3a5c902`)**: Adds nullable `default_ingress_domain` on `dxc_k8s_cluster` and drops `enable_loadbalancer` (`dxc_pgsql_platform`, `dxc_trino_platform`, `dxc_kafka_platform`), `kafka_external_url` (`dxc_kafka_platform_state`), `enable_load_balancer` and `load_balancer_ports` (`dxc_custom_app_platform`), and `load_balancer_ips` (`dxc_custom_app_platform_state`), along with the rest of the 0.6.0 schema changes (Kafka DR, NiFi backups & secrets, Doris retention policy, project VPN, system update changelog cache, and project network rules).
   - **Upgrade / Migration Steps**:
     1. Run database migrations (e.g., `./stop.sh && ./start.sh`).
     2. Optionally set **Default Ingress Domain** on each Kubernetes cluster.
@@ -31,17 +31,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Flow backups capture the active `nifi.sensitive.props.key` from the pod's `nifi.properties`, and restores persist it encrypted onto the target cluster through ArgoCD. Manual flow exports/imports between two new NiFi clusters will no longer share the same encryption key unless restored through Citadel's NiFi backup service.
 
 ### Added
+- **Project Network Rules & Default Ingress Isolation**: Added a Project **Network Rules** tab with default namespace ingress isolation (`NetworkPolicy`), whitelist rules for cross-project and cross-cluster namespaces (protocol/port scoped), and Cilium ClusterMesh validation.
 - **Project-Scoped WireGuard VPN over HTTPS/WSS (ADR 0022)**: Added per-project WireGuard VPN access tunneled over the cluster's single merged Envoy Gateway (`443/tcp`, zero extra UDP ports or LoadBalancers) with strict namespace + CoreDNS `NetworkPolicy` isolation and auto-allocated non-overlapping `/24` subnets per project.
   - Unprivileged userspace `wireguard-go` + `gVisor netstack` server (`citadel-wireguard`, runs with `readOnlyRootFilesystem: true`, `USER 65532:65532`, no `NET_ADMIN` / `iptables` / `ip_forward`) compatible with Cilium eBPF socket-LB, plus `wireguard.debug` flag (`CITADEL_VPN_DEBUG`) and zero-downtime peer disable/revoke hot reload.
   - Self-contained cross-platform `citadel-vpn` client (`up` embedded WireGuard TUN + split-DNS on Linux/macOS/Windows and rootless `proxy` SOCKS5/`-L` forwarding) distributed via compressed archives served directly from Citadel (`/downloads/`): `.tar.gz` for Linux/macOS and `.zip` bundling official signed `wintun.dll` for Windows.
   - New Project **VPN** tab with self-service peer creation (`project:view`, 30-day default TTL presets), admin management (`project:vpn_manage`), auto-sync on toggle, one-time YAML profile download with embedded project CA cert, and OS-specific setup tabs.
   - Independent `--release-probe-image`/`--probe-image-version` and `--release-wireguard-image`/`--wireguard-image-version` options in `dxc-releaser project-integrations`.
+- **Apache Kafka Disaster Recovery (MirrorMaker 2) (ADR 0020)**: Added Kafka DR replication via Strimzi MirrorMaker 2 with a dedicated Disaster Recovery tab, replica/source configuration, promote/failover workflows, background task tracking, and native `jvmOptions`.
+- **Apache NiFi File-Based Backup & Restore**: Added NiFi backup repositories, schedules, and backup/restore records backed by S3 storage, preserving `sensitive_props_key` during backup and restore.
+- **System Updates Release Changelog Viewer**: Added release changelog display on the System Updates page using a bundled local `CHANGELOG.md` with GitHub release fallback and database caching (`dxc_system_update_changelog`).
 
 ### Changed
+- **Duration-Based Doris Backup Retention**: Converted Apache Doris backup retention policies from integer count-based settings (`default_retention_count` / `retention_count`) to duration strings (`retention_policy`, e.g., `30d`).
 - **Sequential Core & Project Integration Sync**: Enforced strict sequential execution for cluster core integrations (`argocd` → `cert_manager` → `envoy_gateway` → `kube_prometheus_stack` → remaining operators) and project integrations (`namespace` → `argocd_project` → `trusted_certs` → remaining steps → `citadel_project_integrations` final) to avoid dependency lockups, and updated progress headers to show `Syncing: <Task>` / `Queued: <Next Task>`.
 - **Cluster Envoy Gateway Card Layout**: Promoted the Envoy Gateway integration card on the Kubernetes cluster view to a full-width card above ArgoCD displaying **Cluster LoadBalancer** and **Default Ingress Domain** (including `sslip.io` fallback indicator) with copy buttons.
+- **Cluster & Project Sync History Tabs**: Moved Kubernetes cluster and project sync history into dedicated tabs.
+- **Tech Preview Badges**: Marked Apache Kafka, Custom Apps, Trusted Certificates, and Backup pages as Tech Preview, and simplified the Tech Preview badge styling.
+- **Default Replica Count**: Changed default replica count for newly created platform services to `1`.
 
 ### Fixed
+- **Persisted Generated Platform & Chart Secrets**: Generated and persisted encrypted credentials for NiFi admin password, Trino and Doris keystores (`jks_password` / `pkcs12_password`), Airflow, and Helm chart secrets instead of relying on hardcoded fallbacks.
+- **Fleet Overview Decommissioned Alert Filtering**: Excluded decommissioned services from error/offline alert counts in Fleet Overview.
 - **Ingress Route & `BackendTLSPolicy` Drift Detection**: Extended `PlatformService._check_argo_drift()` to detect missing or stale `HTTPRoute.spec.hostnames` and `BackendTLSPolicy.spec.validation.hostname`, surfacing the **Configuration Out of Sync** banner, **View Changes** modal, and **Sync Config** action automatically.
 - **ArgoCD & Merged Envoy Gateway Upgrade Detection**: Updated cluster and project checks to detect missing `spec.mergeGateways: true`, missing `argocd-gateway` (after LB IP assignment), and legacy `project-gateway` `infrastructure.parametersRef`, and ensured live ArgoCD URLs are only advertised once `argocd-gateway` exists.
 - **Synchronized Sidebar & Fleet Overview Alert Counts**: Connected sidebar badges (`MainLayout`) and the Fleet Overview page (`HomePage`) via shared `fleetEvents.js` broadcasts and debounced refresh on mutating API calls, aligning polling intervals to `10s`.
