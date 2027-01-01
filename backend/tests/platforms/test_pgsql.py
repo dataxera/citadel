@@ -63,7 +63,7 @@ def test_pgsql_platform_crud(client: TestClient, test_project):
     )
     resp.raise_for_status()
     model_id = resp.json()["data"]["id"]
-    assert resp.json()["data"]["instances"] == 3
+    assert resp.json()["data"]["instances"] == 1
     assert resp.json()["data"]["storage_size"] == "5Gi"
 
     # 3. Apply

@@ -812,7 +812,14 @@ class K8sClusterService(Service[K8sCluster]):
                 "label": "General",
                 "description": "Cluster identity, stack version, and description.",
                 "order": 0,
-                "fields": ["name", "title", "environment", "stack_id", "description"],
+                "fields": [
+                    "name",
+                    "title",
+                    "environment",
+                    "stack_id",
+                    "default_ingress_domain",
+                    "description",
+                ],
             },
             {
                 "id": "connection",

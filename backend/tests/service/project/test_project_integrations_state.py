@@ -456,23 +456,28 @@ async def test_project_sync_orchestrator_and_subtasks_flow(client: TestClient):
     ):
         await _sync_project_integrations_task(pid)
 
-        assert dispatched_keys == [
-            "argocd_project",
-            "self_signed_issuer",
-            "trusted_certs",
-            "container_registries",
-            "envoy_gateway",
-            "wildcard_certificate",
-            "citadel_project_integrations",
-        ]
+        # Orchestrator dispatches subtasks sequentially starting with argocd_project
+        assert dispatched_keys == ["argocd_project"]
 
         mid_state = client.get(f"/api/v1/projects/{pid}/_state").json()["sync_state"]
         assert mid_state["status"] == "in_progress"
         assert mid_state["completed"] == 1
         assert mid_state["tasks"]["namespace"]["status"] == "completed"
 
-        for key in dispatched_keys:
-            await _sync_project_integration_task(pid, key)
+        idx = 0
+        while idx < len(dispatched_keys):
+            await _sync_project_integration_task(pid, dispatched_keys[idx])
+            idx += 1
+
+        assert dispatched_keys == [
+            "argocd_project",
+            "trusted_certs",
+            "self_signed_issuer",
+            "container_registries",
+            "envoy_gateway",
+            "wildcard_certificate",
+            "citadel_project_integrations",
+        ]
 
     final_state = client.get(f"/api/v1/projects/{pid}/_state").json()["sync_state"]
     assert final_state["status"] == "completed"

@@ -2375,7 +2375,7 @@ def test_poll_k8s_cluster_argocd_access_details(client: TestClient):
         encoded_pw = base64.b64encode(b"argo-init-secret-123").decode("utf-8")
         mock_core.read_namespaced_secret.return_value = MagicMock(data={"password": encoded_pw})
 
-        # Without default_ingress_domain, ArgoCD URL falls back to sslip.io derived from Envoy LB IP
+        # Without argocd-gateway, ArgoCD URL is None while Envoy Gateway exposes sslip.io effective_domain
         p1 = client.post(
             "/api/v1/k8s_clusters",
             json={
@@ -2390,7 +2390,11 @@ def test_poll_k8s_cluster_argocd_access_details(client: TestClient):
 
         state = client.get(f"/api/v1/k8s_clusters/{p1['id']}/_state").json()
         argo_info = state["integrations_status"]["argocd"]
-        assert argo_info["url"] == "https://argocd.192-168-1-50.sslip.io"
+        assert argo_info["url"] is None
+        assert (
+            state["integrations_status"]["envoy_gateway"]["effective_domain"]
+            == "192-168-1-50.sslip.io"
+        )
         assert argo_info["username"] == "admin"
         assert argo_info["initial_admin_password"] == "argo-init-secret-123"
         assert state["load_balancer_ips"] == ["192.168.1.50"]

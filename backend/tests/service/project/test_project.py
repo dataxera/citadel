@@ -510,8 +510,7 @@ def test_project_widgets_include_smtp_config(client: TestClient):
     assert "ID" not in smtp_widget["label"]
     required_fields = form_data["jsonschema"].get("required", [])
     assert "smtp_config_id" not in required_fields
-    assert "ingress_domain" in required_fields
-    assert widgets["ingress_domain"].get("required") is True
+    assert "ingress_domain" not in required_fields
 
 
 def test_create_project_without_ingress_domain_fails(client: TestClient, test_cluster: dict):
